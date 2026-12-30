@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 17 Day 5 — Mini Project: Containerize a Data Stack | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/><link href="../../../assets/css/termrunner.css?v=2" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 17 — Docker</a><span class="sep">›</span><span class="current">Day 5</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-05" data-phase="phase-17" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 5 of 5</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Intermediate</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Mini Project: Containerize a Data Stack</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Dockerize Airflow + Postgres + dbt into a production-ready compose stack</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+<button class="tab-btn" data-tab="resources">📚 Resources</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 3 min</span></div><p class="wl-hook-text">Package a small data stack so anyone can run it with one command.</p><p class="wl-bigidea"><strong>Big idea:</strong> Build, compose, verify, share.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a multi-container pipeline architecture</strong>Knowing which service belongs in which container keeps concerns separate and makes each piece easier to replace.</div></div>
+<div class="obj-item"><span class="obj-icon">📝</span><div class="obj-text"><strong>Write production Dockerfiles for each service</strong>A well-written Dockerfile produces a small, reproducible image that behaves the same in every environment.</div></div>
+<div class="obj-item"><span class="obj-icon">🔗</span><div class="obj-text"><strong>Configure Compose with networks and volumes</strong>Declaring networks and volumes in Compose ensures services can talk to each other and that data survives container restarts.</div></div>
+<div class="obj-item"><span class="obj-icon">❤️</span><div class="obj-text"><strong>Implement healthchecks and dependency ordering</strong>Healthchecks prevent a service from starting before its dependency is truly ready, not just running.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🏛️ Project Architecture: Five Services</div><p>Picture a restaurant kitchen. The fridge stores things, the prep cook chops, the chef cooks, and the waiter carries plates out. Nobody does everyone else's job.</p><p>This project builds a data pipeline the same way. It has five containers, and each one has exactly one responsibility. A data engineer likes this because you can understand, fix, or replace one piece without touching the others.</p><ol class="wl-steps"><li><code>ingest</code> reads a CSV file and writes its rows into Postgres.</li><li>When the file is finished, <code>ingest</code> drops a signal onto the Redis message bus.</li><li><code>transform</code> hears the signal and runs SQL to build the <code>daily_summary</code> table.</li><li>The <code>api</code> service queries <code>daily_summary</code> and hands JSON back to whoever asks.</li></ol>
+<ul class="wl-points"><li><strong>db</strong> is a Postgres container that plays the data warehouse. It holds the raw events and the aggregated summaries.</li><li><strong>ingest</strong> is a Python container that reads CSV files and writes their rows into Postgres.</li><li><strong>transform</strong> is another Python container. It runs SQL aggregations and produces the <code>daily_summary</code> table.</li><li><strong>api</strong> is a lightweight HTTP service. It queries <code>daily_summary</code> and returns JSON to callers.</li><li><strong>redis</strong> works as a lightweight message bus. It lets <code>ingest</code> signal <code>transform</code> when a file is done, so nobody has to guess.</li><li><strong>Docker Compose</strong> ties all five services together under a single <code>docker-compose.yml</code> file.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Service</th><th>Role</th><th>Key Output</th></tr><tr><td><code>db</code></td><td>Data warehouse</td><td>Stored rows and summaries</td></tr><tr><td><code>ingest</code></td><td>CSV loader</td><td>Raw rows in Postgres</td></tr><tr><td><code>transform</code></td><td>SQL aggregator</td><td><code>daily_summary</code> table</td></tr><tr><td><code>api</code></td><td>HTTP interface</td><td>JSON responses</td></tr><tr><td><code>redis</code></td><td>Message bus</td><td>Completion signals</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of the fridge (db), the prep cook (ingest), the chef (transform) and the waiter (api), each with one job. The analogy breaks down at restarts: containers can be restarted independently, whereas a chef quitting does not restart the fridge.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🐳 Writing Production Dockerfiles</div><p>Imagine handing a friend a recipe card so exact that their dish tastes the same as yours every time. A Dockerfile is that card for your code.</p><p>It turns your source code into a portable, reproducible image. The habits below keep that image predictable and safer.</p><ol class="wl-steps"><li>Start from a pinned base image, <code>python:3.11-slim</code>.</li><li>Copy <code>requirements.txt</code> on its own and run <code>pip install</code> so that layer can be cached.</li><li>Copy the rest of your source code after the dependencies.</li><li>Create a non-root user and switch to it with <code>USER appuser</code>.</li><li>Finish with <code>CMD</code> to set the command that runs when the container starts.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">dockerfile · syntax</span><button class="code-copy">📋 Copy</button></div><pre>FROM python:3.11-slim          # pin base image; never use :latest
+
+WORKDIR /app
+
+COPY requirements.txt .        # copy deps file first to cache this layer
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .                       # source code copied after deps
+
+RUN useradd -m appuser         # create non-root user
+USER appuser                   # switch before CMD
+
+CMD ["python", "main.py"]</pre></div>
+<ul class="wl-points"><li><strong>Pin your base image</strong> by naming <code>python:3.11-slim</code> instead of <code>python:latest</code>. Unpinned tags change without warning and can quietly break your build.</li><li><strong>Copy requirements first</strong> because Docker caches each layer. If only your code changed, the slow <code>pip install</code> layer is reused instead of rerun.</li><li><strong>Pin every dependency</strong> by writing <code>psycopg2-binary==2.9.9</code> in <code>requirements.txt</code> rather than bare <code>psycopg2-binary</code>. Then builds are reproducible.</li><li><strong>Run as a non-root user</strong> by adding <code>RUN useradd -m appuser</code> and <code>USER appuser</code> before <code>CMD</code>. If an attacker gets in, they have fewer privileges to abuse.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never pass secrets through build args. Build args are visible in <code>docker history</code>, so anyone with access to the image can read your credentials.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔗 Compose: Networks, Volumes, Dependencies</div><p>Think of an office building. Everyone needs to find each other, some rooms are private, the filing cabinet must survive a renovation, and the kitchen should open before the cooks arrive.</p><p>Docker Compose handles all of this. It reads <code>docker-compose.yml</code> and starts every service with shared networking and storage.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre>services:
+  service_name:
+    networks:
+      - data-net          # services on same network reach each other by name
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # named volume; survives container deletion
+      - ./data:/app/data:ro               # bind mount; read-only from host
+    depends_on:
+      dependency_service:
+        condition: service_healthy        # wait for healthcheck to pass
+
+volumes:
+  pgdata:                 # declare named volume here
+
+networks:
+  data-net:               # declare named network here
+  public-net:</pre></div>
+<ul class="wl-points"><li><strong>Named networks</strong> let services on the same network find each other by service name. The database <code>db</code> is simply reachable at the hostname <code>db</code>.</li><li><strong>Network isolation</strong> keeps things private. Services on <code>data-net</code> cannot be reached from the internet, and only <code>api</code> also joins <code>public-net</code>.</li><li><strong>Named volumes</strong> store data outside any container. With a volume like <code>pgdata</code>, you can delete and recreate <code>db</code> and the data is still there.</li><li><strong>Bind mounts</strong> share a folder from your laptop into the container. Adding <code>:ro</code> makes it read-only, so the container can look but not change anything.</li><li><strong><code>depends_on</code> with condition</strong> controls startup order. Setting <code>condition: service_healthy</code> stops <code>ingest</code> from starting until Postgres has finished initialising.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Declaration</th><th>Purpose</th><th>Example value</th></tr><tr><td><code>networks</code></td><td>Service-to-service discovery</td><td><code>data-net</code></td></tr><tr><td>Named volume</td><td>Persistent data outside containers</td><td><code>pgdata:/var/lib/postgresql/data</code></td></tr><tr><td>Bind mount</td><td>Share host folder into container</td><td><code>./data:/app/data:ro</code></td></tr><tr><td><code>depends_on condition</code></td><td>Ordered startup via healthcheck</td><td><code>condition: service_healthy</code></td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Without <code>condition: service_healthy</code>, <code>ingest</code> often crashes on startup. Postgres is still initialising when the container begins.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">❤️ Healthchecks and Restart Policies</div><p>A shop with its lights on is not necessarily open for business. Someone has to check that the till works. A healthcheck is that check.</p><p>Docker runs a command inside the container on a schedule to confirm the service is truly ready. Restart policies then decide what happens when a container goes down.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre>services:
+  db:
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pipeline"]  # exit 0 = healthy
+      interval: 5s      # how often to run the check
+      timeout: 3s       # max wait before counting as failure
+      retries: 5        # consecutive failures before marking unhealthy
+    restart: on-failure # restart if container exits with error</pre></div>
+<ul class="wl-points"><li><strong>Exit code 0</strong> means success. A healthcheck that exits with 0 marks the container <em>healthy</em>. A non-zero exit counts as a failed attempt, and repeated failures mark it <em>unhealthy</em>.</li><li><strong><code>pg_isready -U pipeline</code></strong> confirms Postgres is accepting connections. That is a stronger test than the process merely having started.</li><li><strong><code>interval</code></strong> sets how often Docker runs the check, for example every 5 seconds.</li><li><strong><code>timeout</code></strong> sets how long Docker waits for a response. If time runs out, that attempt counts as a failure.</li><li><strong><code>retries</code></strong> sets how many consecutive failures are needed before Docker marks the container unhealthy.</li><li><strong>Restart policies</strong> decide what happens after an exit. <code>on-failure</code> restarts a container that exited with an error. <code>unless-stopped</code> restarts it after any exit except a deliberate <code>docker stop</code>.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Policy</th><th>When it restarts</th><th>Typical use</th></tr><tr><td><code>on-failure</code></td><td>Non-zero exit code only</td><td>Worker containers</td></tr><tr><td><code>unless-stopped</code></td><td>Any exit except <code>docker stop</code></td><td>Long-running services like <code>api</code></td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Together, healthchecks and restart policies make the stack self-healing. A crashed container restarts automatically, and dependent services wait until it is truly ready.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔒 Secrets, .env Files, and Sharing</div><p>You would not tape your house key to the front door. Passwords in your project deserve the same care.</p><p>A <code>.env</code> file keeps real credentials out of version control. Compose still reads it and substitutes the values at runtime.</p><ol class="wl-steps"><li>Push your custom images to a registry, either Docker Hub or a private one.</li><li>Commit <code>docker-compose.yml</code> and <code>.env.example</code> to Git.</li><li>Your teammate creates their own <code>.env</code> from <code>.env.example</code> and fills in real values.</li><li>They run <code>docker compose up</code>, and the whole stack starts.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># .env  (never commit this file)
+DB_PASSWORD=s3cr3t
+DB_USER=pipeline
+
+# .env.example  (commit this file)
+DB_PASSWORD=change_me
+DB_USER=change_me
+
+# .gitignore
+.env</pre></div>
+<ul class="wl-points"><li><strong>Create a <code>.env</code> file</strong> and put real values in it, such as <code>DB_PASSWORD=s3cr3t</code>. Compose reads it automatically and substitutes <code>${DB_PASSWORD}</code> wherever you reference it.</li><li><strong>Add <code>.env</code> to <code>.gitignore</code></strong> so Git does not pick the file up. That keeps your credentials from being committed to Git by accident.</li><li><strong>Commit <code>.env.example</code></strong> with placeholder values. New teammates see which variables they need to fill in, without seeing any real secrets.</li><li><strong>Sharing the stack</strong> works by pushing custom images to a registry (Docker Hub or private) and committing <code>docker-compose.yml</code> and <code>.env.example</code>. After that, anyone can run <code>docker compose up</code>.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>File</th><th>Committed to Git?</th><th>Contains</th></tr><tr><td><code>.env</code></td><td>No — in <code>.gitignore</code></td><td>Real passwords and secrets</td></tr><tr><td><code>.env.example</code></td><td>Yes</td><td>Placeholder values like <code>change_me</code></td></tr><tr><td><code>docker-compose.yml</code></td><td>Yes</td><td>Service definitions with <code>${VAR}</code> references</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Hardcoding a password in <code>docker-compose.yml</code> and committing it to Git is a common and serious mistake. Always use <code>.env</code> together with <code>.gitignore</code>.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Named volume</dt><dd>A storage area managed by Docker that persists data even when the container using it is deleted or recreated.</dd><dt>Bind mount</dt><dd>A direct link between a folder on your host machine and a path inside a container, used to share files at runtime.</dd><dt>Healthcheck</dt><dd>A command Docker runs inside a container on a schedule to confirm the service inside is ready to accept work.</dd><dt>depends_on (condition: service_healthy)</dt><dd>A Compose directive that delays starting a service until a named dependency passes its healthcheck.</dd><dt>Restart policy</dt><dd>A Compose setting that tells Docker whether and when to automatically restart a container after it exits.</dd><dt>.env file</dt><dd>A plain-text file of key=value pairs that Compose reads to substitute secret values without hardcoding them.</dd><dt>data-net / public-net</dt><dd>Named Docker networks that control which services can communicate; internal services stay off the public-facing network.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg638854t dg638854d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg638854t">Your containerised data stack</title><desc id="dg638854d">Build images, run them together, verify, and push to a registry.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Dockerfile</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">build the image</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Compose</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">db + ETL + UI</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Verify</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">logs and health</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Registry</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">push and share</text></g></svg><figcaption><strong>Your containerised data stack.</strong> Build images, run them together, verify, and push to a registry.</figcaption></figure></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why named volumes for Postgres?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Data persists across container restarts and docker compose down (without -v)</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This docker-compose.yml defines the entire five-service stack in one file, showing how networks, volumes, healthchecks, and dependency ordering work together. It is the single source of truth for the pipeline's topology.</p><ol class="wl-steps"><li>The <code>db</code> service uses a named volume <code>pgdata</code> so Postgres data survives container restarts, and a healthcheck with <code>pg_isready</code> so dependent services wait for a real connection.</li><li>The <code>ingest</code> and <code>transform</code> services use <code>depends_on</code> with <code>condition: service_healthy</code> so they only start after Postgres is confirmed ready.</li><li>All internal services share <code>data-net</code>; only <code>api</code> and <code>adminer</code> are also on <code>public-net</code>, limiting external exposure.</li><li>Secrets like <code>DB_PASSWORD</code> are injected via <code>${DB_PASSWORD}</code> which Compose reads from a <code>.env</code> file, keeping credentials out of version control.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">yaml · docker-compose.yml — Data Pipeline</span><button class="code-copy">📋 Copy</button></div><pre><code>version: "3.9"
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: pipeline
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: warehouse
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    networks:
+      - data-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pipeline"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    networks:
+      - data-net
+
+  ingest:
+    build: ./ingest
+    volumes:
+      - ./data:/app/data:ro
+    environment:
+      DATABASE_URL: postgresql://pipeline:${DB_PASSWORD}@db:5432/warehouse
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - data-net
+
+  transform:
+    build: ./transform
+    environment:
+      DATABASE_URL: postgresql://pipeline:${DB_PASSWORD}@db:5432/warehouse
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - data-net
+
+  api:
+    build: ./api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://pipeline:${DB_PASSWORD}@db:5432/warehouse
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - data-net
+      - public-net
+
+  adminer:
+    image: adminer
+    ports:
+      - "8080:8080"
+    networks:
+      - data-net
+      - public-net
+
+volumes:
+  pgdata:
+
+networks:
+  data-net:
+  public-net:</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> The ingest Dockerfile and app show the minimal pattern for a Python service that reads CSV files and writes to Postgres, including signalling completion via Redis. This demonstrates how a custom image is built and how environment variables replace hardcoded connection strings.</p><ol class="wl-steps"><li>The Dockerfile copies <code>requirements.txt</code> first so Docker can cache the pip install layer separately from the application code.</li><li>The app reads <code>DATABASE_URL</code> and <code>REDIS_URL</code> from environment variables, making the same image usable in dev, staging, and production.</li><li><code>ON CONFLICT DO NOTHING</code> makes each insert idempotent — re-running ingest on the same CSV will not create duplicate rows.</li><li>After all files are processed, the app publishes an <code>ingest_complete</code> message to Redis so downstream services can react.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">dockerfile · Ingest Service — ingest/Dockerfile + app.py</span><button class="code-copy">📋 Copy</button></div><pre><code># ingest/Dockerfile
+FROM python:3.11-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+CMD ["python", "app.py"]
+
+# ingest/app.py
+import csv, os, psycopg2, redis
+
+DATABASE_URL = os.environ["DATABASE_URL"]
+REDIS_URL = os.environ["REDIS_URL"]
+
+def ingest_csv(filepath):
+    conn = psycopg2.connect(DATABASE_URL)
+    cur = conn.cursor()
+    with open(filepath) as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            cur.execute(
+                "INSERT INTO raw_events (event_id, event_type, amount, ts) "
+                "VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                (row["id"], row["type"], row["amount"], row["timestamp"])
+            )
+    conn.commit()
+    # Signal completion via Redis
+    r = redis.from_url(REDIS_URL)
+    r.publish("pipeline", "ingest_complete")
+    print(f"Ingested {filepath}")
+
+if __name__ == "__main__":
+    for f in sorted(os.listdir("/app/data")):
+        if f.endswith(".csv"):
+            ingest_csv(f"/app/data/{f}")</code></pre></div>
+<h3 class="mt-16">Try it in your browser — Simulate a Containerised Pipeline in Python</h3><p>This simulation models the ingest → transform → serve flow of the multi-container stack using an in-memory SQLite database. Change the CSV rows in <code>RAW_DATA</code> to see different aggregation results, or add a duplicate row to verify idempotent inserts.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: models the ingest→transform→serve pipeline
+# that runs across containers in the real project.
+# Uses sqlite3 (standard library) instead of Postgres.
+
+import sqlite3, csv, io, json
+
+# --- 1. Set up an in-memory database (simulates Postgres) ---
+conn = sqlite3.connect(":memory:")
+cur = conn.cursor()
+
+cur.executescript("""
+    CREATE TABLE raw_events (
+        event_id   TEXT PRIMARY KEY,
+        event_type TEXT,
+        amount     REAL,
+        ts         TEXT
+    );
+    CREATE TABLE daily_summary (
+        event_date TEXT,
+        event_type TEXT,
+        total_amount REAL,
+        event_count  INTEGER,
+        PRIMARY KEY (event_date, event_type)
+    );
+""")
+print("[db] Tables created.")
+
+# --- 2. Ingest: read CSV rows and insert (idempotent) ---
+RAW_DATA = """id,type,amount,timestamp
+1,purchase,29.99,2024-03-01 10:00:00
+2,refund,9.99,2024-03-01 11:00:00
+3,purchase,49.99,2024-03-02 09:00:00
+4,purchase,19.99,2024-03-01 14:00:00
+1,purchase,29.99,2024-03-01 10:00:00
+"""
+
+reader = csv.DictReader(io.StringIO(RAW_DATA))
+inserted = 0
+for row in reader:
+    cur.execute(
+        "INSERT OR IGNORE INTO raw_events VALUES (?,?,?,?)",
+        (row["id"], row["type"], float(row["amount"]), row["timestamp"])
+    )
+    if cur.rowcount:
+        inserted += 1
+conn.commit()
+print(f"[ingest] Inserted {inserted} rows (duplicates skipped).")
+
+# --- 3. Transform: aggregate into daily_summary (idempotent) ---
+cur.execute("""
+    INSERT INTO daily_summary (event_date, event_type, total_amount, event_count)
+    SELECT DATE(ts), event_type, SUM(amount), COUNT(*)
+    FROM raw_events
+    GROUP BY DATE(ts), event_type
+    ON CONFLICT (event_date, event_type) DO UPDATE SET
+        total_amount = excluded.total_amount,
+        event_count  = excluded.event_count
+""")
+conn.commit()
+print(f"[transform] Upserted {cur.rowcount} summary rows.")
+
+# --- 4. API: serve daily_summary as JSON ---
+cur.execute("SELECT event_date, event_type, total_amount, event_count FROM daily_summary ORDER BY event_date")
+rows = [{"date": r[0], "type": r[1], "total": r[2], "count": r[3]} for r in cur.fetchall()]
+print("[api] GET /summary →")
+print(json.dumps(rows, indent=2))</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a duplicate row with a different amount; notice the summary totals stay correct after the upsert.</li><li>Add a new event_type like 'subscription' to RAW_DATA and watch a new row appear in the JSON output.</li><li>Change a purchase amount, then print raw_events to verify the original duplicate was silently ignored.</li></ul><h3 class="mt-16">SQL console version of this simulation</h3><p>The Python program above stores its state in an in-memory SQLite database. Here is the same database in the SQL console, so you can query it directly.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE raw_events (
+        event_id   TEXT PRIMARY KEY,
+        event_type TEXT,
+        amount     REAL,
+        ts         TEXT
+    );
+    CREATE TABLE daily_summary (
+        event_date TEXT,
+        event_type TEXT,
+        total_amount REAL,
+        event_count  INTEGER,
+        PRIMARY KEY (event_date, event_type)
+    );
+INSERT OR IGNORE INTO raw_events VALUES
+  (&#x27;1&#x27;,&#x27;purchase&#x27;,29.99,&#x27;2024-03-01 10:00:00&#x27;),
+  (&#x27;2&#x27;,&#x27;refund&#x27;,9.99,&#x27;2024-03-01 11:00:00&#x27;),
+  (&#x27;3&#x27;,&#x27;purchase&#x27;,49.99,&#x27;2024-03-02 09:00:00&#x27;),
+  (&#x27;4&#x27;,&#x27;purchase&#x27;,19.99,&#x27;2024-03-01 14:00:00&#x27;),
+  (&#x27;1&#x27;,&#x27;purchase&#x27;,29.99,&#x27;2024-03-01 10:00:00&#x27;);
+INSERT INTO daily_summary (event_date, event_type, total_amount, event_count)
+    SELECT DATE(ts), event_type, SUM(amount), COUNT(*)
+    FROM raw_events
+    GROUP BY DATE(ts), event_type
+    ON CONFLICT (event_date, event_type) DO UPDATE SET
+        total_amount = excluded.total_amount,
+        event_count  = excluded.event_count;" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- The database the Python simulation above builds, after it finishes.
+-- These are the queries it ran; edit them or add your own.
+
+SELECT event_date, event_type, total_amount, event_count FROM daily_summary ORDER BY event_date;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Click <strong>Tables</strong> to see the 2 table(s) the simulation created (<code>raw_events</code>, <code>daily_summary</code>) and their row counts.</li><li>Add <code>SELECT COUNT(*) FROM raw_events;</code> at the end and run: one result table per statement.</li><li>Change a query and run again: every run starts from the same freshly built database, so nothing you do here is permanent.</li></ul><h3 class="mt-16">Practice in the Docker sandbox — run the containerised data stack</h3><p><code>~/datastack</code> holds the mini project: a Postgres warehouse plus <code>ingest</code> and <code>transform</code> services built from their own Dockerfiles. Build, start in dependency order, inspect, and tear down.</p><div class="code-block" data-wl-term="docker" data-wl-seed="none" data-wl-files="{&quot;/home/user/datastack/compose.yaml&quot;: &quot;services:\n  warehouse:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: ${PG_PASSWORD}\n      POSTGRES_DB: analytics\n    volumes:\n      - whdata:/var/lib/postgresql/data\n    healthcheck:\n      test: [\&quot;CMD-SHELL\&quot;, \&quot;pg_isready\&quot;]\n  ingest:\n    build: ./ingest\n    environment:\n      PG_HOST: warehouse\n      PG_PASSWORD: ${PG_PASSWORD}\n    depends_on:\n      warehouse:\n        condition: service_healthy\n  transform:\n    build: ./transform\n    environment:\n      PG_HOST: warehouse\n    depends_on:\n      - ingest\nvolumes:\n  whdata: {}\n&quot;, &quot;/home/user/datastack/.env&quot;: &quot;PG_PASSWORD=local-only\n&quot;, &quot;/home/user/datastack/ingest/Dockerfile&quot;: &quot;FROM python:3.11-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY ingest.py .\nUSER nobody\nCMD [\&quot;python\&quot;, \&quot;ingest.py\&quot;]\n&quot;, &quot;/home/user/datastack/ingest/requirements.txt&quot;: &quot;psycopg2-binary==2.9.9\nrequests==2.32.3\n&quot;, &quot;/home/user/datastack/ingest/ingest.py&quot;: &quot;print(\&quot;ingest: loaded raw orders\&quot;)\n&quot;, &quot;/home/user/datastack/transform/Dockerfile&quot;: &quot;FROM python:3.11-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY transform.py .\nUSER nobody\nCMD [\&quot;python\&quot;, \&quot;transform.py\&quot;]\n&quot;, &quot;/home/user/datastack/transform/requirements.txt&quot;: &quot;psycopg2-binary==2.9.9\n&quot;, &quot;/home/user/datastack/transform/transform.py&quot;: &quot;print(\&quot;transform: built daily_revenue\&quot;)\n&quot;}"><div class="code-header"><span class="code-label">docker · try it</span><button class="code-copy">📋 Copy</button></div><pre>cd ~/datastack &amp;&amp; ls -R | head -12
+docker compose build                              # builds ingest + transform images
+docker compose up -d                              # warehouse -&gt; ingest -&gt; transform
+docker compose ps
+docker images | grep datastack
+docker compose down -v                            # -v also deletes the warehouse volume
+</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Append a line to <code>ingest/ingest.py</code> and run <code>docker compose build</code> again: ingest rebuilds only 1 step (2 cached) and transform is fully cached.</li><li>Change <code>condition: service_healthy</code> to <code>condition: service_started</code>: ingest no longer waits for a "Healthy" warehouse, which is how race conditions on startup begin.</li><li>Remove <code>transform</code>'s <code>depends_on</code> and compare the start order in the <code>up -d</code> output.</li></ul><details class="wl-more"><summary>More examples (optional) · 1 more</summary><div class="wl-why"><p><strong>Why it matters:</strong> The transform app shows how a single SQL statement can replace a loop of Python logic, and how <code>ON CONFLICT ... DO UPDATE</code> makes the aggregation idempotent so it can be re-run safely.</p><ol class="wl-steps"><li>The app connects to Postgres using <code>DATABASE_URL</code> from the environment, following the same pattern as ingest.</li><li>One <code>INSERT ... SELECT</code> statement aggregates all rows in <code>raw_events</code> into per-day, per-type totals in <code>daily_summary</code>.</li><li><code>ON CONFLICT (event_date, event_type) DO UPDATE</code> means running transform twice produces the same result as running it once — a key production safety property.</li><li><code>cur.rowcount</code> is printed so you can confirm in the logs how many summary rows were written or updated.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · Transform Service — transform/app.py</span><button class="code-copy">📋 Copy</button></div><pre><code># transform/app.py
+import os, psycopg2
+
+DATABASE_URL = os.environ["DATABASE_URL"]
+
+def run_transformations():
+    conn = psycopg2.connect(DATABASE_URL)
+    cur = conn.cursor()
+
+    # Aggregate raw events into daily summaries
+    cur.execute("""
+        INSERT INTO daily_summary (event_date, event_type, total_amount, event_count)
+        SELECT
+            DATE(ts) as event_date,
+            event_type,
+            SUM(amount::numeric) as total_amount,
+            COUNT(*) as event_count
+        FROM raw_events
+        GROUP BY DATE(ts), event_type
+        ON CONFLICT (event_date, event_type)
+        DO UPDATE SET
+            total_amount = EXCLUDED.total_amount,
+            event_count = EXCLUDED.event_count
+    """)
+    conn.commit()
+    print(f"Transformed {cur.rowcount} summary rows")
+
+if __name__ == "__main__":
+    run_transformations()</code></pre></div></details></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Build the Pipeline</div><p>Implement the full data pipeline from the code examples. Create all Dockerfiles, the docker-compose.yml, sample CSV data, and the init.sql schema. Run <code>docker compose up</code> and verify data flows from CSV → raw_events → daily_summary.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Add the API Service</div><p>Create a FastAPI service (api/app.py) that queries daily_summary and returns JSON. Add endpoints: <code>GET /summary</code> (all data) and <code>GET /summary/{date}</code> (single day). Test with curl after <code>docker compose up</code>.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Add Health Checks</div><p>Add Docker healthchecks to every service. The API should check DB connectivity, ingest/transform should verify their own readiness. Use <code>docker compose ps</code> to confirm all services show "healthy".</p></div>
+<details class="wl-more"><summary>Want more practice? 2 extra exercises</summary><div class="card mb-12"><div class="card-title">Exercise 4: Test Failure Recovery</div><p>Kill the database container while the pipeline is running (<code>docker compose kill db</code>). Observe what happens to dependent services. Restart db and verify the pipeline recovers (restart policies, healthcheck dependencies).</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 5: Add Monitoring</div><p>Add a Prometheus container that scrapes metrics from your API (add /metrics endpoint using prometheus_client library). Add Adminer for DB inspection. Verify both UIs work via their exposed ports.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div>
+<details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Extend the Pipeline</div><p>Add a data quality validation step between ingest and transform. It should check for nulls, duplicates, and out-of-range values in raw_events. Log failures to a <code>quality_issues</code> table. Only trigger transform if quality passes.</p></div>
+<div class="card mb-12"><div class="card-title">Assignment 2: CI/CD Ready Pipeline</div><p>Make the pipeline production-ready: add a Makefile with targets (build, up, down, test, clean), add .env.example, write a README with setup instructions, add integration tests that run against the compose stack. Push to a Git repo.</p></div>
+<div class="card mb-12"><div class="card-title">Assignment 3: Alternative Data Source</div><p>Replace the CSV ingest with an API ingest: use a free public API (e.g., OpenWeather, CoinGecko). The ingest service should poll every 30 seconds (using a loop + sleep), insert into raw_events, and signal transform. Handle API rate limits and errors gracefully.</p></div></details></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Postgres data should be stored in:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) The container filesystem</div><div class="quiz-opt" data-correct="true">B) A named volume (persists across container restarts)</div><div class="quiz-opt" data-correct="false">C) A bind mount</div><div class="quiz-opt" data-correct="false">D) tmpfs</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Airflow needs to wait for Postgres because:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Startup order</div><div class="quiz-opt" data-correct="true">B) Airflow's metadata DB must be ready before the scheduler starts</div><div class="quiz-opt" data-correct="false">C) Port conflict</div><div class="quiz-opt" data-correct="false">D) Image dependency</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Environment secrets should be managed via:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Hardcoded in Dockerfile</div><div class="quiz-opt" data-correct="true">B) Environment files (.env) excluded from version control</div><div class="quiz-opt" data-correct="false">C) Docker Hub</div><div class="quiz-opt" data-correct="false">D) Build args</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Restart policy 'unless-stopped' means:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Never restart</div><div class="quiz-opt" data-correct="true">B) Restart automatically unless explicitly stopped by the user</div><div class="quiz-opt" data-correct="false">C) Restart once</div><div class="quiz-opt" data-correct="false">D) Restart on error only</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">The custom Airflow Dockerfile should:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Use latest tag</div><div class="quiz-opt" data-correct="true">B) Extend the official image with project-specific dependencies and DAGs</div><div class="quiz-opt" data-correct="false">C) Build from scratch</div><div class="quiz-opt" data-correct="false">D) Skip healthchecks</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: Postgres data should be stored in:</div><div class="answer-correct">✅ B) A named volume (persists across container restarts)</div><div class="answer-explain">A named volume is managed by Docker and exists independently of any container, so Postgres data survives a <code>docker rm</code> or <code>docker compose down</code>. A bind mount would work but ties the data to a specific host path, which is fragile in production.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Airflow needs to wait for Postgres because:</div><div class="answer-correct">✅ B) Airflow's metadata DB must be ready before the scheduler starts</div><div class="answer-explain">Airflow uses Postgres as its own metadata database to store DAG runs, task states, and connections. If Postgres is not fully ready when the Airflow scheduler starts, it cannot initialise its schema and will crash. Startup order alone (a plain <code>depends_on</code>) is not enough; the healthcheck condition is required.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Environment secrets should be managed via:</div><div class="answer-correct">✅ B) Environment files (.env) excluded from version control</div><div class="answer-explain">Storing secrets in a <code>.env</code> file and adding it to <code>.gitignore</code> keeps credentials off version control entirely. Hardcoding them in a Dockerfile embeds them in every image layer and in <code>docker history</code>, making them visible to anyone who pulls the image.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Restart policy 'unless-stopped' means:</div><div class="answer-correct">✅ B) Restart automatically unless explicitly stopped by the user</div><div class="answer-explain"><code>unless-stopped</code> means Docker restarts the container automatically after any exit — including crashes or host reboots — except when you explicitly run <code>docker stop</code>. <code>on-failure</code> only restarts on non-zero exit codes, so it would not restart after a clean shutdown caused by a host reboot.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: The custom Airflow Dockerfile should:</div><div class="answer-correct">✅ B) Extend the official image with project-specific dependencies and DAGs</div><div class="answer-explain">Extending the official Airflow image with a custom Dockerfile lets you add project-specific Python packages and copy your DAG files in, while inheriting all of Airflow's own dependencies and entrypoint logic. Building from scratch would require you to replicate all of that yourself, and using <code>latest</code> makes builds non-reproducible.</div></div>
+</div><div class="tab-pane" id="interview"><div class="section-heading">🎤 Interview Questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Why do you use a named volume for Postgres data instead of just letting the container write to its own filesystem?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A container's filesystem is <strong>ephemeral</strong> — it is destroyed when the container is removed. A <strong>named volume</strong> lives outside the container lifecycle, so your database rows survive a <code>docker compose down</code> and are still there when you bring the stack back up. This is essential for any stateful service in a data pipeline.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you ensure the ingest service does not start before Postgres is ready to accept connections?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>You add a <strong>healthcheck</strong> to the <code>db</code> service — for example <code>pg_isready -U pipeline</code> — and then declare <code>depends_on: db: condition: service_healthy</code> in the ingest service. A plain <code>depends_on</code> only waits for the container process to start, not for Postgres to finish initialising. The <code>service_healthy</code> condition makes Compose wait until the healthcheck passes before launching ingest.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A colleague commits a <code>docker-compose.yml</code> with a hardcoded database password. What are the risks and how would you fix it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Once a secret is committed to Git, it is in the repository history permanently — even if you delete it in a later commit. Anyone with read access to the repo, now or in the future, can retrieve it. The fix is to replace the hardcoded value with <code>${DB_PASSWORD}</code>, create a <strong><code>.env</code> file</strong> with the real value, add <code>.env</code> to <code>.gitignore</code>, and commit a <code>.env.example</code> with a placeholder. You should also <strong>rotate the compromised credential immediately</strong>, because the old one must be treated as public.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Not using healthchecks with depends_on</div><p>Services crash because the DB is not ready yet. Always add healthchecks to databases and use <code>condition: service_healthy</code> in depends_on to ensure true readiness before starting dependent services.</p></div><div class="card mb-12"><div class="card-title">🚫 Storing credentials in docker-compose.yml</div><p>Committing secrets to Git is a security breach. Use <code>.env</code> files (add to .gitignore), provide <code>.env.example</code> with placeholder values, and document the required variables in README.</p></div><div class="card mb-12"><div class="card-title">🚫 Not handling service failures gracefully</div><p>If the DB goes down, ingest/transform crash and never recover. Implement retry logic with exponential backoff in your application code, and use <code>restart: on-failure</code> in compose.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Building images in production without pinning dependencies</div><p>Using <code>pip install flask</code> without version pins means builds break when new versions release. Always pin: <code>flask==3.0.0</code> in requirements.txt and test with <code>docker compose build --no-cache</code> before deploying.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">A containerized data pipeline separates concerns: ingest, transform, serve, and store each run in isolated services</li><li class="obj-item">Docker Compose orchestrates multi-service pipelines with one command — defining networks, volumes, and dependencies declaratively</li><li class="obj-item">Healthchecks ensure services start only when dependencies are truly ready, not just running</li><li class="obj-item">Named volumes persist database state; bind mounts share source data (CSVs) with containers read-only</li><li class="obj-item">Production patterns: .env for secrets, restart policies for resilience, separate networks for security isolation</li><li class="obj-item">This project demonstrates the full Docker workflow: Dockerfile → build → compose → deploy → monitor</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / Pattern</th><th>Purpose</th></tr><tr><td>docker compose up -d --build</td><td>Build images and start all services</td></tr><tr><td>docker compose logs -f service</td><td>Follow logs of specific service</td></tr><tr><td>docker compose exec db psql</td><td>Open psql shell in running DB</td></tr><tr><td>docker compose down -v</td><td>Stop all + remove volumes (clean slate)</td></tr><tr><td>condition: service_healthy</td><td>Wait for healthcheck before starting</td></tr><tr><td>volumes: - ./data:/app:ro</td><td>Read-only bind mount for input data</td></tr><tr><td>restart: on-failure</td><td>Auto-restart on crash (not manual stop)</td></tr><tr><td>docker compose ps</td><td>Show service status and health</td></tr><tr><td>docker compose config</td><td>Validate and print resolved compose file</td></tr><tr><td>.env + ${VAR} syntax</td><td>Inject secrets without hardcoding</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Ingest (load raw data) → Transform (clean, aggregate, validate) → Serve (API or dashboard) → Store (database with persistent volume)." data-front="What are the typical stages of a containerized data pipeline?"></div>
+<div class="fc-item" data-back="A command runs periodically inside the container. If it returns 0, the service is healthy. depends_on with condition: service_healthy waits for this before starting dependent services." data-front="How does a Docker healthcheck work in compose?"></div>
+<div class="fc-item" data-back="Through a shared custom network using service names as DNS hostnames. E.g., the ingest service connects to 'db:5432' — Docker resolves 'db' to the postgres container IP." data-front="How do pipeline services communicate in Docker Compose?"></div>
+<div class="fc-item" data-back="Files in /docker-entrypoint-initdb.d/ run automatically on first DB creation. Used to create schemas, tables, and seed data without manual intervention." data-front="What is the purpose of init.sql in the postgres volume mount?"></div>
+<div class="fc-item" data-back="The :ro flag prevents the container from modifying source files. For data pipelines, input CSVs should never be changed by the ingest process — ensuring data integrity." data-front="Why use read-only bind mounts for input data?"></div>
+<div class="fc-item" data-back="Compose reuses existing images unless you add --build flag. Always use 'docker compose up -d --build' after code changes to rebuild images with latest code." data-front="What happens if you run docker compose up again after code changes?"></div>
+<div class="fc-item" data-back="Use restart: on-failure policies, implement retry logic with exponential backoff in app code, add healthchecks, and monitor with logging/alerting tools." data-front="How do you handle pipeline failures in production Docker deployments?"></div>
+<div class="fc-item" data-back="Validates the compose file, resolves all environment variables, and prints the final merged configuration. Useful for debugging variable substitution and syntax errors." data-front="What is docker compose config used for?"></div></div>
+<!-- PHASE RESOURCES (all days of this phase) -->
+<div class="tab-pane" id="resources">
+<div class="section-heading">Phase resources</div>
+<p class="text-muted">Reference material for all 5 days of this phase, collected in one place.</p>
+<div class="grid-2">
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-book"></i> Official documentation</div>
+<ul class="res-list">
+<li><a href="https://docs.docker.com/get-started/" target="_blank">Docker Get Started Guide</a></li><li><a href="https://docs.docker.com/engine/reference/commandline/cli/" target="_blank">Docker CLI Reference</a></li><li><a href="https://docs.docker.com/engine/reference/run/" target="_blank">Docker Run Reference</a></li><li><a href="https://docs.docker.com/develop/develop-images/dockerfile_best-practices/" target="_blank">Dockerfile Best Practices</a></li><li><a href="https://docs.docker.com/build/building/multi-stage/" target="_blank">Multi-Stage Builds Guide</a></li><li><a href="https://docs.docker.com/engine/reference/builder/" target="_blank">Dockerfile Reference</a></li><li><a href="https://docs.docker.com/network/" target="_blank">Docker Networking Overview</a></li><li><a href="https://docs.docker.com/network/bridge/" target="_blank">Bridge Network Driver</a></li><li><a href="https://docs.docker.com/config/containers/start-containers-automatically/" target="_blank">Restart Policies</a></li><li><a href="https://docs.docker.com/storage/volumes/" target="_blank">Docker Volumes Guide</a></li><li><a href="https://docs.docker.com/compose/" target="_blank">Docker Compose Overview</a></li><li><a href="https://docs.docker.com/compose/compose-file/" target="_blank">Compose File Reference</a></li><li><a href="https://docs.docker.com/compose/gettingstarted/" target="_blank">Compose Getting Started</a></li><li><a href="https://docs.docker.com/compose/compose-file/05-services/" target="_blank">Compose Services Reference</a></li><li><a href="https://docs.docker.com/compose/profiles/" target="_blank">Compose Profiles (Service Groups)</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-video"></i> Videos</div>
+<ul class="res-list">
+<li><a href="https://www.youtube.com/watch?v=3c-iBn73dDE" target="_blank">Docker Tutorial for Beginners (TechWorld)</a></li><li><a href="https://www.youtube.com/watch?v=fqMOX6JJhGo" target="_blank">Docker in 100 Seconds (Fireship)</a></li><li><a href="https://www.youtube.com/watch?v=pTFZFxd4hOI" target="_blank">Docker Tutorial (Programming with Mosh)</a></li><li><a href="https://www.youtube.com/watch?v=WmcdMiyqfZs" target="_blank">Dockerfile Tutorial (TechWorld)</a></li><li><a href="https://www.youtube.com/watch?v=8Er8puEJLcw" target="_blank">Multi-Stage Docker Builds</a></li><li><a href="https://www.youtube.com/watch?v=p28piYY_wv8" target="_blank">Docker Image Optimization Tips</a></li><li><a href="https://www.youtube.com/watch?v=bKFMS5C4CG0" target="_blank">Docker Networking Crash Course</a></li><li><a href="https://www.youtube.com/watch?v=Xxhhdo2e-DA" target="_blank">Container Networking Explained</a></li><li><a href="https://www.youtube.com/watch?v=5grbXvV_DSk" target="_blank">Docker Networks Deep Dive</a></li><li><a href="https://www.youtube.com/watch?v=SXwC9fSwct8" target="_blank">Docker Compose Tutorial (TechWorld)</a></li><li><a href="https://www.youtube.com/watch?v=p2PH_YPCsis" target="_blank">Docker Volumes Explained</a></li><li><a href="https://www.youtube.com/watch?v=HG6yIjZapSA" target="_blank">Docker Compose in 12 Minutes</a></li><li><a href="https://www.youtube.com/watch?v=jf-JsA3C5WY" target="_blank">Data Pipeline with Docker Compose</a></li><li><a href="https://www.youtube.com/watch?v=Qw9zlE3t8Ko" target="_blank">Docker Compose in Production</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-newspaper"></i> Articles</div>
+<ul class="res-list">
+<li><a href="https://www.freecodecamp.org/news/the-docker-handbook/" target="_blank">Docker Handbook (freeCodeCamp)</a></li><li><a href="https://docker-curriculum.com/" target="_blank">Docker Curriculum — Hands-on Guide</a></li><li><a href="https://medium.com/@kelvin_sp/docker-introduction-what-you-need-to-know-to-start-creating-containers-8ffaf064930a" target="_blank">Docker Introduction (Medium)</a></li><li><a href="https://pythonspeed.com/articles/docker-caching-model/" target="_blank">Docker Caching Deep Dive</a></li><li><a href="https://snyk.io/blog/10-docker-image-security-best-practices/" target="_blank">Docker Security Best Practices</a></li><li><a href="https://www.docker.com/blog/intro-guide-to-dockerfile-best-practices/" target="_blank">Official Dockerfile Guide (Blog)</a></li><li><a href="https://www.aquasec.com/cloud-native-academy/docker-container/docker-networking/" target="_blank">Docker Networking Guide (Aqua)</a></li><li><a href="https://earthly.dev/blog/docker-networking/" target="_blank">Understanding Docker Networking (Earthly)</a></li><li><a href="https://medium.com/techmormo/docker-networking-explained-b26b7f3ab82" target="_blank">Docker Networking Explained (Medium)</a></li><li><a href="https://earthly.dev/blog/docker-volumes/" target="_blank">Docker Volumes Deep Dive (Earthly)</a></li><li><a href="https://www.docker.com/blog/docker-compose-from-development-to-production/" target="_blank">Compose: Dev to Production (Blog)</a></li><li><a href="https://testdriven.io/blog/dockerizing-flask-with-postgres-gunicorn-and-nginx/" target="_blank">Dockerizing Flask + Postgres (TestDriven)</a></li><li><a href="https://www.docker.com/blog/docker-best-practices-using-docker-compose/" target="_blank">Docker Compose Best Practices</a></li><li><a href="https://medium.com/@datamindedbe/a-data-pipeline-is-a-shell-script-that-calls-docker-run-7b4e6f9bb89" target="_blank">Data Pipelines with Docker (Medium)</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-screwdriver-wrench"></i> Tools</div>
+<ul class="res-list">
+<li><a href="https://hub.docker.com/" target="_blank">Docker Hub — Image Registry</a></li><li><a href="https://labs.play-with-docker.com/" target="_blank">Play with Docker (Free Lab)</a></li><li><a href="https://www.docker.com/products/docker-desktop/" target="_blank">Docker Desktop Download</a></li><li><a href="https://hadolint.github.io/hadolint/" target="_blank">Hadolint — Dockerfile Linter</a></li><li><a href="https://github.com/wagoodman/dive" target="_blank">Dive — Explore Image Layers</a></li><li><a href="https://github.com/nicolaka/netshoot" target="_blank">Netshoot — Network Troubleshooting</a></li><li><a href="https://docs.docker.com/desktop/networking/" target="_blank">Docker Desktop Networking</a></li><li><a href="https://github.com/docker/compose" target="_blank">Docker Compose (GitHub)</a></li><li><a href="https://www.composerize.com/" target="_blank">Composerize — CLI to Compose Converter</a></li><li><a href="https://github.com/docker/awesome-compose" target="_blank">Awesome Compose — Example Projects</a></li><li><a href="https://www.adminer.org/" target="_blank">Adminer — Lightweight DB UI</a></li><li><a href="https://fastapi.tiangolo.com/" target="_blank">FastAPI — Python API Framework</a></li>
+</ul>
+</div>
+</div>
+</div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4</a><a class="btn btn-primary next-btn" href="../phase-18_Kubernetes/index.html">Phase 18: Kubernetes →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Project stack components?", "a": "Postgres (warehouse) + Airflow (orchestration) + dbt (transformation) via Docker Compose"}, {"q": "Why named volumes for Postgres?", "a": "Data persists across container restarts and docker compose down (without -v)"}, {"q": "Why healthchecks?", "a": "Ensure services are truly ready before dependents start — not just 'process running'"}, {"q": ".env best practice?", "a": "Store secrets/config in .env, add to .gitignore, reference in compose via env_file"}, {"q": "Restart policies?", "a": "no, always, on-failure, unless-stopped — use 'unless-stopped' for production services"}, {"q": "Custom Airflow image adds?", "a": "pip requirements, DAG files, plugins, config — extends official apache/airflow image"}, {"q": "Network isolation?", "a": "Put services on dedicated bridge network — only expose ports that need external access"}, {"q": "Testing the stack?", "a": "docker compose up → verify healthchecks green → trigger DAG → check transformed data in Postgres"}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script src="../../../assets/js/sqlrunner.js?v=3"></script><script src="../../../assets/js/termrunner.js?v=2"></script><script src="../../../assets/vendor/js-yaml-4.min.js"></script><script src="../../../assets/js/term-docker.js?v=1"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-17';</script>
+</body></html>

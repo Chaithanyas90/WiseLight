@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 18 Day 5 — ConfigMaps &amp; Secrets | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/><link href="../../../assets/css/termrunner.css?v=2" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 18 — Kubernetes</a><span class="sep">›</span><span class="current">Day 5</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-05" data-phase="phase-18" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 5 of 8</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — ConfigMaps &amp; Secrets</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Environment variables, config injection, secret management, and sealed secrets</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 3 min</span></div><p class="wl-hook-text">Hard-coded passwords end up in Git. ConfigMaps and Secrets keep configuration out of images.</p><p class="wl-bigidea"><strong>Big idea:</strong> Config outside the image, injected at runtime.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Create ConfigMaps for non-sensitive configuration</strong>Storing settings like log levels and URLs in a ConfigMap lets the same image run in dev, staging, and production without rebuilding.</div></div>
+<div class="obj-item"><span class="obj-icon">💉</span><div class="obj-text"><strong>Inject config as env vars or volume mounts</strong>Understanding both injection methods tells you when a config change requires a pod restart and when it does not.</div></div>
+<div class="obj-item"><span class="obj-icon">🔑</span><div class="obj-text"><strong>Create and manage Secrets for sensitive data</strong>Secrets give you a dedicated object for credentials so you can apply tighter access controls than you would for ordinary config.</div></div>
+<div class="obj-item"><span class="obj-icon">⚠️</span><div class="obj-text"><strong>Understand Secret encoding and its limitations</strong>Knowing that base64 is not encryption prevents a false sense of security and guides you toward proper production secret management.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🗂️ What ConfigMaps Store and Why</div><p>Imagine you bake the same cake in three different kitchens. The recipe never changes, but one kitchen uses a bigger oven and another has a different brand of flour. You would not rewrite the whole recipe each time. You would just keep a small note beside it.</p><p>A ConfigMap is that note. It is a Kubernetes object that holds non-sensitive settings, either as key-value pairs or as whole files, kept apart from your container image. As a data engineer, you care because one image can then run everywhere with only the note changing.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre>apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config-env  # one ConfigMap per environment
+data:
+  log_level: "info"          # simple key-value
+  db_host: "db.example.com"  # hostname setting
+  nginx.conf: |              # whole file as a key
+    worker_processes 1;</pre></div>
+<ul class="wl-points"><li><strong>Decoupling</strong> means the settings live outside the image. You build once and run the same image in every environment, with no rebuild.</li><li><strong>Key-value pairs or files</strong> both work. You can store something tiny like a log level or a hostname, or a whole file such as <code>nginx.conf</code>.</li><li><strong>Plain text storage</strong> means a ConfigMap has no extra access controls. Treat it like a note on a shared fridge door and never write a password on it.</li><li><strong>1 MB size limit</strong> caps how much one ConfigMap can hold. For bigger assets, reach for a PersistentVolume or an init container.</li><li><strong>One ConfigMap per environment</strong> keeps things tidy. Put <code>app-config-prod</code> and <code>app-config-dev</code> in separate namespaces so they never get mixed up.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Picture a USB drive plugged into a laptop. The laptop (your image) is the same everywhere, and the drive (the ConfigMap) carries the right settings for each place. The analogy stops working here: a ConfigMap can be updated while the cluster is still running, which is not like swapping a drive.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔑 Secrets: Handling Sensitive Data</div><p>Think about the difference between a recipe card and the safe code to the shop's till. You pin the recipe on the wall, but you keep the code locked away. Kubernetes has the same split.</p><p>A Secret is the object built for passwords, API tokens and TLS certificates. Using it tells the cluster that this data needs tighter handling. A data engineer should know that the label alone does not make anything safe.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre>apiVersion: v1
+kind: Secret
+metadata:
+  name: db-credentials
+type: Opaque
+data:
+  password: base64_encoded_value  # base64, NOT encrypted
+  api_token: base64_encoded_value</pre></div>
+<ul class="wl-points"><li><strong>Base64 encoding</strong> is just a way to write binary data as text. It is trivially reversible, so it is not encryption.</li><li><strong>RBAC rules</strong> decide which service accounts and users are allowed to read a particular Secret. It works like a guest list at the door.</li><li><strong>Encryption at rest</strong> tells etcd, the cluster database, to encrypt Secret objects when it writes them to disk.</li><li><strong>Without both controls</strong> in place, a Secret is only marginally safer than a ConfigMap. You need the guest list and the locked drawer together.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Many managed Kubernetes services do not turn on etcd encryption at rest by default. Do not assume it is on. Ask your platform team and get a clear answer.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💉 Two Ways to Inject Config</div><p>You have written the settings. Now how do they reach your app? It is a bit like giving a chef instructions. You can shout them out as the shift starts, or you can pin a page to the wall that the chef can reread.</p><p>In Kubernetes, you hand a ConfigMap or Secret to a pod in one of two ways. You can use environment variables, or you can mount files into the container filesystem. The choice decides whether changes show up without a restart.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Option 1 — environment variables
+envFrom:
+  - configMapRef:
+      name: app-config-prod   # loads all keys as env vars
+env:
+  - name: DB_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: db-credentials  # single Secret key → named var
+        key: password
+
+# Option 2 — volume mount
+volumes:
+  - name: config-vol
+    configMap:
+      name: app-config-prod
+containers:
+  - volumeMounts:
+      - mountPath: /etc/config  # files appear here
+        name: config-vol</pre></div>
+<ul class="wl-points"><li><strong>envFrom</strong> loads every key in a ConfigMap as an environment variable in one go. It is the quick option for simple settings.</li><li><strong>valueFrom / secretKeyRef</strong> picks just one key from a Secret and gives it a variable name you choose, such as <code>DB_PASSWORD</code>.</li><li><strong>Env vars do not hot-reload</strong>. Their values are fixed when the pod starts, so you must restart the pod to see any change.</li><li><strong>Volume mounts auto-refresh</strong>. Kubernetes updates the mounted ConfigMap files within about 60 seconds, and no restart is needed.</li><li><strong>Choose volume mounts</strong> when your app reads a config file, when you want hot-reload, or when a certificate rotates over time.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Method</th><th>Hot-reload?</th><th>Best for</th><th>Example key</th></tr><tr><td><code>envFrom</code></td><td>No</td><td>Simple key-value settings</td><td><code>LOG_LEVEL=info</code></td></tr><tr><td><code>valueFrom</code></td><td>No</td><td>Single Secret value</td><td><code>DB_PASSWORD</code></td></tr><tr><td>Volume mount</td><td>Yes (~60 s)</td><td>Config files, certificates</td><td><code>/etc/config/nginx.conf</code></td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If your app has to notice a config change without restarting, skip env vars. Mount the ConfigMap as a volume and let the app watch the file.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🏭 Production Secret Management Patterns</div><p>Locking a diary with a paper clip will not stop a determined reader. Base64 and basic RBAC are about that strong for production. Real systems need something sturdier.</p><p>Data engineering teams commonly use three external tools. Each keeps secrets safe in a different way, and you should know which one fits your situation.</p>
+<ul class="wl-points"><li><strong>HashiCorp Vault</strong> hands out short-lived credentials that rotate automatically. Nothing sensitive is stored in Kubernetes at all.</li><li><strong>AWS Secrets Manager</strong> keeps credentials in AWS. The External Secrets Operator then syncs the values into Kubernetes Secrets for you.</li><li><strong>Sealed Secrets</strong> encrypts a Secret with a public key tied to your cluster. That makes the encrypted file safe to commit to Git.</li><li><strong>GitOps-friendly</strong> is the label for Sealed Secrets. Only the controller running inside the cluster can decrypt the committed file.</li><li><strong>Recommended pipeline path</strong>: keep the credentials in Vault or AWS Secrets Manager, sync them in with an operator, and mount them as a file in your Spark or Airflow pod.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Tool</th><th>Where secret lives</th><th>Key benefit</th><th>Common use case</th></tr><tr><td>HashiCorp Vault</td><td>Vault server (outside k8s)</td><td>Auto-rotating short-lived creds</td><td>Production DB credentials</td></tr><tr><td>AWS Secrets Manager</td><td>AWS (synced by operator)</td><td>Cloud-native, managed rotation</td><td>RDS passwords, API keys</td></tr><tr><td>Sealed Secrets</td><td>Encrypted file in Git</td><td>GitOps-safe commit workflow</td><td>CI/CD pipelines</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Say your pipeline reads from a production database. Store the credential in Vault or AWS Secrets Manager. Let an operator sync it into a Kubernetes Secret, then mount that Secret as a file in your pod.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📐 Practical Rules to Follow</div><p>Every kitchen has a few house rules, like wash your hands and label the leftovers. They look small, but they stop the biggest messes. Kubernetes config has its own short list.</p><p>Follow these rules and you avoid the most common and costly mistakes on real projects.</p>
+<ul class="wl-points"><li><strong>Never commit a Secret YAML to Git</strong>. The base64 value decodes in a second, so use Sealed Secrets or inject the value at deploy time.</li><li><strong>Env vars do not hot-reload</strong>. If the app must pick up changes without a restart, mount the ConfigMap as a volume.</li><li><strong>1 MB ConfigMap limit</strong> means big files and binary assets belong elsewhere. Use a PersistentVolume, or download them with an init container.</li><li><strong>One ConfigMap per environment</strong> keeps things apart. Separate namespaces hold <code>app-config-prod</code> and <code>app-config-dev</code> so they stay isolated.</li><li><strong>Always apply RBAC and etcd encryption</strong> together. Either one alone leaves your Secrets under-protected.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Committing a Secret YAML to Git is a critical security mistake, even in a private repo. Anyone can decode the base64 value in a second. Use Sealed Secrets or a vault-based injection approach instead.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>ConfigMap</dt><dd>A Kubernetes object that stores non-sensitive configuration as key-value pairs or files, injected into pods at runtime.</dd><dt>Secret</dt><dd>A Kubernetes object for sensitive data such as passwords and tokens; values are base64-encoded but not encrypted by default.</dd><dt>base64 encoding</dt><dd>A reversible text encoding scheme that converts binary data to ASCII characters; it is not a form of encryption.</dd><dt>envFrom</dt><dd>A pod spec field that loads every key in a ConfigMap or Secret as an environment variable inside the container.</dd><dt>volume mount</dt><dd>A mechanism that projects ConfigMap or Secret data as files inside a container at a specified directory path.</dd><dt>Sealed Secrets</dt><dd>A Kubernetes controller that encrypts Secrets with a cluster public key so the encrypted file can be safely stored in Git.</dd><dt>etcd</dt><dd>The key-value database Kubernetes uses to store all cluster state, including ConfigMaps and Secrets.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg781567t dg781567d" role="img" viewbox="0 0 760 218" xmlns="http://www.w3.org/2000/svg"><title id="dg781567t">ConfigMap vs Secret</title><desc id="dg781567d">Both inject configuration; Secrets are for sensitive values.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-proc"><rect height="178" rx="12" width="350" x="20" y="20"></rect><text class="lb" text-anchor="middle" x="195" y="48">ConfigMap</text><text class="sb" x="42" y="86">• non-sensitive settings</text><text class="sb" x="42" y="120">• LOG_LEVEL, URLs</text><text class="sb" x="42" y="154">• env vars or files</text></g><g class="nd k-bad"><rect height="178" rx="12" width="350" x="390" y="20"></rect><text class="lb" text-anchor="middle" x="565" y="48">Secret</text><text class="sb" x="412" y="86">• passwords, tokens</text><text class="sb" x="412" y="120">• base64, restrict with RBAC</text><text class="sb" x="412" y="154">• prefer external secret stores</text></g></svg><figcaption><strong>ConfigMap vs Secret.</strong> Both inject configuration; Secrets are for sensitive values.</figcaption></figure></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Secret vs ConfigMap?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Secret: for sensitive data (base64 encoded). ConfigMap: non-sensitive config</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows three ways to create a ConfigMap — from literal values, from a file, and as a YAML manifest — so you can choose the right approach for each situation in a real pipeline.</p><ol class="wl-steps"><li>The first command creates a ConfigMap named &lt;code&gt;app-config&lt;/code&gt; directly from three key-value literals; no YAML file is needed.</li><li>The second command reads an existing &lt;code&gt;nginx.conf&lt;/code&gt; file from disk and stores its entire contents as a single key in a new ConfigMap.</li><li>The YAML manifest shows the same &lt;code&gt;app-config&lt;/code&gt; declared as code; the &lt;code&gt;data&lt;/code&gt; block holds both simple string keys and a multi-line file block using the &lt;code&gt;|&lt;/code&gt; literal style.</li><li>Storing config as YAML in version control (without secrets) is the recommended GitOps approach because changes are reviewable and auditable.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash · ConfigMap Creation and Usage</span><button class="code-copy">📋 Copy</button></div><pre><code># ConfigMap from literal values
+kubectl create configmap app-config \
+  --from-literal=DB_HOST=postgres \
+  --from-literal=LOG_LEVEL=info \
+  --from-literal=MAX_RETRIES=3
+
+# ConfigMap from file
+kubectl create configmap nginx-config --from-file=nginx.conf
+
+# ConfigMap YAML
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  DB_HOST: "postgres-svc"
+  LOG_LEVEL: "info"
+  app.properties: |
+    server.port=8080
+    cache.ttl=300
+    feature.flag.enabled=true</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how a single pod can consume a ConfigMap as bulk environment variables and a Secret as both a targeted env var and a read-only mounted file — the two most common patterns in data engineering workloads.</p><ol class="wl-steps"><li>The &lt;code&gt;kubectl create secret&lt;/code&gt; command creates a Secret named &lt;code&gt;db-creds&lt;/code&gt; with two keys; Kubernetes base64-encodes the values automatically.</li><li>&lt;code&gt;envFrom: configMapRef&lt;/code&gt; loads every key from &lt;code&gt;app-config&lt;/code&gt; as an environment variable, so the app sees &lt;code&gt;DB_HOST&lt;/code&gt;, &lt;code&gt;LOG_LEVEL&lt;/code&gt;, and so on without listing them individually.</li><li>The &lt;code&gt;env: valueFrom: secretKeyRef&lt;/code&gt; block pulls only the &lt;code&gt;password&lt;/code&gt; key from the Secret into the specific variable &lt;code&gt;DB_PASSWORD&lt;/code&gt;, limiting exposure.</li><li>The &lt;code&gt;volumeMounts&lt;/code&gt; and &lt;code&gt;volumes&lt;/code&gt; sections project both the ConfigMap and the Secret as files under &lt;code&gt;/etc/config&lt;/code&gt; and &lt;code&gt;/etc/secrets&lt;/code&gt;; the secret volume is marked &lt;code&gt;readOnly: true&lt;/code&gt; as a safety measure.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash · Secrets and Pod Injection</span><button class="code-copy">📋 Copy</button></div><pre><code># Create Secret
+kubectl create secret generic db-creds \
+  --from-literal=username=admin \
+  --from-literal=password=s3cur3P@ss
+
+# Pod using ConfigMap as env vars + Secret as volume
+apiVersion: v1
+kind: Pod
+metadata:
+  name: app-pod
+spec:
+  containers:
+  - name: app
+    image: myapp:1.0
+    envFrom:
+    - configMapRef:
+        name: app-config       # all keys become env vars
+    env:
+    - name: DB_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: db-creds
+          key: password
+    volumeMounts:
+    - name: config-vol
+      mountPath: /etc/config
+    - name: secret-vol
+      mountPath: /etc/secrets
+      readOnly: true
+  volumes:
+  - name: config-vol
+    configMap:
+      name: app-config
+  - name: secret-vol
+    secret:
+      secretName: db-creds</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate ConfigMap and Secret Injection</h3><p>This simulation models how Kubernetes injects ConfigMaps and Secrets into a pod as environment variables or file mounts, and shows why base64 is not encryption. Change the values in the CONFIG and SECRETS dictionaries to experiment with different environments.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Kubernetes ConfigMap &amp; Secret injection
+# Runs entirely in Python — no real cluster needed.
+
+import base64, json, os
+
+# --- Define a ConfigMap (non-sensitive settings) ---
+configmap = {
+    "DB_HOST": "postgres-svc",
+    "LOG_LEVEL": "info",
+    "MAX_RETRIES": "3",
+}
+
+# --- Define a Secret (sensitive values stored base64-encoded) ---
+raw_secrets = {
+    "username": "admin",
+    "password": "s3cur3P@ss",
+}
+# Kubernetes base64-encodes Secret values automatically
+encoded_secrets = {
+    k: base64.b64encode(v.encode()).decode()
+    for k, v in raw_secrets.items()
+}
+
+print("=== Stored Secret (as Kubernetes holds it) ===")
+for k, v in encoded_secrets.items():
+    print(f"  {k}: {v}")
+
+# --- Simulate injection into a pod environment ---
+pod_env = {}
+
+# envFrom: configMapRef  -&gt; all keys become env vars
+for k, v in configmap.items():
+    pod_env[k] = v
+
+# env: valueFrom: secretKeyRef  -&gt; decode and inject one key
+pod_env["DB_PASSWORD"] = base64.b64decode(
+    encoded_secrets["password"]
+).decode()
+
+print("\n=== Pod environment variables after injection ===")
+for k, v in pod_env.items():
+    print(f"  {k}={v}")
+
+# --- Simulate volume-mounted Secret as files ---
+print("\n=== Volume-mounted Secret files (/etc/secrets/) ===")
+for k, v in raw_secrets.items():
+    print(f"  /etc/secrets/{k}  -&gt;  '{v}'")
+
+# --- Demonstrate that base64 is NOT encryption ---
+print("\n=== Anyone with API access can decode the Secret ===")
+for k, v in encoded_secrets.items():
+    decoded = base64.b64decode(v).decode()
+    print(f"  echo '{v}' | base64 -d  =&gt;  {decoded}")
+
+print("\nConclusion: use Vault or AWS Secrets Manager for production.")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a new key like 'CACHE_TTL': '60' to configmap and watch it appear in pod environment variables.</li><li>Change the password value to your own string and observe how the base64-encoded output changes instantly.</li><li>Add a third secret key called 'api_key' and see it mount as a new file under /etc/secrets/.</li></ul><h3 class="mt-16">Practice in the Kubernetes sandbox — ConfigMaps and Secrets</h3><p>Create a ConfigMap and a Secret, then start a Pod that reads them in two ways: as environment variables and as a mounted config file. This mirrors the two patterns you use most in real application manifests.</p><div class="code-block" data-wl-term="kubectl" data-wl-seed="none" data-wl-files="{&quot;/home/user/k8s-lab/pod.yaml&quot;: &quot;apiVersion: v1\nkind: Pod\nmetadata:\n  name: app-config-demo\nspec:\n  containers:\n    - name: app\n      image: nginx:1.27\n      envFrom:\n        - configMapRef:\n            name: app-config\n        - secretRef:\n            name: db-creds\n      volumeMounts:\n        - name: config-vol\n          mountPath: /etc/config\n  volumes:\n    - name: config-vol\n      configMap:\n        name: app-config\n        items:\n          - key: app.env\n            path: app.env\n&quot;}"><div class="code-header"><span class="code-label">kubernetes · try it</span><button class="code-copy">📋 Copy</button></div><pre>cd ~/k8s-lab
+kubectl create configmap app-config --from-literal=APP_MODE=dev --from-literal=CACHE_TTL=60 --from-literal=app.env='APP_MODE=dev
+CACHE_TTL=60'
+kubectl create secret generic db-creds --from-literal=username=etl --from-literal=password=s3cret
+kubectl apply -f pod.yaml
+kubectl get pods
+kubectl exec app-config-demo -- env | grep APP_MODE
+kubectl exec app-config-demo -- cat /etc/config/app.env
+</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>After creating both objects, run <code>kubectl get configmap,secret</code> to confirm the ConfigMap and Secret exist as separate resource types with separate data counts.</li><li>Delete the Pod with <code>kubectl delete pod app-config-demo</code> and then run <code>kubectl get pods</code>: it disappears and stays gone because no Deployment is recreating it.</li><li>Create <code>db-creds</code> twice with different values: the second command fails with <code>AlreadyExists</code>, which is why updates usually go through <code>kubectl apply</code> or a new manifest revision.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: ConfigMap as Env Vars</div><p>Create a ConfigMap with 3 key-value pairs. Deploy a pod that uses <code>envFrom</code> to inject all values. Exec into the pod and verify with <code>env | grep</code>.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: ConfigMap as Volume</div><p>Create a ConfigMap from an nginx.conf file. Mount it into an nginx pod at <code>/etc/nginx/conf.d/</code>. Verify the config is applied by accessing the server.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Secrets Management</div><p>Create a Secret with DB credentials. Deploy postgres using the secret for POSTGRES_PASSWORD. Deploy an app pod that reads the same secret. Verify the app can connect to postgres.</p></div>
+<details class="wl-more"><summary>Want more practice? 1 extra exercises</summary><div class="card mb-12"><div class="card-title">Exercise 4: Hot Reload</div><p>Mount a ConfigMap as a volume. Change the ConfigMap with <code>kubectl edit</code>. Verify the mounted file updates within ~60 seconds without pod restart (volume-mounted ConfigMaps auto-update).</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div>
+<details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Environment-Based Config</div><p>Create separate ConfigMaps for dev, staging, and prod (different DB hosts, log levels, feature flags). Deploy the same app image with different ConfigMaps per namespace. Document the configuration management strategy.</p></div>
+<div class="card mb-12"><div class="card-title">Assignment 2: Secret Rotation</div><p>Implement a secret rotation procedure: create a new secret version, update the pod spec to reference it, verify the rollout works, and delete the old secret. Document the zero-downtime rotation process.</p></div>
+<div class="card mb-12"><div class="card-title">Assignment 3: Sealed Secrets</div><p>Install Bitnami Sealed Secrets controller. Encrypt a secret so it can be safely committed to Git. Deploy it and verify the controller decrypts it into a regular Secret. Document the GitOps-safe workflow.</p></div></details></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">ConfigMaps store:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Secrets</div><div class="quiz-opt" data-correct="true">B) Non-sensitive configuration as key-value pairs</div><div class="quiz-opt" data-correct="false">C) Container images</div><div class="quiz-opt" data-correct="false">D) Pod definitions</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">K8s Secrets are:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Encrypted by default</div><div class="quiz-opt" data-correct="true">B) Base64 encoded (NOT encrypted) by default</div><div class="quiz-opt" data-correct="false">C) Immutable always</div><div class="quiz-opt" data-correct="false">D) Only for passwords</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Sealed Secrets solve:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Performance issues</div><div class="quiz-opt" data-correct="true">B) Safely storing encrypted secrets in Git for GitOps workflows</div><div class="quiz-opt" data-correct="false">C) Network routing</div><div class="quiz-opt" data-correct="false">D) Pod scheduling</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Config injection methods:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Only env vars</div><div class="quiz-opt" data-correct="true">B) Environment variables OR volume-mounted files</div><div class="quiz-opt" data-correct="false">C) Only files</div><div class="quiz-opt" data-correct="false">D) API calls only</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Why decouple config from images?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Faster builds</div><div class="quiz-opt" data-correct="true">B) Same image works across environments (dev/staging/prod) with different config</div><div class="quiz-opt" data-correct="false">C) Less storage</div><div class="quiz-opt" data-correct="false">D) Security only</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: ConfigMaps store:</div><div class="answer-correct">✅ B) Non-sensitive configuration as key-value pairs</div><div class="answer-explain">ConfigMaps are specifically designed to hold non-sensitive configuration as key-value pairs (option B). Options A and D describe Secrets and Pod definitions respectively, which are separate Kubernetes object types.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: K8s Secrets are:</div><div class="answer-correct">✅ B) Base64 encoded (NOT encrypted) by default</div><div class="answer-explain">Kubernetes Secrets are base64-encoded by default, not encrypted (option B). Base64 is a reversible encoding anyone can undo in one command, so option A ('encrypted by default') is a dangerous misconception that leads engineers to trust Secrets more than they should.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Sealed Secrets solve:</div><div class="answer-correct">✅ B) Safely storing encrypted secrets in Git for GitOps workflows</div><div class="answer-explain">Sealed Secrets solve the problem of safely committing encrypted secrets to Git for GitOps workflows (option B). The controller encrypts the Secret with a cluster-specific key, so the file in Git is useless without the matching private key inside the cluster. The other options describe unrelated concerns.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Config injection methods:</div><div class="answer-correct">✅ B) Environment variables OR volume-mounted files</div><div class="answer-explain">Kubernetes supports two injection methods: environment variables and volume-mounted files (option B). Option A and C are both incomplete — real workloads use both methods depending on whether hot-reload is needed.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Why decouple config from images?</div><div class="answer-correct">✅ B) Same image works across environments (dev/staging/prod) with different config</div><div class="answer-explain">Decoupling config from images means the same image can run in dev, staging, and production with different ConfigMaps or Secrets per namespace (option B). Faster builds and less storage are not the primary motivation; the real gain is environment portability and separation of concerns.</div></div>
+</div><div class="tab-pane" id="interview"><div class="section-heading">🎤 Interview Questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between a ConfigMap and a Secret in Kubernetes?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A <strong>ConfigMap</strong> stores non-sensitive configuration such as log levels, hostnames, and feature flags as plain key-value pairs or files. A <strong>Secret</strong> stores sensitive data such as passwords and tokens; its values are <code>base64</code>-encoded and can be protected with RBAC rules. The key distinction is that Secrets signal to the cluster that the data needs tighter access control, even though base64 encoding alone is not encryption.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A data pipeline pod reads its database password from a Kubernetes Secret injected as an environment variable. The security team asks you to rotate the password without restarting the pod. How do you approach this?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Environment variables are baked in at pod start and <strong>do not update</strong> when the Secret changes, so a pod restart would normally be required. To avoid restarts, switch to a <strong>volume-mounted Secret</strong>: Kubernetes refreshes the mounted file automatically within roughly 60 seconds. The application code must also be updated to re-read the file on each database connection attempt rather than caching the value at startup. For fully automated rotation, pair this with an external secret manager such as <code>Vault</code> or <strong>AWS Secrets Manager</strong> that updates the Kubernetes Secret automatically.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Your team uses GitOps and wants to store all Kubernetes manifests, including Secrets, in a Git repository. What are the risks and how do you mitigate them?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Storing raw Secret YAMLs in Git is dangerous because the <code>base64</code> values are trivially decoded, exposing credentials to anyone with repository access or in the commit history. The standard mitigation is <strong>Sealed Secrets</strong>: a cluster controller encrypts the Secret with a cluster-specific public key, producing a <code>SealedSecret</code> manifest that is safe to commit. Only the controller's private key — which never leaves the cluster — can decrypt it. For more advanced needs, the <strong>External Secrets Operator</strong> can pull values from HashiCorp Vault or AWS Secrets Manager at runtime, so no secret material ever enters Git at all.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Thinking Secrets are encrypted</div><p>K8s Secrets are only base64-encoded, NOT encrypted. Anyone with cluster access can decode them. Enable encryption at rest in etcd and use external secret managers (Vault, AWS SM) for production.</p></div><div class="card mb-12"><div class="card-title">🚫 Committing Secrets to Git</div><p>Secret YAMLs contain base64 values — trivially decoded. Never commit them to version control. Use Sealed Secrets, External Secrets Operator, or inject at deploy time from a vault.</p></div><div class="card mb-12"><div class="card-title">🚫 Not knowing env vars do not hot-reload</div><p>ConfigMaps mounted as volumes auto-update (~60s). But env vars from ConfigMaps do NOT update without pod restart. If hot-reload is needed, use volume mounts and watch for file changes in your app.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Using ConfigMaps for large files</div><p>ConfigMaps are limited to 1MB. For larger configs or binary data, use PersistentVolumes or init containers that download from object storage.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">ConfigMaps store non-sensitive config (key-values, files); Secrets store sensitive data (base64-encoded, not encrypted by default)</li><li class="obj-item">Injection methods: env vars (envFrom/valueFrom), volume mounts (files), or command-line arguments</li><li class="obj-item">Volume-mounted ConfigMaps auto-update; env vars require pod restart to pick up changes</li><li class="obj-item">Production secrets: use external managers (Vault, AWS Secrets Manager), Sealed Secrets for GitOps, and enable etcd encryption at rest</li><li class="obj-item">Separate config from code — same image runs in dev/staging/prod with different ConfigMaps/Secrets per namespace</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Command</th><th>Description</th></tr><tr><td>kubectl create cm name --from-literal=k=v</td><td>Create ConfigMap from literals</td></tr><tr><td>kubectl create cm name --from-file=f</td><td>Create ConfigMap from file</td></tr><tr><td>kubectl create secret generic name</td><td>Create opaque Secret</td></tr><tr><td>kubectl get cm / kubectl get secrets</td><td>List ConfigMaps / Secrets</td></tr><tr><td>kubectl describe cm name</td><td>Show ConfigMap data</td></tr><tr><td>kubectl get secret name -o jsonpath={.data.key} | base64 -d</td><td>Decode Secret value</td></tr><tr><td>envFrom: configMapRef</td><td>Inject all CM keys as env vars</td></tr><tr><td>valueFrom: secretKeyRef</td><td>Inject single Secret key as env</td></tr><tr><td>volumeMounts + configMap:</td><td>Mount CM as files in pod</td></tr><tr><td>kubectl edit cm name</td><td>Edit ConfigMap (hot-reload if volume-mounted)</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="ConfigMap: non-sensitive config (DB host, log levels, feature flags). Secret: sensitive data (passwords, API keys, TLS certs). Secrets have tighter RBAC and can use encryption at rest." data-front="ConfigMap vs Secret — when to use each?"></div>
+<div class="fc-item" data-back="No! They are only base64-encoded (easily decoded). You must enable encryption at rest in etcd, use RBAC, and consider external secret managers (Vault) for true security." data-front="Are Kubernetes Secrets actually encrypted?"></div>
+<div class="fc-item" data-back="1) envFrom (all keys as env vars). 2) env with valueFrom (single key). 3) Volume mount (keys become files). Volume mounts support hot-reload; env vars do not." data-front="What are the 3 ways to inject ConfigMaps into pods?"></div>
+<div class="fc-item" data-back="No. Env vars are set at pod creation and never change. Only volume-mounted ConfigMaps auto-update (~60s propagation). For env changes, you must restart/recreate the pod." data-front="Do env vars from ConfigMaps auto-update?"></div>
+<div class="fc-item" data-back="A Bitnami project that encrypts Secrets client-side so they can be safely committed to Git. Only the cluster controller can decrypt them. Essential for GitOps workflows." data-front="What is Sealed Secrets?"></div>
+<div class="fc-item" data-back="kubectl get secret name -o jsonpath='{.data.key}' | base64 --decode. The .data field contains base64-encoded values." data-front="How do you decode a Secret value from kubectl?"></div>
+<div class="fc-item" data-back="1 MiB (1,048,576 bytes). For larger data, use PersistentVolumes, init containers downloading from S3/GCS, or external configuration services." data-front="What is the size limit of a ConfigMap?"></div>
+<div class="fc-item" data-back="Setting immutable: true prevents changes after creation. Protects against accidental updates, improves performance (kubelet stops watching), and forces explicit version management." data-front="What is the immutable ConfigMap/Secret feature?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4</a><a class="btn btn-primary next-btn" href="day-06.html">Day 6 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "ConfigMap purpose?", "a": "Store non-sensitive config, inject as env vars or files — decouple config from image"}, {"q": "Secret vs ConfigMap?", "a": "Secret: for sensitive data (base64 encoded). ConfigMap: non-sensitive config"}, {"q": "Secret limitation?", "a": "base64 is encoding, NOT encryption — anyone with API access can decode"}, {"q": "2 injection methods?", "a": "Environment variables (envFrom/valueFrom) or volume mounts (files in pod)"}, {"q": "Sealed Secrets?", "a": "Encrypt secrets client-side so they can be safely committed to Git"}, {"q": "HashiCorp Vault?", "a": "Full secret lifecycle: storage, rotation, access policies, audit logging"}, {"q": "Why not hardcode config?", "a": "Same image across environments; config changes don't require image rebuilds"}, {"q": "RBAC for secrets?", "a": "Restrict who can read/list secrets — critical for multi-tenant clusters"}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script><script src="../../../assets/js/termrunner.js?v=2"></script><script src="../../../assets/vendor/js-yaml-4.min.js"></script><script src="../../../assets/js/term-k8s.js?v=1"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-18';</script>
+</body></html>

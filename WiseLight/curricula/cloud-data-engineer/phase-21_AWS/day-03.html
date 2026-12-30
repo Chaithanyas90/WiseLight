@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 21 Day 3 — AWS Glue &amp; Data Catalog | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../../../assets/css/termrunner.css?v=2" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 21 — AWS for Data Engineers</a><span class="sep">›</span><span class="current">Day 3</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-03" data-phase="phase-21" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 3 of 10</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 3 — AWS Glue &amp; Data Catalog</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Crawlers, catalog, Glue ETL jobs, PySpark on Glue, bookmarks, and connections</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Raw files land in S3 every hour, but nothing knows their column names, types, or partitions — so Athena, Redshift, and your pipelines cannot query them. AWS Glue solves this by automatically discovering schemas, cataloguing them in one place, and running serverless PySpark jobs to clean and move the data.</p><p class="wl-bigidea"><strong>Big idea:</strong> Glue is the metadata brain and serverless ETL engine of your AWS data lake.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Build crawlers that populate the Data Catalog</strong>Crawlers remove the manual work of defining table schemas by reading your files and writing the metadata for you.</div></div>
+<div class="obj-item"><span class="obj-icon">🔍</span><div class="obj-text"><strong>Explain the Catalog: databases, tables, partitions</strong>Understanding the Catalog structure lets you share one schema definition across Athena, Redshift Spectrum, and EMR.</div></div>
+<div class="obj-item"><span class="obj-icon">⚙️</span><div class="obj-text"><strong>Write Glue ETL jobs using DynamicFrames</strong>DynamicFrames handle messy, inconsistent source data that would crash a regular Spark DataFrame.</div></div>
+<div class="obj-item"><span class="obj-icon">🔖</span><div class="obj-text"><strong>Enable bookmarks for incremental processing</strong>Bookmarks prevent Glue from reprocessing files it already handled, saving both time and money.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🗂️ The Glue Data Catalog</div><p>Imagine walking into a huge library where nobody wrote down what books exist or which shelf holds them. You would wander for hours. Data lakes feel like that without a catalogue.</p><p>The Glue Data Catalog is that catalogue for AWS. It is one central place that remembers what each dataset looks like, where its files sit, and how they are split into partitions. It never holds the data itself. A data engineer cares because every tool can look things up in one place instead of guessing.</p>
+<ul class="wl-points"><li><strong>Metadata only:</strong> the Catalog keeps column names, column types, and S3 paths. The real rows stay where they always were, in S3, RDS, or Redshift.</li><li><strong>Structure:</strong> think of <em>databases</em> as labelled drawers that group related things. Inside each drawer, every <em>table</em> is one entry describing one dataset.</li><li><strong>Partitions</strong> are sub-folders like <code>year=2024/month=06/</code>. A query for June 2024 can go straight to that folder and skip everything else.</li><li><strong>Shared schema:</strong> Athena, Redshift Spectrum, and EMR all read the same Catalog. You describe a dataset once, and every one of those tools understands it.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Picture a library card catalogue. Each card describes a book and tells you its shelf, while the books stay on the shelves. That is how the Catalog treats your data. The analogy stops working at column detail: the Catalog also records column-level metadata, which a paper card never would.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🤖 Crawlers: Automatic Schema Discovery</div><p>Writing out a schema by hand for every new dataset is slow and easy to get wrong. What if a helper walked through the files, took notes, and filed them for you?</p><p>That helper is a Glue crawler. It reads your source, works out the schema, and writes the result into the Data Catalog automatically. For a data engineer, it means the Catalog keeps up with the data without constant manual editing.</p><ol class="wl-steps"><li>Point the crawler at a source, such as an S3 prefix.</li><li>The crawler samples the files, and classifiers work out the format.</li><li>It infers the schema and spots partition folders.</li><li>It writes or updates the tables in the Data Catalog, following your SchemaChangePolicy.</li></ol>
+<ul class="wl-points"><li><strong>Targets:</strong> a crawler can be aimed at an S3 prefix, an RDS table, or a DynamoDB table, and it connects to whichever you choose.</li><li><strong>Classifiers</strong> are the format detectives. They sample the files and decide whether they are CSV, JSON, Parquet, or ORC.</li><li><strong>Partition detection:</strong> when folders follow a pattern like <code>year=2024/month=06/</code>, the crawler notices and registers them as partitions in the Catalog.</li><li><strong>SchemaChangePolicy</strong> has two settings. <code>UpdateBehavior</code> (for example <code>UPDATE_IN_DATABASE</code>) controls how schema updates are applied. <code>DeleteBehavior</code> (for example <code>LOG</code>) controls how removed tables are handled.</li><li><strong>Scheduling:</strong> give the crawler a cron expression and it runs on its own timetable, so the Catalog stays fresh without anyone pressing a button.</li><li><strong>Policy choice:</strong> use <code>UPDATE_IN_DATABASE</code> for evolving schemas you trust. Use <code>LOG</code> for sensitive tables you protect manually, since it records deletions in the logs without removing the Catalog table.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Policy value</th><th>What it does</th><th>When to use</th></tr><tr><td><code>UPDATE_IN_DATABASE</code></td><td>Automatically updates the Catalog table when source schema changes</td><td>Evolving schemas you trust</td></tr><tr><td><code>LOG</code></td><td>Records deletions in logs without removing the Catalog table</td><td>Sensitive tables you protect manually</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you aim a crawler at the bucket root, it will wander through data that has nothing to do with your dataset. That wastes time and money. Always give it the narrowest prefix that still covers what you need.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Glue ETL Jobs and DynamicFrames</div><p>Think of a kitchen where the delivery sometimes brings a box of apples with a few oranges mixed in. A strict chef would refuse the whole box. A flexible one would set the oranges aside and keep cooking.</p><p>A Glue ETL job is a serverless PySpark program that reads data, transforms it, and writes it to a target. Glue adds its own extensions, like DynamicFrames, to be that flexible chef when raw data is messy.</p><ol class="wl-steps"><li>Create a <code>GlueContext</code> and read a Catalog table into a DynamicFrame.</li><li>Use ResolveChoice to settle any columns that have mixed types.</li><li>Convert to a Spark DataFrame with <code>.toDF()</code> for heavy transformations.</li><li>Convert back with <code>DynamicFrame.fromDF()</code> and write the result to the target.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from awsglue.context import GlueContext
+from awsglue.dynamicframe import DynamicFrame
+
+# Read from the Catalog into a DynamicFrame
+dynamic_frame = glue_context.create_dynamic_frame.from_catalog(
+    database="database_name",
+    table_name="table_name"
+)
+
+# Resolve mixed-type (choice) columns
+resolved = dynamic_frame.resolveChoice(
+    specs=[("ambiguous_column", "make_cols")]  # creates one new column per distinct type found in the ambiguous field
+)
+
+# Convert to Spark DataFrame for complex transforms
+df = resolved.toDF()
+
+# Convert back to DynamicFrame for writing
+output = DynamicFrame.fromDF(df, glue_context, "output")</pre></div>
+<ul class="wl-points"><li><strong>GlueContext</strong> builds on the standard SparkContext. It adds Catalog-aware read and write methods, so you skip the repetitive connection boilerplate.</li><li><strong>DynamicFrame</strong> does not crash when one column holds different types in different rows. It records the clash as a <em>choice type</em> and lets the job carry on.</li><li><strong>ResolveChoice</strong> is how you settle those clashes. The <code>make_cols</code> option splits the ambiguous field into one new column for each distinct type it found.</li><li><strong>Serverless billing</strong> counts <em>DPU-hours</em>. One DPU gives you 4 vCPUs and 16 GB of memory.</li><li><strong>Right-sizing:</strong> begin with 2–5 DPUs and profile the job. Add more only when profiling shows it is truly slow.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Concept</th><th>Description</th><th>Example use</th></tr><tr><td><code>DynamicFrame</code></td><td>Schema-flexible Glue frame; tolerates choice types</td><td>Reading raw, inconsistent CSV files</td></tr><tr><td><code>DataFrame</code></td><td>Standard Spark frame; strict schema required</td><td>Complex SQL-style transformations</td></tr><tr><td><code>.toDF()</code></td><td>Converts DynamicFrame → DataFrame</td><td>Before window functions or joins</td></tr><tr><td><code>DynamicFrame.fromDF()</code></td><td>Converts DataFrame → DynamicFrame</td><td>Before writing to S3 or JDBC</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Use a DynamicFrame when you read raw, inconsistent data. Switch to a Spark DataFrame with <code>.toDF()</code> for complex transformations, then return to a DynamicFrame with <code>DynamicFrame.fromDF()</code> before you write.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔖 Job Bookmarks: Incremental Processing</div><p>Imagine a mail clerk who re-reads every letter in the archive each morning just to find today's new ones. That would be silly and slow.</p><p>Job bookmarks give the clerk a sticky note saying how far they got. Glue remembers which files it already handled, so each run picks up only new or changed data instead of the full history.</p><ol class="wl-steps"><li>Start the job with bookmarks enabled.</li><li>The job reads only the new or changed files.</li><li>After a successful run, Glue records the S3 ETag and modification time of the files it handled.</li><li>The next run uses that record to skip what is already done.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Enable bookmarks when starting a job via AWS CLI
+aws glue start-job-run \
+  --job-name job_name \
+  --arguments '{"--job-bookmark-option":"job-bookmark-enable"}'
+
+# Reset bookmark state to force a full reprocess
+aws glue reset-job-bookmark \
+  --job-name job_name</pre></div>
+<ul class="wl-points"><li><strong>Default behaviour:</strong> with bookmarks off, every run re-reads every file in the source location, however old.</li><li><strong>Checkpoint mechanism:</strong> after each successful run, Glue notes the S3 ETag and modification time of each file it handled. That is how it recognises them later.</li><li><strong>Enable with</strong> the argument <code>--job-bookmark-option job-bookmark-enable</code> when you start the job.</li><li><strong>Reset via API</strong> when you want everything processed again, such as after you fix a bug in your transformation logic.</li><li><strong>Immutable files:</strong> bookmarks are only reliable if files are never overwritten once they land in S3.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Overwriting existing S3 files can leave the bookmark state confused. Plan your S3 layout so each pipeline run writes new files to new paths.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔌 Connections, Monitoring, and Cost Control</div><p>Hard-coding a database password into every script is like taping your house key to the front door. A Glue Connection is the key cabinet: you store the JDBC credentials and VPC settings once, and everyone asks for them by name.</p><p>This section also covers how to see what your jobs are doing and how to keep the bill under control. Those are everyday habits for a data engineer.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>import boto3
+
+glue = boto3.client("glue")
+
+# Poll the status of a specific job run
+response = glue.get_job_run(
+    JobName="job_name",
+    RunId="run_id"
+)
+
+status = response["JobRun"]["JobRunState"]  # e.g. SUCCEEDED, FAILED, RUNNING</pre></div>
+<ul class="wl-points"><li><strong>Glue Connection</strong> holds the JDBC URL, the credentials, and the VPC settings. Crawlers and jobs just refer to it by name.</li><li><strong>CloudWatch logs:</strong> every job run writes a driver log and executor logs. Problems like type mismatches or missing columns show up in the error stream.</li><li><strong>Programmatic monitoring:</strong> call <code>glue.get_job_run()</code> through boto3 to check a run's status from code, with no console needed.</li><li><strong>Cost habit 1:</strong> aim crawlers at specific prefixes rather than the bucket root, so they never scan unrelated data.</li><li><strong>Cost habit 2:</strong> turn on bookmarks so jobs do not redo work on data they already processed.</li><li><strong>Cost habit 3:</strong> start with 2–5 DPUs and scale up only once profiling confirms the job is slow.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Cost-control action</th><th>What it prevents</th><th>Where to configure</th></tr><tr><td>Target crawlers to specific prefixes</td><td>Scanning unrelated S3 data</td><td>Crawler data store settings</td></tr><tr><td>Enable job bookmarks</td><td>Reprocessing historical files on every run</td><td><code>--job-bookmark-option</code> argument</td></tr><tr><td>Right-size DPUs (start 2–5)</td><td>Paying for unused compute capacity</td><td>Job definition — number of workers</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Errors like a missing column or a type mismatch land in the CloudWatch error stream for that job run. Look at the executor logs first. The driver log is more useful for startup and configuration problems.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Glue Data Catalog</dt><dd>A centralised metadata store that records schema, location, and partitions for datasets; shared by Athena, Redshift Spectrum, and EMR.</dd><dt>Crawler</dt><dd>A Glue process that reads source data, infers its schema and partitions, and writes the result into the Data Catalog automatically.</dd><dt>DynamicFrame</dt><dd>A Glue data structure like a Spark DataFrame but tolerant of inconsistent schemas, such as columns with mixed types across rows.</dd><dt>GlueContext</dt><dd>A Glue extension of SparkContext that adds methods for reading from the Catalog and writing to AWS targets.</dd><dt>Job Bookmark</dt><dd>A Glue checkpoint that records which files were already processed so the next run reads only new or changed data.</dd><dt>DPU (Data Processing Unit)</dt><dd>The compute unit Glue charges for: 4 vCPUs and 16 GB memory. You pay per DPU-hour consumed.</dd><dt>Partition</dt><dd>A sub-folder in S3 (for example year=2024/month=06/) that lets query engines skip irrelevant data and run faster.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgb4a7aet dgb4a7aed" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgb4a7aet">Glue Data Flow Overview</title><desc id="dgb4a7aed">Raw files are catalogued by a crawler, transformed by a Glue ETL job, and written to a processed store that Athena can query.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">S3 Raw</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">CSV / JSON source</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">files</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Crawler</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Discovers schema &amp;</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">partitions</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Data Catalog</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Databases, tables,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">metadata</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Glue ETL Job</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">PySpark +</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">DynamicFrames</text></g></svg><figcaption><strong>Glue Data Flow Overview.</strong> Raw files are catalogued by a crawler, transformed by a Glue ETL job, and written to a processed store that Athena can query.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────────── AWS Glue Architecture ─────────────────────────────┐
+│                                                                 │
+│  ┌─── Data Catalog ──────────────────────────────────────────┐ │
+│  │  Database: "sales_db"                                      │ │
+│  │  ├── Table: raw_orders (S3 location, schema, partitions)  │ │
+│  │  ├── Table: raw_customers                                 │ │
+│  │  └── Table: processed_orders                              │ │
+│  │                                                            │ │
+│  │  Crawlers auto-discover schema from S3/RDS/DynamoDB       │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│                                                                 │
+│  ┌─── ETL Jobs ──────────────────────────────────────────────┐ │
+│  │                                                            │ │
+│  │  S3 (raw)  ──▶  Glue Job (PySpark)  ──▶  S3 (processed)  │ │
+│  │                      │                                     │ │
+│  │              DynamicFrame API                              │ │
+│  │              (schema-on-read,                              │ │
+│  │               handles nested JSON,                         │ │
+│  │               auto-resolves types)                         │ │
+│  │                                                            │ │
+│  │  Job Types: Spark (batch), Streaming, Python Shell         │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│                                                                 │
+│  Integration: Athena + Redshift Spectrum query Catalog tables   │
+└─────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does Glue provide DynamicFrame instead of just using a standard Spark DataFrame for all operations?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>A standard DataFrame requires every row to match a fixed schema; a type mismatch causes the job to fail. A DynamicFrame records inconsistent types as 'choice types' and continues processing, making it safer for raw, real-world data that often has schema irregularities.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to create a Glue database and crawler using the boto3 SDK, then start the crawler and inspect the tables it discovers. It matters because most production pipelines automate catalog setup through code rather than clicking through the console.</p><ol class="wl-steps"><li>Create a Glue database called 'data_lake_db' using glue.create_database — this is the logical container for all tables the crawler will create.</li><li>Define a crawler named 'raw-sales-crawler' that targets the S3 prefix 's3://my-data-lake/raw/sales/', assigns it an IAM role, and sets a daily 6 AM schedule using a cron expression.</li><li>Set SchemaChangePolicy so the Catalog table is updated automatically when the source schema changes, but deletions are only logged rather than removed.</li><li>After starting the crawler, call glue.get_tables to list every table it created and print each table's column count and S3 location.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · Glue Crawler &amp; Catalog (CLI/Boto3)</span><button class="code-copy">📋 Copy</button></div><pre><code>import boto3
+
+glue = boto3.client('glue', region_name='us-east-1')
+
+# Create Glue Database
+glue.create_database(
+    DatabaseInput={'Name': 'data_lake_db', 'Description': 'Main data lake catalog'}
+)
+
+# Create Crawler to auto-discover S3 schemas
+glue.create_crawler(
+    Name='raw-sales-crawler',
+    Role='arn:aws:iam::123456:role/GlueServiceRole',
+    DatabaseName='data_lake_db',
+    Targets={'S3Targets': [
+        {'Path': 's3://my-data-lake/raw/sales/'}
+    ]},
+    SchemaChangePolicy={
+        'UpdateBehavior': 'UPDATE_IN_DATABASE',
+        'DeleteBehavior': 'LOG'
+    },
+    Schedule='cron(0 6 * * ? *)'  # Daily at 6 AM
+)
+
+# Run crawler
+glue.start_crawler(Name='raw-sales-crawler')
+
+# List tables discovered by crawler
+tables = glue.get_tables(DatabaseName='data_lake_db')
+for t in tables['TableList']:
+    cols = [(c['Name'], c['Type']) for c in t['StorageDescriptor']['Columns']]
+    print(f"Table: {t['Name']} — {len(cols)} columns")
+    print(f"  Location: {t['StorageDescriptor']['Location']}")</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example is a complete Glue ETL script that reads from the Catalog, resolves schema inconsistencies, filters bad records, and writes clean Parquet output to S3. It demonstrates the recommended DynamicFrame-to-DataFrame-and-back pattern used in real pipelines.</p><ol class="wl-steps"><li>Initialise GlueContext and a Job object, then call job.init to register the run with Glue so bookmarks and monitoring work correctly.</li><li>Read the source table from the Catalog using create_dynamic_frame.from_catalog — Glue resolves the S3 location and schema automatically from the Catalog entry.</li><li>Apply ResolveChoice with 'make_cols' to handle any columns that have mixed types, then convert to a Spark DataFrame for the filter and withColumn transformations.</li><li>Convert the cleaned DataFrame back to a DynamicFrame and write it as Parquet to the processed S3 prefix, then call job.commit to finalise the bookmark state.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · Glue ETL Job (PySpark DynamicFrame)</span><button class="code-copy">📋 Copy</button></div><pre><code># glue_etl_job.py — Glue ETL Script
+import sys
+from awsglue.transforms import *
+from awsglue.utils import getResolvedOptions
+from pyspark.context import SparkContext
+from awsglue.context import GlueContext
+from awsglue.job import Job
+from awsglue.dynamicframe import DynamicFrame
+
+args = getResolvedOptions(sys.argv, ['JOB_NAME', 'source_db', 'source_table'])
+sc = SparkContext()
+glueContext = GlueContext(sc)
+spark = glueContext.spark_session
+job = Job(glueContext)
+job.init(args['JOB_NAME'], args)
+
+# Read from Glue Catalog
+source_df = glueContext.create_dynamic_frame.from_catalog(
+    database=args['source_db'],
+    table_name=args['source_table']
+)
+
+# Apply transformations
+# Resolve choice types (Glue handles schema inconsistencies)
+resolved = ResolveChoice.apply(source_df, choice="make_cols")
+
+# Filter and transform using Spark DataFrame
+df = resolved.toDF()
+df_clean = df.filter(df["amount"] &gt; 0)              .withColumn("processed_date", current_timestamp())
+
+# Convert back to DynamicFrame and write
+output = DynamicFrame.fromDF(df_clean, glueContext, "output")
+glueContext.write_dynamic_frame.from_options(
+    frame=output,
+    connection_type="s3",
+    connection_options={"path": "s3://my-data-lake/processed/sales/"},
+    format="parquet"
+)
+
+job.commit()</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Glue Catalog and Bookmarks</h3><p>This simulation models the core ideas of the Glue Data Catalog and job bookmarks using only Python's standard library. It cannot call AWS, so it mimics a crawler discovering schemas and a bookmark tracking which files have been processed. Change the NEW_FILES list to add more files and re-run to see the bookmark in action.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Glue Data Catalog + Job Bookmarks
+# Runs in-browser (no AWS, no boto3). Models the core logic faithfully.
+
+import json
+import hashlib
+import datetime
+
+# --- Simulated S3 files (name, content rows) ---
+ALL_FILES = [
+    ("raw/sales/2024-06-01.csv", [{"order_id": 1, "amount": 150, "status": "ok"},
+                                   {"order_id": 2, "amount": -5,  "status": "bad"}]),
+    ("raw/sales/2024-06-02.csv", [{"order_id": 3, "amount": 200, "status": "ok"}]),
+    ("raw/sales/2024-06-03.csv", [{"order_id": 4, "amount": 90,  "status": "ok"},
+                                   {"order_id": 5, "amount": 310, "status": "ok"}]),
+]
+
+# --- Simulated Glue Data Catalog ---
+catalog = {}  # database -&gt; table -&gt; {columns, location, row_count}
+
+def crawl(files, database, table):
+    """Simulate a Glue crawler: infer schema from files and populate catalog."""
+    if files:
+        sample = files[0][1][0]
+        columns = {k: type(v).__name__ for k, v in sample.items()}
+        total_rows = sum(len(rows) for _, rows in files)
+        catalog.setdefault(database, {})[table] = {
+            "columns": columns,
+            "location": "s3://demo-bucket/" + files[0][0].rsplit("/", 1)[0] + "/",
+            "row_count": total_rows,
+        }
+        print(f"[Crawler] Catalogued '{database}.{table}'")
+        print(f"  Columns : {columns}")
+        print(f"  Location: {catalog[database][table]['location']}")
+        print(f"  Rows    : {total_rows}")
+
+# --- Simulated Job Bookmark ---
+bookmark = set()  # stores etags of already-processed files
+
+def etag(filename):
+    return hashlib.md5(filename.encode()).hexdigest()[:8]
+
+def glue_etl_job(all_files, bookmark_enabled=True):
+    """Simulate a Glue ETL job with optional bookmark."""
+    print("\n[ETL Job] Starting run at", datetime.datetime.now().strftime("%H:%M:%S"))
+    processed = 0
+    skipped = 0
+    good_records = []
+
+    for filename, rows in all_files:
+        file_id = etag(filename)
+        if bookmark_enabled and file_id in bookmark:
+            print(f"  SKIP (bookmark): {filename}")
+            skipped += 1
+            continue
+        print(f"  PROCESS: {filename} ({len(rows)} rows)")
+        for row in rows:
+            if row["amount"] &gt; 0:          # filter bad records
+                good_records.append(row)
+        if bookmark_enabled:
+            bookmark.add(file_id)          # mark file as done
+        processed += 1
+
+    print(f"[ETL Job] Files processed={processed}, skipped={skipped}")
+    print(f"[ETL Job] Clean records written to processed/: {good_records}")
+
+# --- Run 1: crawl all files, process all ---
+print("=== RUN 1 ===")
+crawl(ALL_FILES, "sales_db", "raw_orders")
+glue_etl_job(ALL_FILES, bookmark_enabled=True)
+
+# --- Run 2: same files — bookmark prevents reprocessing ---
+print("\n=== RUN 2 (no new files) ===")
+glue_etl_job(ALL_FILES, bookmark_enabled=True)
+
+# --- Run 3: one new file arrives ---
+NEW_FILE = ("raw/sales/2024-06-04.csv", [{"order_id": 6, "amount": 500, "status": "ok"}])
+print("\n=== RUN 3 (new file added) ===")
+glue_etl_job(ALL_FILES + [NEW_FILE], bookmark_enabled=True)</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a duplicate file entry to ALL_FILES and watch the bookmark silently skip it on Run 2.</li><li>Change a row's amount to zero and observe whether the ETL job includes or excludes that record.</li><li>Set bookmark_enabled=False in Run 2 and notice every file gets reprocessed from scratch.</li></ul>
+<h3 class="mt-16">Run it for real: Glue job bookmarks</h3>
+<p>A Glue job reads every file under a source prefix. With bookmarks on, the second run skips files it has already processed until you reset the bookmark.</p>
+<div class="code-block" data-wl-term="aws" data-wl-seed="none" data-wl-files="{&quot;/home/user/day1.csv&quot;: &quot;order_id,store_id,amount,order_date\n1,S01,25.50,2026-12-26\n2,S02,40.00,2026-12-26\n3,S01,12.25,2026-12-27\n4,S03,99.99,2026-12-27\n&quot;, &quot;/home/user/day2.csv&quot;: &quot;order_id,store_id,amount,order_date\n1,S01,25.50,2026-12-26\n2,S02,40.00,2026-12-26\n3,S01,12.25,2026-12-27\n4,S03,99.99,2026-12-27\n&quot;}"><div class="code-header"><span class="code-label">aws · try it</span><button class="code-copy">📋 Copy</button></div><pre>printf &#x27;AKIAWISELIGHTDEMO7Q\nwJalrXUtnFEMIdemoKEY\neu-west-2\njson\n&#x27; | aws configure &gt; /dev/null
+aws s3 mb s3://wiselight-raw-dev
+aws s3 cp day1.csv s3://wiselight-raw-dev/orders/day1.csv
+aws glue create-job --name orders_etl --role GlueServiceRole --command Name=glueetl,ScriptLocation=s3://wiselight-raw-dev/scripts/orders_etl.py --default-arguments &#x27;{&quot;--source_path&quot;:&quot;s3://wiselight-raw-dev/orders/&quot;,&quot;--job-bookmark-option&quot;:&quot;job-bookmark-enable&quot;}&#x27;
+aws glue start-job-run --job-name orders_etl
+aws s3 cp day2.csv s3://wiselight-raw-dev/orders/day2.csv
+aws glue start-job-run --job-name orders_etl
+aws glue get-job-runs --job-name orders_etl --query &#x27;JobRuns[].FilesRead&#x27; --output text
+aws glue get-job-bookmark --job-name orders_etl --query &#x27;JobBookmarkEntry.JobBookmark&#x27; --output text</pre></div>
+<p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Run the job again without adding files: <code>FilesRead</code> for the new run is <em>0 of 2</em>.</li><li>Run <code>aws glue reset-job-bookmark --job-name orders_etl</code>, then start a run: both files are read again.</li><li>Start a run with <code>--arguments '{"--job-bookmark-option":"job-bookmark-disable"}'</code>: it reads everything and leaves the bookmark alone.</li></ul>
+</div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Catalog Setup</div><p>Create a Glue Database. Upload sample CSV/JSON files to S3 with partitioning. Create and run a Crawler. Verify tables appear in the Catalog with correct schemas and partition detection.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: ETL Job</div><p>Write a Glue ETL job that reads from Catalog, filters bad records, converts CSV to Parquet, and writes to a processed/ prefix. Run the job and verify output with Athena queries.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Schema Evolution</div><p>Add new columns to your source data. Re-run the Crawler. Verify it detects schema changes. Test how your ETL job handles the new columns (DynamicFrame vs DataFrame behavior).</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Job Bookmarks</div><p>Enable job bookmarks on your ETL job. Upload new data files. Re-run the job — verify it only processes new files (not reprocessing old data). Check bookmark state via API.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Complete ETL Pipeline</div><p>Build a multi-step Glue pipeline: Crawler discovers raw data → Job 1 cleans and validates → Job 2 aggregates → Job 3 writes to curated layer. Use Glue Workflow to orchestrate. Include error handling.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Data Catalog Governance</div><p>Design a Data Catalog structure for 5 data domains (sales, marketing, finance, ops, HR). Define naming conventions, tagging strategy, permission model per domain. Document with a governance guide.</p></div><div class="card mb-12"><div class="card-title">Assignment 3: Cost Comparison</div><p>Run the same ETL job with different DPU allocations (2, 5, 10). Measure execution time and cost for each. Find the optimal price/performance ratio. Document with charts.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">The Glue Data Catalog is:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A data warehouse</div><div class="quiz-opt" data-correct="true">B) A centralized metadata store for schema and partition information</div><div class="quiz-opt" data-correct="false">C) An ETL tool</div><div class="quiz-opt" data-correct="false">D) A database</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">DynamicFrame differs from DataFrame by:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Being faster</div><div class="quiz-opt" data-correct="true">B) Supporting schema flexibility (handling inconsistent data without failing)</div><div class="quiz-opt" data-correct="false">C) Using SQL</div><div class="quiz-opt" data-correct="false">D) Being smaller</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Job bookmarks are for:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Full reprocessing</div><div class="quiz-opt" data-correct="true">B) Incremental processing — only handle new/changed data on each run</div><div class="quiz-opt" data-correct="false">C) Debugging</div><div class="quiz-opt" data-correct="false">D) Monitoring</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Glue crawlers:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Transform data</div><div class="quiz-opt" data-correct="true">B) Auto-discover schema and partitions from S3/JDBC sources</div><div class="quiz-opt" data-correct="false">C) Write ETL code</div><div class="quiz-opt" data-correct="false">D) Create dashboards</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Glue pricing is based on:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Fixed monthly fee</div><div class="quiz-opt" data-correct="true">B) DPU-hours consumed (serverless, pay per use)</div><div class="quiz-opt" data-correct="false">C) Storage used</div><div class="quiz-opt" data-correct="false">D) Number of tables</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: The Glue Data Catalog is:</div><div class="answer-correct">✅ B) A centralized metadata store for schema and partition information</div><div class="answer-explain">The Glue Data Catalog is a metadata store: it holds schema definitions, S3 locations, and partition information but does not store or process the data itself. Option A (data warehouse) is wrong because a warehouse stores and queries data, which the Catalog does not do.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: DynamicFrame differs from DataFrame by:</div><div class="answer-correct">✅ B) Supporting schema flexibility (handling inconsistent data without failing)</div><div class="answer-explain">A DynamicFrame records columns with inconsistent types as 'choice types' and continues processing rather than throwing an error, which is the key difference from a DataFrame. Option A (being faster) is wrong — DynamicFrames are not inherently faster; their advantage is schema tolerance, not speed.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Job bookmarks are for:</div><div class="answer-correct">✅ B) Incremental processing — only handle new/changed data on each run</div><div class="answer-explain">Job bookmarks record which files were already processed so the next run reads only new or changed data, enabling incremental ETL. Option A (full reprocessing) is the opposite of what bookmarks do; you would reset or disable bookmarks if you wanted to reprocess everything.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Glue crawlers:</div><div class="answer-correct">✅ B) Auto-discover schema and partitions from S3/JDBC sources</div><div class="answer-explain">Crawlers connect to a source (S3, JDBC, DynamoDB), sample the data, infer column names and types, detect partition patterns, and write the result into the Data Catalog. Option A (transform data) describes an ETL job, not a crawler.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Glue pricing is based on:</div><div class="answer-correct">✅ B) DPU-hours consumed (serverless, pay per use)</div><div class="answer-explain">Glue is serverless and charges based on the number of DPUs multiplied by the hours each job runs, so a job that uses more DPUs or runs longer costs more. Option A (fixed monthly fee) is wrong because Glue has no fixed fee; you pay only for what you consume.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the Glue Data Catalog and why is it useful in a data lake?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The <strong>Glue Data Catalog</strong> is a centralised metadata store that records the schema, S3 location, and partition layout of your datasets. It is useful because <strong>Athena, Redshift Spectrum, and EMR all read from the same Catalog</strong>, so you define a table's schema once and every tool can query it without repeating the definition. Without a shared catalog, each team would maintain its own schema definitions, leading to inconsistencies.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>When would you use a DynamicFrame instead of converting immediately to a Spark DataFrame in a Glue job?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>You use a <strong>DynamicFrame</strong> when reading raw data that may have <strong>inconsistent types</strong> across rows — for example, a field that is sometimes an integer and sometimes a string. A standard Spark DataFrame would throw a type-mismatch error in that situation. The recommended pattern is to read with a DynamicFrame, apply <code>ResolveChoice</code> to handle ambiguous columns, then convert to a DataFrame with <code>.toDF()</code> for complex transformations, and convert back with <code>DynamicFrame.fromDF()</code> before writing.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How do Glue job bookmarks work, and what are their limitations?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Glue bookmarks track processed files by recording each file's <strong>S3 ETag and modification timestamp</strong> after a successful job run. On the next run, only files not in the bookmark state are read, enabling incremental ETL without reprocessing historical data. The main limitation is that bookmarks assume <strong>files are immutable after landing</strong>: if a pipeline overwrites an existing file, the bookmark may not detect the change because the file path is already marked as processed. To handle this, design your S3 layout so each pipeline run writes to new, timestamped paths, and reset the bookmark state deliberately when a full reprocess is needed.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Running Crawlers on the entire bucket</div><p>Pointing a Crawler at the bucket root scans everything and creates one giant table. Target specific prefixes (raw/sales/) and configure table-level separation via Crawler settings.</p></div><div class="card mb-12"><div class="card-title">🚫 Not using job bookmarks</div><p>Without bookmarks, Glue re-processes all data on every run (expensive and slow). Enable bookmarks to track what was already processed. Reset bookmarks only when you need full reprocessing.</p></div><div class="card mb-12"><div class="card-title">🚫 Over-provisioning DPUs</div><p>Glue charges per DPU-hour. Starting with 10 DPUs for a job that finishes in 2 minutes at 2 DPUs wastes 80% of your budget. Start small, monitor, and scale up only when jobs are slow.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Using DataFrame when DynamicFrame handles schema better</div><p>DynamicFrame handles schema inconsistencies (mixed types, extra fields) that crash DataFrames. Use DynamicFrame for ingestion, convert to DataFrame for complex transformations, convert back for writing.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Glue Data Catalog is the central metadata repository — Athena, Redshift Spectrum, and EMR all query its tables</li><li class="obj-item">Crawlers auto-discover schemas from S3/RDS/DynamoDB — detecting columns, types, and partitions automatically</li><li class="obj-item">Glue ETL jobs use PySpark with DynamicFrames — handling schema inconsistencies that crash regular DataFrames</li><li class="obj-item">Job bookmarks track processed data — preventing expensive reprocessing on subsequent runs</li><li class="obj-item">Cost control: right-size DPUs, use bookmarks, target Crawlers to specific prefixes (not entire buckets)</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / API</th><th>Description</th></tr><tr><td>glue.create_database()</td><td>Create Catalog database</td></tr><tr><td>glue.create_crawler()</td><td>Create auto-discovery crawler</td></tr><tr><td>glue.start_crawler()</td><td>Run crawler to detect schema</td></tr><tr><td>glue.get_tables()</td><td>List all tables in database</td></tr><tr><td>DynamicFrame.from_catalog()</td><td>Read table via Catalog</td></tr><tr><td>ResolveChoice.apply()</td><td>Fix mixed-type columns</td></tr><tr><td>Job Bookmarks</td><td>Track processed files (incremental)</td></tr><tr><td>Glue Workflow</td><td>Orchestrate crawlers + jobs + triggers</td></tr><tr><td>DPU (Data Processing Unit)</td><td>Compute unit (4 vCPU + 16GB RAM)</td></tr><tr><td>glueContext.write_dynamic_frame</td><td>Write output to S3/Catalog</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="A centralized metadata repository that stores table definitions, schemas, partitions, and locations. Acts as the 'phone book' for data lakes. Athena, Redshift Spectrum, and EMR all use it to find data." data-front="What is the AWS Glue Data Catalog?"></div>
+<div class="fc-item" data-back="Automatically scans data sources (S3, RDS, DynamoDB), infers schemas (column names and types), detects partitions, and registers tables in the Data Catalog. Runs on schedule or on-demand." data-front="What does a Glue Crawler do?"></div>
+<div class="fc-item" data-back="DynamicFrame: Glue-specific, handles mixed types and schema inconsistencies gracefully. DataFrame: standard PySpark, more functions but crashes on type mismatches. Convert between them as needed." data-front="DynamicFrame vs DataFrame?"></div>
+<div class="fc-item" data-back="Track which data has been processed in previous job runs. Next run only processes new/changed files. Prevents expensive full reprocessing. Enable in job settings. Reset to reprocess everything." data-front="What are Glue Job Bookmarks?"></div>
+<div class="fc-item" data-back="Data Processing Unit: 4 vCPUs + 16GB RAM. Glue charges per DPU-hour. Default: 10 DPUs for Spark jobs. Right-size based on data volume and job duration. Minimum 2 DPUs for Spark." data-front="What is a DPU in AWS Glue?"></div>
+<div class="fc-item" data-back="Crawlers detect new columns and update the Catalog. DynamicFrame reads all variations without failing. Options: UPDATE_IN_DATABASE (add new cols), LOG (report changes only)." data-front="How does Glue handle schema evolution?"></div>
+<div class="fc-item" data-back="Handles columns with mixed types (string in some records, int in others). Options: make_cols (split into separate columns), cast (force one type), make_struct (nested). Essential for messy data." data-front="What is ResolveChoice in Glue?"></div>
+<div class="fc-item" data-back="Orchestration layer that chains crawlers, jobs, and triggers into a DAG. Trigger types: on-demand, scheduled, conditional (on job success/failure). Alternative to Airflow for simple Glue-only pipelines." data-front="What is a Glue Workflow?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-02.html">← Day 2</a><a class="btn btn-primary next-btn" href="day-04.html">Day 4 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Glue Data Catalog?", "a": "Managed Hive-compatible metastore — shared by Athena, Spectrum, EMR, Glue ETL"}, {"q": "DynamicFrame vs DataFrame?", "a": "DynamicFrame: resolves schema inconsistencies; DataFrame: strict schema (use toDF() to convert)"}, {"q": "Job bookmark?", "a": "Tracks processed data for incremental runs — no reprocessing of old files"}, {"q": "Crawler?", "a": "Auto-discovers schema from S3/JDBC and populates the Glue Catalog"}, {"q": "Glue job types?", "a": "PySpark (ETL), Python Shell (lightweight), Ray (ML). PySpark most common for DE."}, {"q": "DPU?", "a": "Data Processing Unit — 4 vCPUs + 16GB RAM. Pricing is per DPU-hour."}, {"q": "GlueContext?", "a": "Extends SparkContext with AWS integrations — catalog reads, DynamicFrames, bookmarks"}, {"q": "Connection?", "a": "Stores JDBC/network info for accessing RDS, Redshift, or on-prem databases from Glue"}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script src="../../../assets/js/termrunner.js?v=2"></script>
+<script src="../../../assets/vendor/js-yaml-4.min.js"></script>
+<script src="../../../assets/js/term-cloud.js?v=1"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-21';</script>
+</body></html>

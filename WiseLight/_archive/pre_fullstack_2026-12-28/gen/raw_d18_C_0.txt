@@ -1,0 +1,69 @@
+{
+"examples": [
+{
+"title": "Follow the prototype chain",
+"why": "Every JavaScript object can borrow methods from another object. Seeing the chain with constructor functions, `Object.create` and `class` shows that `class` is a friendlier way to write the same thing.",
+"steps": [
+"`Animal` is a constructor function. Calling it with `new` makes a fresh object, sets `this` to that object and returns it.",
+"`speak` lives once on `Animal.prototype`. The `cat` object does not own it, but finds it by following its hidden link, `__proto__`.",
+"`Object.create(base)` makes a new object whose prototype is `base`, with no constructor function needed.",
+"`class Pet` stores its methods on `Pet.prototype`, and `typeof Pet` is still `function`. `extends` links `Dog.prototype` to `Pet.prototype`, and `super.speak()` calls the parent's method."
+],
+"lang": "javascript",
+"code": "function Animal(name) {\n  this.name = name;\n}\nAnimal.prototype.speak = function () {\n  return this.name + \" makes a sound\";\n};\n\nconst cat = new Animal(\"Tom\");\nconsole.log(cat.speak());\nconsole.log(cat.__proto__ === Animal.prototype);\nconsole.log(Object.getPrototypeOf(cat) === Animal.prototype);\nconsole.log(Object.hasOwn(cat, \"speak\"));\n\nconst base = {\n  greet() {\n    return \"Hello from \" + this.name;\n  }\n};\nconst child = Object.create(base);\nchild.name = \"Child\";\nconsole.log(child.greet());\nconsole.log(Object.getPrototypeOf(child) === base);\n\nclass Pet {\n  constructor(name) {\n    this.name = name;\n  }\n  speak() {\n    return this.name + \" makes a sound\";\n  }\n}\nclass Dog extends Pet {\n  speak() {\n    return super.speak() + \": woof\";\n  }\n}\nconsole.log(typeof Pet);\nconsole.log(Object.hasOwn(Pet.prototype, \"speak\"));\nconst rex = new Dog(\"Rex\");\nconsole.log(rex.speak());\nconsole.log(rex instanceof Pet);",
+"output": "Tom makes a sound\ntrue\ntrue\nfalse\nHello from Child\ntrue\nfunction\ntrue\nRex makes a sound: woof\ntrue"
+},
+{
+"title": "Control this with call, apply and bind",
+"why": "The value of `this` depends on how a function is called, not where it is written. Knowing the rules stops the common bug where a method loses its object.",
+"steps": [
+"Implicit binding: `shop.show()` is called with an object before the dot, so `this` is `shop`. Copying the method into `loose` and calling it plain gives the default binding, which is `undefined` in strict mode.",
+"`new Box(\"Box\")` is the `new` rule: `this` is the brand-new object. An arrow function has no `this` of its own, so inside `delayed` the arrow `get` uses the `this` of `delayed`.",
+"`call` runs a function now with a chosen `this` and separate arguments. `apply` does the same but takes the arguments in an array.",
+"`bind` returns a new function with `this` (and optionally the first arguments) fixed. `myBind` is our own version built from `apply` and a closure over `fn` and the preset values."
+],
+"lang": "javascript",
+"code": "function show() {\n  \"use strict\";\n  return this === undefined ? \"undefined\" : this.label;\n}\n\nconst shop = {\n  label: \"Shop\",\n  show,\n  delayed() {\n    const get = () => this.label;\n    return get();\n  }\n};\n\nconsole.log(shop.show());\nconst loose = shop.show;\nconsole.log(loose());\nconsole.log(shop.delayed());\n\nfunction Box(label) {\n  this.label = label;\n}\nconsole.log(new Box(\"Box\").label);\n\nconst school = { label: \"School\" };\nfunction intro(greeting, punct) {\n  return greeting + \", \" + this.label + punct;\n}\nconsole.log(intro.call(school, \"Hi\", \"!\"));\nconsole.log(intro.apply(school, [\"Hello\", \"?\"]));\nconst bound = intro.bind(school, \"Welcome\");\nconsole.log(bound(\".\"));\n\nFunction.prototype.myBind = function (context, ...preset) {\n  const fn = this;\n  return function (...rest) {\n    return fn.apply(context, [...preset, ...rest]);\n  };\n};\nconst bound2 = intro.myBind(school, \"Hey\");\nconsole.log(bound2(\"...\"));",
+"output": "Shop\nundefined\nShop\nBox\nHi, School!\nHello, School?\nWelcome, School.\nHey, School..."
+},
+{
+"title": "Guard properties with descriptors and setters",
+"why": "Sometimes an object must protect its data: a fixed id, a frozen settings object, or a balance that can never go negative. Descriptors, `freeze`, `seal` and setters give you that control.",
+"steps": [
+"`Object.defineProperty` adds a property with settings. Here `id` is read-only, hidden from `Object.keys`, and cannot be reconfigured.",
+"`Object.getOwnPropertyDescriptor` shows those settings. We print it with `JSON.stringify` so the text is exact.",
+"`Object.freeze` blocks all changes. `Object.seal` allows changing existing values but blocks adding or deleting properties. In sloppy mode a blocked change is silently ignored.",
+"A `get` and `set` pair looks like a normal property but runs code. The setter throws a `RangeError` for a negative balance, and `try`/`catch` prints the error's `name` and `message`."
+],
+"lang": "javascript",
+"code": "const product = { name: \"Pen\", price: 2 };\nObject.defineProperty(product, \"id\", {\n  value: 7,\n  writable: false,\n  enumerable: false\n});\nconsole.log(JSON.stringify(Object.getOwnPropertyDescriptor(product, \"id\")));\nproduct.id = 99;\nconsole.log(product.id);\nconsole.log(Object.keys(product).join(\", \"));\n\nconst frozen = Object.freeze({ a: 1 });\nfrozen.a = 2;\nconsole.log(frozen.a, Object.isFrozen(frozen));\n\nconst sealed = Object.seal({ qty: 1 });\nsealed.qty = 5;\nsealed.extra = 1;\ndelete sealed.qty;\nconsole.log(sealed.qty, sealed.extra);\n\nconst account = {\n  _balance: 0,\n  get balance() {\n    return this._balance;\n  },\n  set balance(value) {\n    if (value < 0) {\n      throw new RangeError(\"Balance cannot be negative\");\n    }\n    this._balance = value;\n  }\n};\naccount.balance = 50;\nconsole.log(account.balance);\ntry {\n  account.balance = -5;\n} catch (err) {\n  console.log(err.name + \": \" + err.message);\n}",
+"output": "{\"value\":7,\"writable\":false,\"enumerable\":false,\"configurable\":false}\n7\nname, price\n1 true\n5 undefined\n50\nRangeError: Balance cannot be negative"
+}
+],
+"tryit": {
+"title": "Clone orders and throw custom errors",
+"intro": "This program copies an order two ways, throws a custom `ValidationError` class, and formats a price and a date with `Intl`. Look at the two city lines to see the difference between a shallow and a deep copy.",
+"code": "class ValidationError extends Error {\n  constructor(field, message) {\n    super(message);\n    this.name = \"ValidationError\";\n    this.field = field;\n  }\n}\n\nconst order = {\n  customer: \"Asha\",\n  items: [{ name: \"Pen\", price: 2.5 }],\n  address: { city: \"Pune\" }\n};\n\nconst shallow = { ...order };\nconst deep = structuredClone(order);\norder.address.city = \"Delhi\";\nconsole.log(\"shallow city:\", shallow.address.city);\nconsole.log(\"deep city:\", deep.address.city);\n\nfunction checkQty(qty) {\n  if (!Number.isInteger(qty) || qty < 1) {\n    throw new ValidationError(\"qty\", \"Quantity must be a whole number from 1\");\n  }\n  return qty;\n}\n\ntry {\n  checkQty(0);\n} catch (err) {\n  console.log(err instanceof ValidationError, err instanceof Error);\n  console.log(err.name, err.field, err.message);\n}\n\ntry {\n  null.x;\n} catch (err) {\n  console.log(err.name);\n}\n\nconst total = 1234.5;\nconsole.log(new Intl.NumberFormat(\"en-US\", { style: \"currency\", currency: \"USD\" }).format(total));\nconsole.log(new Intl.DateTimeFormat(\"en-GB\", { dateStyle: \"long\", timeZone: \"UTC\" }).format(new Date(\"2025-03-05T00:00:00Z\")));",
+"expect": "deep city: Pune",
+"try_next": [
+{
+"text": "Change the copy named `shallow` so it uses `structuredClone(order)` too. Now both copies are independent, so the first line prints `shallow city: Pune`.",
+"pane": "code",
+"code": "class ValidationError extends Error {\n  constructor(field, message) {\n    super(message);\n    this.name = \"ValidationError\";\n    this.field = field;\n  }\n}\n\nconst order = {\n  customer: \"Asha\",\n  items: [{ name: \"Pen\", price: 2.5 }],\n  address: { city: \"Pune\" }\n};\n\nconst shallow = structuredClone(order);\nconst deep = structuredClone(order);\norder.address.city = \"Delhi\";\nconsole.log(\"shallow city:\", shallow.address.city);\nconsole.log(\"deep city:\", deep.address.city);\n\nfunction checkQty(qty) {\n  if (!Number.isInteger(qty) || qty < 1) {\n    throw new ValidationError(\"qty\", \"Quantity must be a whole number from 1\");\n  }\n  return qty;\n}\n\ntry {\n  checkQty(0);\n} catch (err) {\n  console.log(err instanceof ValidationError, err instanceof Error);\n  console.log(err.name, err.field, err.message);\n}\n\ntry {\n  null.x;\n} catch (err) {\n  console.log(err.name);\n}\n\nconst total = 1234.5;\nconsole.log(new Intl.NumberFormat(\"en-US\", { style: \"currency\", currency: \"USD\" }).format(total));\nconsole.log(new Intl.DateTimeFormat(\"en-GB\", { dateStyle: \"long\", timeZone: \"UTC\" }).format(new Date(\"2025-03-05T00:00:00Z\")));",
+"expect": "shallow city: Pune"
+},
+{
+"text": "Rename the error by changing `this.name` to `\"InputError\"`. The error line now starts with `InputError qty`, and `instanceof` still prints `true true`.",
+"pane": "code",
+"code": "class ValidationError extends Error {\n  constructor(field, message) {\n    super(message);\n    this.name = \"InputError\";\n    this.field = field;\n  }\n}\n\nconst order = {\n  customer: \"Asha\",\n  items: [{ name: \"Pen\", price: 2.5 }],\n  address: { city: \"Pune\" }\n};\n\nconst shallow = { ...order };\nconst deep = structuredClone(order);\norder.address.city = \"Delhi\";\nconsole.log(\"shallow city:\", shallow.address.city);\nconsole.log(\"deep city:\", deep.address.city);\n\nfunction checkQty(qty) {\n  if (!Number.isInteger(qty) || qty < 1) {\n    throw new ValidationError(\"qty\", \"Quantity must be a whole number from 1\");\n  }\n  return qty;\n}\n\ntry {\n  checkQty(0);\n} catch (err) {\n  console.log(err instanceof ValidationError, err instanceof Error);\n  console.log(err.name, err.field, err.message);\n}\n\ntry {\n  null.x;\n} catch (err) {\n  console.log(err.name);\n}\n\nconst total = 1234.5;\nconsole.log(new Intl.NumberFormat(\"en-US\", { style: \"currency\", currency: \"USD\" }).format(total));\nconsole.log(new Intl.DateTimeFormat(\"en-GB\", { dateStyle: \"long\", timeZone: \"UTC\" }).format(new Date(\"2025-03-05T00:00:00Z\")));",
+"expect": "InputError qty Quantity must be a whole number from 1"
+},
+{
+"text": "Switch the price format to the `en-IN` locale with the `INR` currency. The price line now prints with the rupee sign: `₹1,234.50`.",
+"pane": "code",
+"code": "class ValidationError extends Error {\n  constructor(field, message) {\n    super(message);\n    this.name = \"ValidationError\";\n    this.field = field;\n  }\n}\n\nconst order = {\n  customer: \"Asha\",\n  items: [{ name: \"Pen\", price: 2.5 }],\n  address: { city: \"Pune\" }\n};\n\nconst shallow = { ...order };\nconst deep = structuredClone(order);\norder.address.city = \"Delhi\";\nconsole.log(\"shallow city:\", shallow.address.city);\nconsole.log(\"deep city:\", deep.address.city);\n\nfunction checkQty(qty) {\n  if (!Number.isInteger(qty) || qty < 1) {\n    throw new ValidationError(\"qty\", \"Quantity must be a whole number from 1\");\n  }\n  return qty;\n}\n\ntry {\n  checkQty(0);\n} catch (err) {\n  console.log(err instanceof ValidationError, err instanceof Error);\n  console.log(err.name, err.field, err.message);\n}\n\ntry {\n  null.x;\n} catch (err) {\n  console.log(err.name);\n}\n\nconst total = 1234.5;\nconsole.log(new Intl.NumberFormat(\"en-IN\", { style: \"currency\", currency: \"INR\" }).format(total));\nconsole.log(new Intl.DateTimeFormat(\"en-GB\", { dateStyle: \"long\", timeZone: \"UTC\" }).format(new Date(\"2025-03-05T00:00:00Z\")));",
+"expect": "₹1,234.50"
+}
+]
+}
+}

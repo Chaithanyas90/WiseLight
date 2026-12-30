@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase 11 Day 4 — Transformations &amp; Actions Deep Dive | CDE</title>
+  <link rel="stylesheet" href="../assets/css/main.css?v=5">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 11 — Apache Spark</a><span class="sep">›</span><span class="current">Day 4</span></div>
+    <div class="topbar-right"><button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-11" data-day="day-04">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+  </div>
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 4 of 9</span></div>
+      <div class="meta-item">⏱️ <span>~2 hours</span></div>
+      <div class="meta-item">🎯 <span>Intermediate</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 4 — Transformations &amp; Actions Deep Dive</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Lazy evaluation, narrow vs wide transforms, execution plans, and the DAG</p>
+
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+      <button class="tab-btn" data-tab="resources">📚 Resources</button>
+    </div>
+
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Learning Objectives</h2><ul>
+        <li>Classify operations as narrow or wide transformations</li>
+          <li>Understand shuffle operations and their performance impact</li>
+          <li>Read and interpret Spark execution plans (explain)</li>
+          <li>Trace the DAG from transformations through stages to tasks</li>
+          <li>Use persist/cache strategically to avoid recomputation</li>
+          <li>Understand the role of stages, tasks, and jobs in Spark execution</li>
+      </ul></div></div>
+
+            <div class="tab-pane" id="theory">
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">↔️</span>Narrow vs Wide Transformations — The Two Types of Work</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> Narrow transforms (map, filter) keep data on the same machine — fast. Wide transforms (groupBy, join) move data across machines (shuffle) — expensive.</div>
+        </div>
+
+        <h4>Why This Distinction Matters</h4>
+        <p>Not all transformations are equal. Some are cheap (milliseconds per partition). Others are astronomically expensive (minutes, involving moving terabytes across the network). The difference comes down to one question: <strong>does the data need to move between machines?</strong></p>
+        <p>This single concept explains why some Spark jobs are fast and others are slow. Master this, and you can predict performance before running code.</p>
+
+        <h4>Narrow Transformations: Data Stays Put</h4>
+        <p>A transformation is <strong>narrow</strong> when each output partition depends on only ONE input partition. The data stays on the same machine — no network transfer needed.</p>
+        <pre>
+Input Partition 0: [1, 2, 3]  →  map(x*2)  →  Output Partition 0: [2, 4, 6]
+Input Partition 1: [4, 5, 6]  →  map(x*2)  →  Output Partition 1: [8, 10, 12]
+Input Partition 2: [7, 8, 9]  →  map(x*2)  →  Output Partition 2: [14, 16, 18]
+        </pre>
+        <p>Each partition is processed independently. Partition 0 doesn't need anything from Partition 1 or 2. This means:</p>
+        <ul>
+          <li>No network communication between machines</li>
+          <li>No waiting for other partitions to finish</li>
+          <li>Maximum parallelism — all partitions process simultaneously</li>
+          <li>Can be "pipelined" — multiple narrow transforms execute in a single pass</li>
+        </ul>
+        <p><strong>Common narrow transformations:</strong></p>
+        <table>
+          <tr><th>Operation</th><th>What It Does</th><th>Why It's Narrow</th></tr>
+          <tr><td><code>map()</code> / <code>withColumn()</code></td><td>Transform each row independently</td><td>Each row output depends only on that same row's input</td></tr>
+          <tr><td><code>filter()</code> / <code>where()</code></td><td>Keep/discard rows based on condition</td><td>Decision for each row is independent</td></tr>
+          <tr><td><code>select()</code></td><td>Choose columns</td><td>Column selection is per-row</td></tr>
+          <tr><td><code>union()</code></td><td>Stack two DataFrames</td><td>Just concatenates partitions, no redistribution</td></tr>
+          <tr><td><code>flatMap()</code></td><td>One input row → multiple output rows</td><td>Each row expands independently</td></tr>
+          <tr><td><code>coalesce()</code></td><td>Reduce partition count</td><td>Merges adjacent partitions on same machine</td></tr>
+        </table>
+
+        <h4>Wide Transformations: Data Must Move</h4>
+        <p>A transformation is <strong>wide</strong> when each output partition depends on data from MULTIPLE (potentially ALL) input partitions. Data must be <strong>shuffled</strong> — physically moved across the network from one machine to another.</p>
+        <pre>
+Input Partitions:           After groupByKey("color"):
+Part 0: [🔴A, 🔵B, 🔴C]   →  Output Part 0 (all reds): [🔴A, 🔴C, 🔴E]
+Part 1: [🔵D, 🔴E, 🔵F]   →  Output Part 1 (all blues): [🔵B, 🔵D, 🔵F]
+        </pre>
+        <p>To group by color, ALL red items (scattered across Partition 0 and 1) must end up in the same output partition. This requires physical data movement across the network — a <strong>shuffle</strong>.</p>
+        <p><strong>Common wide transformations:</strong></p>
+        <table>
+          <tr><th>Operation</th><th>What It Does</th><th>Why It's Wide</th></tr>
+          <tr><td><code>groupBy()</code></td><td>Group rows by key</td><td>All rows with same key must land on same partition</td></tr>
+          <tr><td><code>reduceByKey()</code></td><td>Aggregate by key</td><td>Same reason as groupBy</td></tr>
+          <tr><td><code>join()</code></td><td>Combine two datasets by key</td><td>Matching rows from both sides must be on same machine</td></tr>
+          <tr><td><code>distinct()</code></td><td>Remove duplicates</td><td>Must compare ALL rows to find duplicates</td></tr>
+          <tr><td><code>orderBy()</code> / <code>sort()</code></td><td>Global sort</td><td>Must compare rows across all partitions</td></tr>
+          <tr><td><code>repartition()</code></td><td>Redistribute data</td><td>Explicitly moves data to new partitions</td></tr>
+        </table>
+
+        <h4>The Performance Cliff</h4>
+        <p>The difference in cost is dramatic:</p>
+        <ul>
+          <li><strong>Narrow (map/filter)</strong>: Processing 1GB of data takes ~2 seconds per partition. Data never leaves the machine.</li>
+          <li><strong>Wide (groupBy/join)</strong>: Processing 1GB involves writing to local disk, transferring across network, reading on destination, sorting/merging. Can take 30–60 seconds for the same 1GB.</li>
+        </ul>
+        <p><strong>Rule of thumb:</strong> Shuffles are 10–50x more expensive than narrow transforms. Minimizing shuffles is the #1 performance optimization in Spark (covered on Day 7).</p>
+
+        <h4>How to Identify Shuffles in Your Code</h4>
+        <p>Any time you see these operations, a shuffle is happening:</p>
+        <ul>
+          <li><code>groupBy()</code>, <code>groupByKey()</code>, <code>reduceByKey()</code></li>
+          <li><code>join()</code> (unless one side is broadcast — Day 7)</li>
+          <li><code>distinct()</code>, <code>dropDuplicates()</code></li>
+          <li><code>orderBy()</code>, <code>sort()</code></li>
+          <li><code>repartition()</code></li>
+        </ul>
+        <p>In the execution plan (<code>df.explain()</code>), shuffles appear as <code>Exchange</code>:</p>
+        <pre>== Physical Plan ==
+*(2) HashAggregate(keys=[city], functions=[sum(amount)])
++- Exchange hashpartitioning(city, 200)  ← THIS IS THE SHUFFLE
+   +- *(1) HashAggregate(keys=[city], functions=[partial_sum(amount)])
+      +- *(1) Filter (amount > 100)
+         +- *(1) Scan parquet</pre>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> Narrow transformations are fast (data stays put, can be pipelined). Wide transformations trigger shuffles — the most expensive operation in Spark. Every performance optimization in Spark ultimately boils down to: "how can I reduce the number and size of shuffles?" You'll learn specific techniques on Day 7.</div></div>
+    </div>
+
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">🔀</span>Shuffles — The Most Expensive Operation in Spark</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> A shuffle writes to disk, transfers over network, sorts on arrival. It's 10–50x more expensive than narrow work. Minimizing shuffles is the #1 optimization.</div>
+        </div>
+
+        <h4>What Physically Happens During a Shuffle</h4>
+        <p>A shuffle is Spark's way of redistributing data across the cluster so that rows with the same key end up on the same machine. It's necessary for operations like groupBy and join, but it's expensive. Here's exactly what happens:</p>
+        <ol>
+          <li><strong>Map-side write</strong>: Each executor computes which output partition each row belongs to (using a hash of the key). It writes the data to local disk, organized by output partition number. This creates "shuffle files."</li>
+          <li><strong>Network transfer</strong>: Each executor then sends the appropriate portions to the target executors over the network. If 200 executors each have some "New York" rows, all those rows must flow to whichever single executor owns the "New York" output partition.</li>
+          <li><strong>Reduce-side read</strong>: The receiving executor reads all the incoming data, sorts/merges it, and then processes it (aggregation, join, etc.).</li>
+        </ol>
+        <pre>
+SHUFFLE INTERNALS:
+
+Stage 1 (Map Side):              Stage 2 (Reduce Side):
+Executor A writes to disk:       Executor X reads from A,B,C:
+  bucket-for-X: [row1, row4]       → merge → [row1,row2,row3,row4,row5,row6]
+  bucket-for-Y: [row7, row10]      → aggregate → result
+  
+Executor B writes to disk:       Executor Y reads from A,B,C:
+  bucket-for-X: [row2, row5]       → merge → [row7,row8,row9,row10,row11,row12]
+  bucket-for-Y: [row8, row11]      → aggregate → result
+
+Executor C writes to disk:
+  bucket-for-X: [row3, row6]
+  bucket-for-Y: [row9, row12]
+        </pre>
+
+        <h4>Why Shuffles Are Expensive — The Four Costs</h4>
+        <table>
+          <tr><th>Cost</th><th>What Happens</th><th>Impact</th></tr>
+          <tr><td>Disk I/O</td><td>Data written to local disk before transfer (shuffle spill)</td><td>SSDs help but still 100x slower than RAM</td></tr>
+          <tr><td>Network transfer</td><td>Data sent between machines over network</td><td>Network bandwidth is limited (1–10 Gbps shared across all executors)</td></tr>
+          <tr><td>Serialization</td><td>Data converted to bytes for transfer, then back to objects</td><td>CPU cost + memory for buffers</td></tr>
+          <tr><td>Sorting/Merging</td><td>Incoming data sorted on reduce side for merge</td><td>O(n log n) CPU cost per partition</td></tr>
+        </table>
+        <p>For a 100GB shuffle: all 100GB is written to disk (Map side), sent over the network, read from disk (Reduce side), and sorted. That's effectively processing 300–400GB of I/O for 100GB of actual data.</p>
+
+        <h4>Shuffle Partition Count</h4>
+        <p>After a shuffle, the data is redistributed into a number of partitions controlled by <code>spark.sql.shuffle.partitions</code> (default: <strong>200</strong>).</p>
+        <p>This default is often wrong:</p>
+        <ul>
+          <li><strong>Small data (1GB)</strong>: 200 partitions = 5MB each = too many tiny partitions → scheduling overhead dominates</li>
+          <li><strong>Large data (1TB)</strong>: 200 partitions = 5GB each = too few large partitions → OOM risk, poor parallelism</li>
+        </ul>
+        <p>You'll learn how to tune this on Day 7. For now, know the default exists and that it's the source of many performance problems.</p>
+
+        <h4>Shuffle vs No-Shuffle: Real Numbers</h4>
+        <p>Processing 10GB of data:</p>
+        <ul>
+          <li><strong>Chain of narrow transforms</strong> (filter → map → map): ~5 seconds total</li>
+          <li><strong>One shuffle</strong> (groupBy + aggregate): ~45 seconds total</li>
+          <li><strong>Three shuffles</strong> (groupBy → join → orderBy): ~2+ minutes total</li>
+        </ul>
+        <p>The narrow chain is 9x faster than a single shuffle, and 24x faster than three shuffles. Minimizing shuffles is the highest-leverage optimization you can make.</p>
+
+        <h4>Ways to Reduce Shuffles (Preview — Day 7 Deep Dive)</h4>
+        <ul>
+          <li><strong>Broadcast joins</strong>: If one table is small (<10MB), broadcast it to all executors → no shuffle for the join</li>
+          <li><strong>Pre-partitioning</strong>: If data is already partitioned by the join/group key, no re-shuffle needed</li>
+          <li><strong>reduceByKey over groupByKey</strong>: For RDDs, reduceByKey does a local pre-aggregation before shuffling (less data to transfer)</li>
+          <li><strong>Combine operations</strong>: <code>groupBy().agg(sum, count, avg)</code> in one pass is one shuffle; doing them separately is three shuffles</li>
+        </ul>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> A shuffle physically moves data between machines: write to disk → transfer over network → read and sort. It's 10–50x more expensive than narrow transforms. Every shuffle creates a "stage boundary" in the execution plan. Minimizing shuffle count and shuffle size is THE primary performance lever in Spark.</div></div>
+    </div>
+
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">⚙️</span>The Execution Model — Jobs, Stages, and Tasks</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> Action → Job → Stages (split at shuffles) → Tasks (one per partition). Narrow transforms pipeline within a stage. Stages execute sequentially.</div>
+        </div>
+
+        <h4>The Three Levels of Execution</h4>
+        <p>When you run a Spark program, work is organized into a three-level hierarchy:</p>
+        <ol>
+          <li><strong>Job</strong> — Triggered by each ACTION you call (count, show, write). One action = one job.</li>
+          <li><strong>Stage</strong> — A job is split into stages at each shuffle boundary. A stage is a set of narrow transforms that can be pipelined together.</li>
+          <li><strong>Task</strong> — Each stage has one task per partition. A task is the smallest unit of work — processing one partition through all the transforms in that stage.</li>
+        </ol>
+        <pre>
+YOUR CODE:
+df.filter(age > 30)       ← Transformation (narrow)
+  .withColumn(...)        ← Transformation (narrow)  
+  .groupBy("city")        ← Transformation (wide → SHUFFLE → STAGE BOUNDARY)
+  .count()                ← Transformation (narrow)
+  .orderBy("count")       ← Transformation (wide → SHUFFLE → STAGE BOUNDARY)
+  .show()                 ← ACTION → TRIGGERS 1 JOB
+
+EXECUTION:
+JOB 0 (triggered by .show()):
+  ├── Stage 0: [filter + withColumn] → 8 tasks (one per input partition)
+  │         ↓ SHUFFLE (groupBy)
+  ├── Stage 1: [aggregate count] → 200 tasks (shuffle partitions)
+  │         ↓ SHUFFLE (orderBy)  
+  └── Stage 2: [sort + collect top rows] → 200 tasks
+        </pre>
+
+        <h4>Jobs: One Action = One Job</h4>
+        <p>Every time you call an action, Spark launches a new job:</p>
+        <pre>count1 = df.count()        # Job 0
+count2 = df.filter(...).count()  # Job 1  
+df.write.parquet("out")    # Job 2
+df.show()                  # Job 3</pre>
+        <p>If your program has 4 actions, it triggers 4 jobs. You can see these in the Spark UI's "Jobs" tab.</p>
+
+        <h4>Stages: Separated by Shuffles</h4>
+        <p>Within a job, Spark groups consecutive narrow transformations into a single stage. A new stage begins at every shuffle boundary:</p>
+        <ul>
+          <li><strong>No shuffles</strong>: read → filter → map → write = <strong>1 stage</strong></li>
+          <li><strong>One shuffle</strong> (groupBy): read → filter → [SHUFFLE] → aggregate = <strong>2 stages</strong></li>
+          <li><strong>Two shuffles</strong> (groupBy + sort): read → [SHUFFLE] → aggregate → [SHUFFLE] → sort = <strong>3 stages</strong></li>
+        </ul>
+        <p><strong>Why stages matter:</strong> Stages execute sequentially (Stage 1 must finish before Stage 2 starts — because Stage 2 needs the shuffled output of Stage 1). Within a stage, all tasks execute in parallel. So fewer stages = fewer sequential bottlenecks.</p>
+
+        <h4>Tasks: The Actual Work Units</h4>
+        <p>Each stage creates one task per partition. A task is the smallest unit of work — it processes one partition through all the transformations in that stage.</p>
+        <pre>
+Stage 0 has 8 input partitions → 8 tasks:
+  Task 0: Process Partition 0 through [filter → withColumn]
+  Task 1: Process Partition 1 through [filter → withColumn]
+  ...
+  Task 7: Process Partition 7 through [filter → withColumn]
+  
+All 8 tasks run simultaneously (if 8+ cores available)!
+        </pre>
+        <p><strong>Key insight — pipelining:</strong> Within a stage, Spark doesn't execute filter on ALL partitions, then withColumn on ALL partitions. Instead, each task pipelines: reads one row, filters it, applies withColumn, reads next row. This keeps memory usage minimal — no need to store the full intermediate result of the filter.</p>
+
+        <h4>Putting It All Together: A Full Example</h4>
+        <p>Code: <code>sales.filter(year==2024).groupBy("region").sum("revenue").orderBy("sum").show()</code></p>
+        <p>Assuming sales has 16 partitions and shuffle.partitions = 200:</p>
+        <ul>
+          <li><strong>Job 0</strong> (triggered by <code>.show()</code>)
+            <ul>
+              <li><strong>Stage 0</strong>: Read + Filter (narrow) → <strong>16 tasks</strong> (one per input partition)</li>
+              <li><em>Shuffle: redistribute by "region" hash</em></li>
+              <li><strong>Stage 1</strong>: Aggregate sum (narrow within stage) → <strong>200 tasks</strong> (shuffle partitions)</li>
+              <li><em>Shuffle: redistribute for global sort</em></li>
+              <li><strong>Stage 2</strong>: Sort + Take top rows → <strong>200 tasks</strong></li>
+            </ul>
+          </li>
+        </ul>
+        <p>Total: 1 job, 3 stages, 416 tasks. With a 20-core cluster, Stage 0 runs in 1 wave (16 tasks ≤ 20 cores), Stage 1 in 10 waves (200/20), Stage 2 in 10 waves.</p>
+
+        <h4>Viewing This in the Spark UI (Preview — Day 7)</h4>
+        <p>The Spark UI at <code>http://driver:4040</code> shows:</p>
+        <ul>
+          <li><strong>Jobs tab</strong>: Lists all jobs with status (running, completed, failed)</li>
+          <li><strong>Stages tab</strong>: Shows stages within each job, with metrics (shuffle read/write, duration, task count)</li>
+          <li><strong>Tasks within a stage</strong>: Shows individual task durations — helps identify skew (one slow task)</li>
+        </ul>
+
+        <h4>The DAG Visualization</h4>
+        <p>DAG = Directed Acyclic Graph. It's the visual representation of your job's stages and their dependencies:</p>
+        <pre>
+[Scan Parquet] → [Filter] → [Project]
+                                ↓
+                         [Exchange/Shuffle]
+                                ↓
+                     [HashAggregate (sum)]
+                                ↓
+                         [Exchange/Shuffle]
+                                ↓
+                            [Sort] → [CollectLimit]
+        </pre>
+        <p>Each vertical break (Exchange) is a stage boundary. The Spark UI renders this as a clickable diagram.</p>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> Action → Job → Stages (split at shuffles) → Tasks (one per partition). Narrow transforms pipeline within a stage (fast). Shuffles separate stages and force sequential execution (slow). To predict performance: count your shuffles (= stages - 1), and multiply tasks by partition count. The Spark UI makes all of this visible — you'll use it extensively on Day 7.</div></div>
+    </div>
+
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">💾</span>Caching and Persistence — Reusing Computed Results</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> Cache DataFrames used multiple times (saves recomputation). Use <code>cache()</code> for memory, <code>persist(MEMORY_AND_DISK)</code> when tight. Always <code>unpersist()</code> when done.</div>
+        </div>
+
+        <h4>The Problem: Repeated Computation</h4>
+        <p>Remember: Spark is lazy. It doesn't store intermediate results. Every time you trigger an action, Spark re-executes the ENTIRE lineage from scratch:</p>
+        <pre>expensive_df = spark.read.parquet("huge.parquet") \
+    .filter(...) \
+    .join(other_df, ...) \
+    .groupBy(...).agg(...)  # Takes 5 minutes to compute
+
+# Each of these re-runs the ENTIRE computation above:
+count = expensive_df.count()        # 5 minutes
+expensive_df.show()                 # 5 minutes again!
+expensive_df.write.parquet("out")   # 5 minutes again!
+# Total: 15 minutes for what should be 5 + seconds</pre>
+        <p>If you use the same DataFrame multiple times, Spark recomputes it from scratch each time. That's wasteful — you've already computed it once!</p>
+
+        <h4>The Solution: cache() and persist()</h4>
+        <p><code>cache()</code> tells Spark: "After computing this DataFrame the first time, keep it in memory. Next time I use it, serve from memory instead of recomputing."</p>
+        <pre>expensive_df = spark.read.parquet("huge.parquet") \
+    .filter(...) \
+    .join(other_df, ...) \
+    .groupBy(...).agg(...)
+
+expensive_df.cache()  # Mark for caching (nothing computed yet — still lazy!)
+
+# First action: computes AND stores in memory (5 minutes)
+count = expensive_df.count()
+
+# Second action: reads from memory (3 seconds!)
+expensive_df.show()
+
+# Third action: reads from memory (3 seconds!)
+expensive_df.write.parquet("out")
+# Total: 5 minutes + 6 seconds vs 15 minutes without cache</pre>
+
+        <h4>Important: cache() is Lazy Too!</h4>
+        <p>Calling <code>cache()</code> doesn't compute anything — it just marks the DataFrame. The actual caching happens on the FIRST action. Think of it as telling Spark: "when you eventually compute this, keep the result."</p>
+        <pre>df.cache()         # Just marks it — nothing in memory yet
+df.count()         # Computes + stores in memory (first use = slow)
+df.show()          # Reads from memory (second use = fast!)
+df.filter(...).count()  # Reads from cache, then filters (fast!)</pre>
+
+        <h4>Storage Levels: Where to Cache</h4>
+        <p><code>cache()</code> is shorthand for <code>persist(StorageLevel.MEMORY_ONLY)</code>. You can choose different storage levels:</p>
+        <table>
+          <tr><th>Storage Level</th><th>Where</th><th>What Happens on OOM</th><th>When to Use</th></tr>
+          <tr><td>MEMORY_ONLY (default for cache())</td><td>RAM only</td><td>Partitions that don't fit are recomputed next time</td><td>Most common — when data fits in memory</td></tr>
+          <tr><td>MEMORY_AND_DISK</td><td>RAM, overflow to disk</td><td>Spills excess to local SSD</td><td>When data might not fully fit in RAM</td></tr>
+          <tr><td>DISK_ONLY</td><td>Disk only</td><td>Everything on disk</td><td>When memory is scarce but recomputation is expensive</td></tr>
+          <tr><td>MEMORY_ONLY_SER</td><td>RAM, serialized</td><td>Smaller footprint (compressed) but CPU to deserialize</td><td>When memory is tight and you can trade CPU</td></tr>
+          <tr><td>OFF_HEAP</td><td>Off-heap memory</td><td>Avoids GC overhead</td><td>Advanced tuning for GC-heavy workloads</td></tr>
+        </table>
+        <pre>from pyspark import StorageLevel
+
+df.persist(StorageLevel.MEMORY_AND_DISK)  # Spill to disk if memory full
+df.persist(StorageLevel.DISK_ONLY)        # Always use disk (save memory for other things)</pre>
+
+        <h4>When to Cache (and When NOT to)</h4>
+        <p><strong>Cache when:</strong></p>
+        <ul>
+          <li>You use the same DataFrame in <strong>multiple actions</strong> (multiple .show(), .count(), .write())</li>
+          <li>The DataFrame is <strong>expensive to compute</strong> (involves joins, shuffles, complex transforms)</li>
+          <li>The DataFrame is used inside a <strong>loop</strong> (e.g., ML training iterations)</li>
+          <li>You have a <strong>branching pipeline</strong> (one DF feeds into two different downstream paths)</li>
+        </ul>
+        <p><strong>DON'T cache when:</strong></p>
+        <ul>
+          <li>You use the DataFrame only once — caching adds overhead for no benefit</li>
+          <li>The DataFrame is too large to fit in memory — you'll get partial caching + evictions</li>
+          <li>The computation is cheap (simple filter on a small file) — recomputation is faster than cache overhead</li>
+          <li>You're reading from a fast source (Parquet with partition pruning) — re-reading may be faster than cache</li>
+        </ul>
+
+        <h4>Releasing Cache: unpersist()</h4>
+        <pre># When you're done with the cached DataFrame:
+expensive_df.unpersist()  # Frees memory immediately
+
+# If you don't unpersist, Spark uses LRU eviction:
+# oldest cached data gets evicted when memory runs low</pre>
+        <p><strong>Best practice:</strong> Always unpersist when done. Cached data occupies executor memory that could be used for processing. A forgotten cache can cause later operations to spill to disk or OOM.</p>
+
+        <h4>Checking What's Cached</h4>
+        <pre># In the Spark UI: Storage tab shows all cached DataFrames/RDDs
+# Programmatically:
+print(df.is_cached)             # True/False
+print(df.storageLevel)          # Shows the storage level
+
+# Also visible in explain():
+# InMemoryRelation [...] appears when reading from cache</pre>
+
+        <h4>Cache vs Checkpoint</h4>
+        <table>
+          <tr><th>Feature</th><th>cache() / persist()</th><th>checkpoint()</th></tr>
+          <tr><td>Storage</td><td>Executor memory (or disk)</td><td>Reliable storage (HDFS/S3)</td></tr>
+          <tr><td>Lineage</td><td>Preserved — on failure, recompute from lineage</td><td>Cut — on failure, read from checkpoint file</td></tr>
+          <tr><td>Speed</td><td>Fast (RAM)</td><td>Slow (write to HDFS/S3)</td></tr>
+          <tr><td>Survives executor failure</td><td>No (MEMORY_ONLY) / Partial (MEMORY_AND_DISK)</td><td>Yes (data on reliable storage)</td></tr>
+          <tr><td>Use case</td><td>Reuse within a job</td><td>Very long lineages, iterative ML, preventing cascading recomputation</td></tr>
+        </table>
+        <p>Remember from Day 2 (Fault Tolerance): lineage lets Spark recompute lost partitions. But if lineage is 100 steps long, recomputation from scratch is expensive. Checkpointing "materializes" the data to reliable storage and cuts the lineage — so recovery starts from the checkpoint, not from the beginning.</p>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> Cache DataFrames that are expensive to compute AND used multiple times. Don't cache one-time-use DataFrames. Use <code>cache()</code> for memory-only, <code>persist(MEMORY_AND_DISK)</code> when memory might be tight. Always <code>unpersist()</code> when done. Caching is lazy — it happens on the first action, not when you call <code>.cache()</code>.</div></div>
+    </div>
+    </div>
+
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 Catalyst Optimizer Pipeline</div><div class="card"><pre class="ascii-art">
+┌────────────── CATALYST OPTIMIZER STAGES ──────────────┐
+│                                                        │
+│  YOUR QUERY (SQL or DataFrame API)                     │
+│  "SELECT dept, AVG(sal) FROM emp WHERE age>30          │
+│   GROUP BY dept ORDER BY avg_sal"                      │
+│         │                                              │
+│         ▼                                              │
+│  ┌──────────────────────────────────┐                 │
+│  │ 1. PARSED LOGICAL PLAN           │                 │
+│  │    Unresolved: column names as    │                 │
+│  │    strings, no type checking      │                 │
+│  └──────────────┬───────────────────┘                 │
+│                  ▼                                      │
+│  ┌──────────────────────────────────┐                 │
+│  │ 2. ANALYZED LOGICAL PLAN          │                 │
+│  │    Resolved: columns bound to     │                 │
+│  │    catalog, types verified         │                 │
+│  └──────────────┬───────────────────┘                 │
+│                  ▼                                      │
+│  ┌──────────────────────────────────┐                 │
+│  │ 3. OPTIMIZED LOGICAL PLAN         │                 │
+│  │    Rules applied:                  │                 │
+│  │    • Predicate pushdown ✓         │                 │
+│  │    • Column pruning ✓             │                 │
+│  │    • Constant folding ✓           │                 │
+│  │    • Boolean simplification ✓     │                 │
+│  └──────────────┬───────────────────┘                 │
+│                  ▼                                      │
+│  ┌──────────────────────────────────┐                 │
+│  │ 4. PHYSICAL PLAN (selected)       │                 │
+│  │    Scan → Filter → HashAgg →      │                 │
+│  │    Exchange → Sort                 │                 │
+│  │    (cost-based strategy selection) │                 │
+│  └──────────────────────────────────┘                 │
+│                                                        │
+│  PREDICATE PUSHDOWN EXAMPLE:                           │
+│  Before: Scan(all) → Join → Filter(age>30)            │
+│  After:  Scan(age>30) → Join ← filter moved early!   │
+└────────────────────────────────────────────────────────┘
+</pre></div></div></div>
+    <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code Examples</div>
+<div class="code-block"><div class="code-header"><span class="code-label">Python — Spark SQL Basics</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+
+spark = SparkSession.builder.appName("SparkSQL").getOrCreate()
+
+# Create sample data
+data = [("Alice", "Eng", 95000), ("Bob", "Eng", 88000),
+        ("Carol", "Mkt", 72000), ("Dave", "Mkt", 68000)]
+df = spark.createDataFrame(data, ["name", "dept", "salary"])
+
+# Register as a temporary view for SQL access
+df.createOrReplaceTempView("employees")
+
+# Run SQL queries directly
+result = spark.sql("""
+    SELECT dept,
+           COUNT(*) as headcount,
+           ROUND(AVG(salary), 0) as avg_salary,
+           MAX(salary) - MIN(salary) as salary_spread
+    FROM employees
+    GROUP BY dept
+    HAVING COUNT(*) > 1
+    ORDER BY avg_salary DESC
+""")
+result.show()</pre></div>
+
+<div class="code-block"><div class="code-header"><span class="code-label">Python — Catalyst Optimizer Plans</span><button class="code-copy">📋 Copy</button></div><pre># The Catalyst optimizer transforms your query through 4 stages:
+# 1. Parsed Logical Plan (what you wrote)
+# 2. Analyzed Logical Plan (resolved column names, types)
+# 3. Optimized Logical Plan (predicate pushdown, constant folding)
+# 4. Physical Plan (actual execution strategy)
+
+# Example: filter AFTER join vs. filter BEFORE join
+orders = spark.createDataFrame(
+    [(1, "A", 100), (2, "B", 200), (3, "A", 150)], ["id", "cust", "amt"]
+)
+customers = spark.createDataFrame(
+    [("A", "Alice"), ("B", "Bob"), ("C", "Carol")], ["cust_id", "name"]
+)
+
+# Even if you write filter after join, Catalyst pushes it down
+result = orders.join(customers, orders.cust == customers.cust_id) \
+               .filter(orders.amt > 100)
+
+# explain(True) shows all 4 plan stages
+result.explain(True)
+# In the Optimized plan, you'll see the filter pushed BEFORE the join
+# This is "predicate pushdown" — one of Catalyst's key optimizations</pre></div>
+
+<div class="code-block"><div class="code-header"><span class="code-label">SQL — Window Functions in Spark SQL</span><button class="code-copy">📋 Copy</button></div><pre>-- Window functions for analytics without reducing rows
+spark.sql("""
+    SELECT name, dept, salary,
+           RANK() OVER (PARTITION BY dept ORDER BY salary DESC) as dept_rank,
+           salary - AVG(salary) OVER (PARTITION BY dept) as vs_dept_avg,
+           SUM(salary) OVER (ORDER BY salary ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) as running_total
+    FROM employees
+""").show()</pre></div>
+</div></div>
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: SQL vs DataFrame API</div><p>Write the same query in both Spark SQL and DataFrame API: find the top 3 highest-paid employees per department. Compare the physical plans with <code>explain()</code> — they should be identical (Catalyst optimizes both the same way).</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Observe Predicate Pushdown</div><p>Create a join between two DataFrames. Add a filter on the smaller table AFTER the join in your code. Use <code>explain(True)</code> to verify Catalyst automatically pushes the filter before the join in the optimized plan.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Window Functions</div><p>Using employee data, write Spark SQL that calculates: rank within department, percentage of department total salary, and a running average salary across the company ordered by hire date.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 4: Subqueries and CTEs</div><p>Write a query using WITH (CTE) to first calculate department averages, then join back to find employees earning above their department average. Check if Catalyst merges the CTE into the main plan.</p></div>
+</div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Daily Assignments</div>
+<div class="card mb-12"><div class="card-title">📌 Assignment 1: Query Optimization Lab</div><p>Write 3 deliberately inefficient queries (filter after join, select * before filter, redundant sorting). Show the unoptimized logical plan and the optimized plan side by side. Document each optimization Catalyst applies.</p></div>
+<div class="card mb-12"><div class="card-title">📌 Assignment 2: Complex Analytics Query</div><p>Build an analytics dashboard query: top products by revenue, month-over-month growth using LAG(), and cumulative revenue using window SUM(). Write it in both SQL and DataFrame API.</p></div>
+<div class="card mb-12"><div class="card-title">📌 Assignment 3: Plan Reading Guide</div><p>Take 3 physical plans from different query types (scan+filter, join+aggregate, window). Annotate each operator: what it does, how much data it processes, and where shuffles occur. Create a "plan reading cheat sheet."</p></div>
+</div></div>
+    <div class="tab-pane" id="quiz">
+      <div class="section-heading"><span class="icon">📊</span>Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Which is a wide transformation?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) map</div><div class="quiz-opt" data-correct="false">B) filter</div><div class="quiz-opt" data-correct="true">C) groupByKey</div><div class="quiz-opt" data-correct="false">D) union</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What triggers a Spark job?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A transformation</div><div class="quiz-opt" data-correct="false">B) An import statement</div><div class="quiz-opt" data-correct="true">C) An action</div><div class="quiz-opt" data-correct="false">D) Creating a DataFrame</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What separates two stages in the DAG?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A filter operation</div><div class="quiz-opt" data-correct="true">B) A shuffle boundary</div><div class="quiz-opt" data-correct="false">C) An action</div><div class="quiz-opt" data-correct="false">D) A schema change</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What does df.cache() do?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Writes to disk</div><div class="quiz-opt" data-correct="true">B) Stores computed partitions in executor memory for reuse</div><div class="quiz-opt" data-correct="false">C) Sends data to driver</div><div class="quiz-opt" data-correct="false">D) Compresses the DataFrame</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Why are shuffles expensive?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) They require schema changes</div><div class="quiz-opt" data-correct="true">B) They involve network I/O, disk writes, and serialization</div><div class="quiz-opt" data-correct="false">C) They always fail</div><div class="quiz-opt" data-correct="false">D) They require more drivers</div></div></div>
+      
+      <div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+
+    <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+      <div class="answer-item"><div class="answer-q">Q1: Which is a wide transformation?</div><div class="answer-correct">✅ C) groupByKey</div><div class="answer-explain">Spark SQL and the DataFrame API produce identical execution plans — Catalyst optimizes both the same way. The choice between them is purely about readability and team preference. Complex analytics (window functions, CTEs) are often clearer in SQL; programmatic transformations are often cleaner with the DataFrame API.</div></div>
+      <div class="answer-item"><div class="answer-q">Q2: What triggers a Spark job?</div><div class="answer-correct">✅ C) An action</div><div class="answer-explain">The Catalyst optimizer transforms queries through 4 phases: (1) Parsing SQL/API into an unresolved logical plan, (2) Analyzing to resolve columns and types, (3) Optimizing with rule-based rewrites (predicate pushdown, constant folding, column pruning), (4) Generating a physical plan with specific algorithms (hash join vs sort-merge join, etc.).</div></div>
+      <div class="answer-item"><div class="answer-q">Q3: What separates two stages in the DAG?</div><div class="answer-correct">✅ B) A shuffle boundary</div><div class="answer-explain">Predicate pushdown is one of Catalyst's most impactful optimizations. By moving filters before joins and closer to the data source, it dramatically reduces the number of rows processed. For file-based sources (Parquet, Delta), this even pushes filters into the file scan itself via min/max statistics.</div></div>
+      <div class="answer-item"><div class="answer-q">Q4: What does df.cache() do?</div><div class="answer-correct">✅ B) Stores computed partitions in executor memory for reuse</div><div class="answer-explain">Spark SQL supports the full SQL standard including window functions, CTEs (WITH), subqueries, set operations (UNION/INTERSECT/EXCEPT), and lateral views. Window functions are especially powerful for analytics — they compute values across rows related to the current row without reducing the result set.</div></div>
+      <div class="answer-item"><div class="answer-q">Q5: Why are shuffles expensive?</div><div class="answer-correct">✅ B) They involve network I/O, disk writes, and serialization</div><div class="answer-explain">The physical plan shows exactly how Spark will execute your query. Key operators: Scan (read data), Filter (apply predicates), Project (select columns), HashAggregate (group-by), Exchange (shuffle), BroadcastHashJoin (broadcast small table), SortMergeJoin (sort both sides). Understanding these is essential for performance tuning.</div></div>
+      
+    </div>
+
+    <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept of this topic<span class="iq-arrow">▶</span></div><div class="iq-body">Provide a clear, concise explanation suitable for a screening interview.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you apply this in production?<span class="iq-arrow">▶</span></div><div class="iq-body">Discuss real-world considerations, trade-offs, and best practices.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>What are the edge cases and failure modes?<span class="iq-arrow">▶</span></div><div class="iq-body">Discuss performance implications, failure scenarios, and mitigation strategies.</div></div>
+    </div>
+
+    <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Filtering After Join Instead of Before</div><p>While Catalyst often pushes predicates down automatically, complex expressions or UDF-based filters may not be pushed. Always write filters as early as possible in your code to make intent clear and help the optimizer: <code>df.filter(...).join(...)</code> not <code>df.join(...).filter(...)</code>.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Not Checking explain() Output</div><p>Developers write queries assuming the optimizer handles everything, but some operations block pushdown (e.g., non-deterministic functions, certain UDFs). Always check <code>explain(True)</code> to verify filters appear in the Scan operator, not after a shuffle.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 SELECT * on Wide Tables</div><p>Reading all 200 columns when you need 5 wastes I/O bandwidth. With Parquet, column pruning reads only needed columns from disk. But if your code starts with <code>SELECT *</code> before filtering columns later, the optimizer may not prune at the source.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Ignoring Window Function Performance</div><p>Window functions with <code>ORDER BY</code> on a large partition create a single-threaded sort per partition. If one partition has 1B rows, that's a single task sorting 1B records. Always ensure <code>PARTITION BY</code> creates reasonably sized groups (< 100M rows each).</p></div>
+</div>
+    <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Day 4 Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item"><strong>Spark SQL</strong>: Write SQL queries against DataFrames registered as temp views — same optimization as DataFrame API</li>
+<li class="obj-item"><strong>Catalyst Optimizer</strong>: 4-phase pipeline (Parse → Analyze → Optimize → Physical Plan) that automatically improves your queries</li>
+<li class="obj-item"><strong>Predicate Pushdown</strong>: Catalyst moves filters as close to the data source as possible, reducing rows processed early</li>
+<li class="obj-item"><strong>Column Pruning</strong>: Only reads columns actually needed, even if you wrote SELECT * initially</li>
+<li class="obj-item"><strong>Constant Folding</strong>: Evaluates constant expressions at plan time (e.g., 60*60*24 becomes 86400 once)</li>
+<li class="obj-item"><strong>explain(True)</strong>: Shows all 4 plan stages — essential for understanding and debugging query performance</li>
+</ul></div></div>
+    <div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table">
+<tr><th>Concept</th><th>Description</th></tr>
+<tr><td>createOrReplaceTempView</td><td>Register DataFrame as SQL table: <code>df.createOrReplaceTempView("t")</code></td></tr>
+<tr><td>spark.sql()</td><td>Execute SQL string: <code>spark.sql("SELECT * FROM t WHERE x > 5")</code></td></tr>
+<tr><td>Predicate Pushdown</td><td>Filters pushed before joins/scans automatically</td></tr>
+<tr><td>Column Pruning</td><td>Only referenced columns are read from source</td></tr>
+<tr><td>Constant Folding</td><td>Constant expressions computed once at plan time</td></tr>
+<tr><td>explain(True)</td><td>Shows Parsed → Analyzed → Optimized → Physical plans</td></tr>
+<tr><td>RANK() OVER</td><td>Window ranking: <code>RANK() OVER (PARTITION BY dept ORDER BY sal DESC)</code></td></tr>
+<tr><td>Physical operators</td><td>Scan, Filter, Project, HashAggregate, Exchange (shuffle), Sort</td></tr>
+<tr><td>Broadcast hint</td><td><code>/*+ BROADCAST(small_table) */</code> forces broadcast join</td></tr>
+<tr><td>AQE</td><td>Adaptive Query Execution — re-optimizes plan at runtime based on actual data</td></tr>
+</table></div></div>
+    <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button></div></div></div>
+
+    <div class="tab-pane" id="resources">
+      <div class="section-heading"><span class="icon">📚</span>Additional Resources</div>
+      <div class="grid-2" style="margin-top:16px">
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">📖 Official Docs</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html#transformations" target="_blank">Spark — Transformations</a> — Lazy transformations reference</li>
+            <li><a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html#actions" target="_blank">Spark — Actions</a> — Trigger computation</li>
+            <li><a href="https://spark.apache.org/docs/latest/sql-programming-guide.html#datasets-and-dataframes" target="_blank">DataFrames</a> — Typed/untyped API</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🌐 Free Learning</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://sparkbyexamples.com/pyspark/pyspark-transformations/" target="_blank">Spark By Examples — Transformations</a> — Narrow vs wide transformations</li>
+            <li><a href="https://www.databricks.com/discover/pages/the-definitive-guide-to-spark" target="_blank">Databricks — Definitive Guide</a> — Free chapters on transformations</li>
+            <li><a href="https://www.startdataengineering.com/post/spark-transformations-actions/" target="_blank">Start DE — Transformations</a> — Lazy evaluation patterns</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🎬 Video</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://www.youtube.com/watch?v=_C8kWso4ne4" target="_blank">Spark Execution Model — Databricks</a> — Lazy evaluation and DAG</li>
+            <li><a href="https://www.youtube.com/watch?v=daXLGsmcTIA" target="_blank">Narrow vs Wide — Rock the JVM</a> — Shuffle and stages explained</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🛠 Tools</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://spark.apache.org/docs/latest/web-ui.html" target="_blank">Spark Web UI</a> — Inspect DAG, stages, and tasks</li>
+            <li><a href="https://www.databricks.com/try-databricks" target="_blank">Databricks Community</a> — Visualize execution plans</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="day-nav"><a href="day-03.html" class="btn btn-ghost prev-btn">← Day 3</a><a href="day-05.html" class="btn btn-primary next-btn">Day 5 →</a></div>
+  </div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "What is a narrow transformation?", "a": "One where each input partition maps to at most one output partition — no data movement (e.g., map, filter)"}, {"q": "What is a wide transformation?", "a": "One where input partitions contribute to multiple output partitions — requires shuffle (e.g., groupByKey, join)"}, {"q": "What is a shuffle?", "a": "Redistribution of data across partitions — involves disk I/O, network transfer, and serialization"}, {"q": "What is a Spark job?", "a": "A set of computations triggered by a single action (collect, write, count)"}, {"q": "What is a stage?", "a": "A set of tasks that can execute without a shuffle — bounded by shuffle operations"}, {"q": "What is a task?", "a": "The smallest unit of work — processes one partition on one core"}, {"q": "When should you cache a DataFrame?", "a": "When it's used multiple times in the same job/session and is expensive to recompute"}, {"q": "How do you view the execution plan?", "a": "df.explain(True) shows parsed, analyzed, optimized, and physical plans"}];
+</script>
+<script src="../assets/js/curricula.js?v=5"></script>
+<script src="../assets/js/app.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-11';</script>
+</body>
+</html>

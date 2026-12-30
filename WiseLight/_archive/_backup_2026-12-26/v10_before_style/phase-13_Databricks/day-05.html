@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase 13 Day 5 — Delta Lake on Databricks | CDE</title>
+  <link rel="stylesheet" href="../assets/css/main.css?v=10">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 13 — Databricks</a><span class="sep">›</span><span class="current">Day 5</span></div>
+    <div class="topbar-right"><button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-13" data-day="day-05">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+  </div>
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 5 of 9</span></div>
+      <div class="meta-item">⏱️ <span>~2 hours</span></div>
+      <div class="meta-item">🎯 <span>Intermediate</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Delta Lake on Databricks</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">OPTIMIZE, Z-ORDER, Liquid Clustering, VACUUM, time travel, and Change Data Feed</p>
+
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+    </div>
+
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Learning Objectives</h2><ul>
+        <li>Run OPTIMIZE to compact small files into larger ones</li>
+        <li>Apply Z-ORDER for multi-dimensional data skipping</li>
+        <li>Understand Liquid Clustering as the modern replacement for Z-ORDER</li>
+        <li>Use VACUUM to remove old files and manage storage</li>
+        <li>Query previous versions with time travel (VERSION AS OF)</li>
+        <li>Enable and consume Change Data Feed for CDC pipelines</li>
+    </ul></div></div>
+
+    <div class="tab-pane" id="theory"><div class="section-block"><div class="section-heading">📚 Core Concepts</div>
+      <div class="card mb-12"><div class="card-title">OPTIMIZE</div><p><code>OPTIMIZE table_name</code>: compacts small files into target size (~1GB). Fixes the 'small file problem' from streaming or frequent appends. Run periodically or after large batch writes. Does NOT change data — only file layout.</p></div>
+      <div class="card mb-12"><div class="card-title">Z-ORDER &amp; Liquid Clustering</div><p><strong>Z-ORDER</strong>: <code>OPTIMIZE table ZORDER BY (col1, col2)</code> — co-locates related data for data-skipping. <strong>Liquid Clustering</strong> (newer): <code>ALTER TABLE SET CLUSTER BY (col)</code> — incremental, automatic, no separate OPTIMIZE needed. Preferred for new tables.</p></div>
+      <div class="card mb-12"><div class="card-title">VACUUM</div><p><code>VACUUM table_name RETAIN 168 HOURS</code>: deletes files older than retention period not referenced by current table version. Frees storage. Default retention: 7 days. Warning: after VACUUM, time travel to older versions fails.</p></div>
+      <div class="card mb-12"><div class="card-title">Change Data Feed</div><p><code>ALTER TABLE SET TBLPROPERTIES (delta.enableChangeDataFeed = true)</code>. Records row-level changes (_change_type: insert, update_preimage, update_postimage, delete). Query with <code>table_changes('table', start_version)</code>. Powers CDC pipelines.</p></div>
+    </div></div>
+
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 Visual</div>
+      <div class="card"><div class="card-title">Delta Lake Transaction Log</div>
+<pre class="ascii-art">
+┌──────────────────────────────────────────────────────────────┐
+│                    DELTA TABLE STRUCTURE                       │
+├──────────────────────────────────────────────────────────────┤
+│                                                                │
+│  dbfs:/user/warehouse/sales_table/                            │
+│  ├── _delta_log/                    ◀── Transaction Log       │
+│  │   ├── 00000000000000000000.json  (create table)           │
+│  │   ├── 00000000000000000001.json  (insert batch 1)         │
+│  │   ├── 00000000000000000002.json  (update records)         │
+│  │   ├── 00000000000000000003.json  (delete records)         │
+│  │   └── 00000000000000000010.checkpoint.parquet             │
+│  ├── part-00000-xxx.snappy.parquet  ◀── Data Files           │
+│  ├── part-00001-xxx.snappy.parquet                           │
+│  └── part-00002-xxx.snappy.parquet                           │
+│                                                                │
+├──────────────────────────────────────────────────────────────┤
+│  TIME TRAVEL:                                                  │
+│  Version 0 ──▶ Version 1 ──▶ Version 2 ──▶ Version 3 (HEAD) │
+│  (Each version = previous state + committed changes)          │
+│                                                                │
+│  SELECT * FROM sales_table VERSION AS OF 1;                   │
+│  SELECT * FROM sales_table TIMESTAMP AS OF '2024-01-01';     │
+└──────────────────────────────────────────────────────────────┘
+</pre></div>
+      <div class="card"><div class="card-title">OPTIMIZE and Z-ORDER</div>
+<pre class="ascii-art">
+  BEFORE OPTIMIZE:                    AFTER OPTIMIZE:
+  ┌──────┐ ┌──┐ ┌────────────┐      ┌────────────────────────┐
+  │ 2MB  │ │1M│ │   50MB     │      │      ~128MB            │
+  └──────┘ └──┘ └────────────┘      └────────────────────────┘
+  ┌─┐ ┌───────┐ ┌──────────┐        ┌────────────────────────┐
+  │ │ │ 10MB  │ │  30MB    │        │      ~128MB            │
+  └─┘ └───────┘ └──────────┘        └────────────────────────┘
+  (Many small files = slow)          (Compacted = fast reads)
+
+  Z-ORDER (co-locates related data):
+  OPTIMIZE table ZORDER BY (region, date)
+  → Queries filtering on region/date skip entire files
+</pre></div></div></div>
+    <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+      <div class="code-block"><div class="code-header"><span class="code-label">SQL — Delta Lake Core Operations</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- Create a Delta table
+CREATE TABLE main.bronze.events (
+  event_id    BIGINT GENERATED ALWAYS AS IDENTITY,
+  event_time  TIMESTAMP,
+  user_id     INT,
+  action      STRING,
+  payload     STRING
+) USING DELTA;
+
+-- MERGE (upsert) — the most powerful Delta operation
+MERGE INTO main.silver.customers AS target
+USING main.bronze.new_customers AS source
+ON target.customer_id = source.customer_id
+WHEN MATCHED THEN UPDATE SET *
+WHEN NOT MATCHED THEN INSERT *;
+
+-- Time Travel — query historical versions
+SELECT * FROM main.silver.customers VERSION AS OF 5;
+SELECT * FROM main.silver.customers TIMESTAMP AS OF '2024-06-01';
+
+-- View table history
+DESCRIBE HISTORY main.silver.customers;
+</pre></div>
+      <div class="code-block"><div class="code-header"><span class="code-label">SQL — Optimization and Maintenance</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- Compact small files (bin-packing)
+OPTIMIZE main.silver.customers;
+
+-- Z-ORDER for query acceleration
+OPTIMIZE main.silver.customers ZORDER BY (region, signup_date);
+
+-- VACUUM — remove old files beyond retention
+VACUUM main.silver.customers RETAIN 168 HOURS;  -- 7 days
+
+-- Schema evolution
+ALTER TABLE main.silver.customers ADD COLUMNS (
+  loyalty_tier STRING AFTER email,
+  last_purchase_date DATE
+);
+
+-- Enable Change Data Feed for downstream consumers
+ALTER TABLE main.silver.customers SET TBLPROPERTIES (
+  'delta.enableChangeDataFeed' = 'true'
+);
+
+-- Read changes (CDF)
+SELECT * FROM table_changes('main.silver.customers', 5, 10);
+</pre></div></div></div>
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+      <div class="card"><div class="card-title">Exercise 1: Delta CRUD Operations</div>
+        <p>1. Create a Delta table with 5 columns (id, name, city, amount, ts)</p>
+        <p>2. INSERT 20 rows of sample data</p>
+        <p>3. UPDATE rows where city = "London" — set amount = amount * 1.1</p>
+        <p>4. DELETE rows where amount &lt; 10</p>
+        <p>5. Run <code>DESCRIBE HISTORY</code> and verify 4 versions exist</p>
+      </div>
+      <div class="card"><div class="card-title">Exercise 2: Time Travel and Restore</div>
+        <p>1. Query the table at VERSION AS OF 0 (original insert)</p>
+        <p>2. Compare row counts between version 0 and current</p>
+        <p>3. RESTORE the table to version 1 (before the delete)</p>
+        <p>4. Verify the deleted rows are back</p>
+        <p>5. Discuss: when would you use RESTORE in production?</p>
+      </div>
+      <div class="card"><div class="card-title">Exercise 3: MERGE Upsert Pattern</div>
+        <p>1. Create a "staging" table with 10 rows (5 existing IDs + 5 new)</p>
+        <p>2. Write a MERGE statement: update matched rows, insert new ones</p>
+        <p>3. Verify: updated rows have new values, new rows were inserted</p>
+        <p>4. Run the same MERGE again — confirm it is idempotent</p>
+        <p>5. Add a WHEN MATCHED AND source.is_deleted THEN DELETE clause</p>
+      </div></div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Assignments</div>
+      <div class="card"><div class="card-title">Assignment 1: Delta Table Maintenance Script (Mini)</div>
+        <p>Write a SQL script that runs OPTIMIZE, ZORDER, and VACUUM on a table. Include comments explaining when each should run and what retention to set for VACUUM.</p>
+      </div>
+      <div class="card"><div class="card-title">Assignment 2: SCD Type 2 with MERGE (Medium)</div>
+        <p>Implement a Slowly Changing Dimension Type 2 using MERGE: maintain current and historical records with effective_from, effective_to, and is_current columns. Test with 3 rounds of source data changes.</p>
+      </div>
+      <div class="card"><div class="card-title">Assignment 3: Change Data Feed Pipeline (Advanced)</div>
+        <p>Enable CDF on a source table, simulate INSERTs/UPDATEs/DELETEs, then build a downstream consumer that reads only the changes using <code>table_changes()</code>. Write the net-new and updated rows to a silver table. Measure performance vs. full reprocessing.</p>
+      </div></div></div>
+
+    <div class="tab-pane" id="quiz">
+      <div class="section-heading"><span class="icon">📊</span>Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What does OPTIMIZE do?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Deletes duplicate rows</div><div class="quiz-opt" data-correct="true">B) Compacts small files into larger optimal-size files</div><div class="quiz-opt" data-correct="false">C) Changes data types</div><div class="quiz-opt" data-correct="false">D) Reorders columns</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What is replacing Z-ORDER as the recommended approach?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Partitioning</div><div class="quiz-opt" data-correct="true">B) Liquid Clustering</div><div class="quiz-opt" data-correct="false">C) Bloom filters</div><div class="quiz-opt" data-correct="false">D) Bucketing</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What happens if you VACUUM with retention shorter than time travel history?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Nothing</div><div class="quiz-opt" data-correct="true">B) Older versions become inaccessible</div><div class="quiz-opt" data-correct="false">C) Data is corrupted</div><div class="quiz-opt" data-correct="false">D) Table is dropped</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What does Change Data Feed record?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Query history</div><div class="quiz-opt" data-correct="true">B) Row-level changes: insert, update_preimage, update_postimage, delete</div><div class="quiz-opt" data-correct="false">C) Schema changes</div><div class="quiz-opt" data-correct="false">D) User access logs</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">How do you query a previous table version?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) SELECT * FROM table VERSION AS OF 5</div><div class="quiz-opt" data-correct="false">B) SELECT * FROM table@v5</div><div class="quiz-opt" data-correct="false">C) time_travel(table, 5)</div><div class="quiz-opt" data-correct="false">D) RESTORE table VERSION 5</div></div></div>
+      <div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+
+    <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+      <div class="answer-item"><div class="answer-q">Q1: What does OPTIMIZE do?</div><div class="answer-correct">✅ B) Compacts small files into larger optimal-size files</div></div>
+      <div class="answer-item"><div class="answer-q">Q2: What is replacing Z-ORDER as the recommended approach?</div><div class="answer-correct">✅ B) Liquid Clustering</div></div>
+      <div class="answer-item"><div class="answer-q">Q3: What happens if you VACUUM with retention shorter than time travel history?</div><div class="answer-correct">✅ B) Older versions become inaccessible</div></div>
+      <div class="answer-item"><div class="answer-q">Q4: What does Change Data Feed record?</div><div class="answer-correct">✅ B) Row-level changes: insert, update_preimage, update_postimage, delete</div></div>
+      <div class="answer-item"><div class="answer-q">Q5: How do you query a previous table version?</div><div class="answer-correct">✅ A) SELECT * FROM table VERSION AS OF 5</div></div>
+    </div>
+
+    <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept of this topic<span class="iq-arrow">▶</span></div><div class="iq-body">Provide a clear, concise explanation suitable for a screening interview.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you apply this in production?<span class="iq-arrow">▶</span></div><div class="iq-body">Discuss real-world considerations, trade-offs, and best practices.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>What are the edge cases and failure modes?<span class="iq-arrow">▶</span></div><div class="iq-body">Discuss performance implications, failure scenarios, and mitigation strategies.</div></div>
+    </div>
+
+    <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
+      <div class="card mb-12"><div class="card-title">🚫 Common Mistake 1</div><p>Avoid this frequent error when working with this concept.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Common Mistake 2</div><p>Another pitfall to watch out for.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>A third common error and how to avoid it.</p></div>
+    </div>
+
+    <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
+      <li class="obj-item">Delta Lake adds ACID transactions, schema enforcement, and time travel on top of Parquet files</li>
+      <li class="obj-item">MERGE enables upserts (update + insert) in a single atomic operation — essential for ETL</li>
+      <li class="obj-item">Time Travel lets you query any historical version or restore to a previous state</li>
+      <li class="obj-item">OPTIMIZE compacts small files; ZORDER co-locates data for predicate pushdown</li>
+      <li class="obj-item">VACUUM removes old files — set retention &gt; your longest-running query window</li>
+      <li class="obj-item">Change Data Feed (CDF) enables efficient incremental downstream processing</li>
+    </ul></div></div>
+
+    <div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / Concept</th><th>Description</th></tr>
+      <tr><td>MERGE INTO ... USING</td><td>Atomic upsert: match → update/delete; no match → insert</td></tr>
+      <tr><td>VERSION AS OF n</td><td>Time travel to specific version number</td></tr>
+      <tr><td>TIMESTAMP AS OF</td><td>Time travel to a point in time</td></tr>
+      <tr><td>DESCRIBE HISTORY</td><td>Show all versions with timestamps and operations</td></tr>
+      <tr><td>RESTORE TABLE ... TO VERSION</td><td>Rollback table to a previous version</td></tr>
+      <tr><td>OPTIMIZE table</td><td>Compact small files into larger ones (~128MB target)</td></tr>
+      <tr><td>ZORDER BY (cols)</td><td>Co-locate data by column values for faster filtering</td></tr>
+      <tr><td>VACUUM table RETAIN Nh</td><td>Delete unreferenced files older than N hours</td></tr>
+      <tr><td>Change Data Feed (CDF)</td><td>Track row-level changes (insert/update/delete) for consumers</td></tr>
+      <tr><td>table_changes(tbl, start, end)</td><td>Read CDF changes between two versions</td></tr>
+    </table></div></div>
+
+    <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button></div></div></div>
+
+    
+
+    <div class="day-nav"><a href="day-04.html" class="btn btn-ghost prev-btn">← Day 4</a><a href="day-06.html" class="btn btn-primary next-btn">Day 6 →</a></div>
+  </div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "What does OPTIMIZE do?", "a": "Compacts small files into ~1GB target files — fixes small file problem from streaming/appends"}, {"q": "Z-ORDER vs Liquid Clustering?", "a": "Z-ORDER: manual, requires OPTIMIZE run. Liquid: automatic, incremental, self-tuning — preferred for new tables"}, {"q": "What does VACUUM do?", "a": "Removes old files not referenced by current version — frees storage but breaks old time travel"}, {"q": "Default VACUUM retention?", "a": "7 days (168 hours) — protects time travel queries within that window"}, {"q": "How to enable Change Data Feed?", "a": "ALTER TABLE SET TBLPROPERTIES (delta.enableChangeDataFeed = true)"}, {"q": "How to query change data?", "a": "SELECT * FROM table_changes('table_name', start_version)"}, {"q": "What is data skipping?", "a": "Delta stores min/max statistics per file — queries skip files that can't contain matching rows"}, {"q": "Time travel syntax?", "a": "SELECT * FROM table VERSION AS OF N or TIMESTAMP AS OF 'datetime'"}];
+</script>
+<script src="../assets/js/curricula.js?v=10"></script>
+<script src="../assets/js/app.js?v=10"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-13';</script>
+</body>
+</html>

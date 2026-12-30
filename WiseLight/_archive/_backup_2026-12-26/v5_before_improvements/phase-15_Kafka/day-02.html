@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase 15 Day 2 — Producers &amp; Message Publishing | CDE</title>
+  <link rel="stylesheet" href="../assets/css/main.css?v=5">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 15 — Apache Kafka</a><span class="sep">›</span><span class="current">Day 2</span></div>
+    <div class="topbar-right"><button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-15" data-day="day-02">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+  </div>
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 2 of 6</span></div>
+      <div class="meta-item">⏱️ <span>~2 hours</span></div>
+      <div class="meta-item">🎯 <span>Intermediate</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 2 — Producers &amp; Message Publishing</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Producer API, serialization, partitioning strategies, acks, idempotence, and batching</p>
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+      <button class="tab-btn" data-tab="resources">📚 Resources</button>
+    </div>
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Learning Objectives</h2><ul>
+        <li>Write a Kafka producer in Python using confluent-kafka</li>
+        <li>Configure serializers for keys and values (string, JSON, Avro)</li>
+        <li>Understand partitioning: key-based, round-robin, custom partitioner</li>
+        <li>Configure acks levels: 0, 1, all (-1) for durability guarantees</li>
+        <li>Enable idempotent producers for exactly-once publishing</li>
+        <li>Tune batching and compression for throughput optimization</li>
+    </ul></div></div>
+    <div class="tab-pane" id="theory"><div class="section-block"><div class="section-heading">📚 Core Concepts</div>
+      <div class="card mb-12"><div class="card-title">Producer Basics</div><p><code>from confluent_kafka import Producer</code>. <code>p = Producer({'bootstrap.servers': 'localhost:9092'})</code>. <code>p.produce(topic, key=key, value=value, callback=delivery_report)</code>. <code>p.flush()</code> ensures all messages are sent.</p></div>
+      <div class="card mb-12"><div class="card-title">Acks Configuration</div><p><code>acks=0</code>: Fire-and-forget (fastest, possible loss). <code>acks=1</code>: Leader acknowledged (balanced). <code>acks=all</code> (-1): All ISR replicas acknowledged (safest, slowest). Production: use <code>acks=all</code> + <code>min.insync.replicas=2</code>.</p></div>
+      <div class="card mb-12"><div class="card-title">Partitioning</div><p>Messages with the same key always go to the same partition (hash(key) % num_partitions). No key = round-robin. Ensures ordering per key. Custom partitioners possible for specialized routing.</p></div>
+      <div class="card mb-12"><div class="card-title">Idempotence &amp; Batching</div><p><code>enable.idempotence=true</code>: prevents duplicate messages on retry (producer assigns sequence numbers). Batching: <code>batch.size</code> (bytes) + <code>linger.ms</code> (wait time) — larger batches = better throughput. Compression: lz4, snappy, zstd.</p></div>
+    </div></div>
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 Visual</div>
+      <div class="card"><div class="card-title">Producer Message Flow</div>
+<pre class="ascii-art">
+┌────────────────────────────────────────────────────────────────────┐
+│                    KAFKA PRODUCER INTERNALS                          │
+├────────────────────────────────────────────────────────────────────┤
+│                                                                      │
+│  Application Code                                                   │
+│  ┌────────────────────────────────────────────────────────────┐    │
+│  │ producer.send(topic='orders', key='user-123', value={...}) │    │
+│  └────────────────────────────────┬───────────────────────────┘    │
+│                                    │                                 │
+│                                    ▼                                 │
+│  ┌──────────────┐   ┌──────────────────┐   ┌────────────────┐     │
+│  │  Serializer  │──▶│   Partitioner    │──▶│ Record Batch   │     │
+│  │ (Key+Value)  │   │ hash(key) % N    │   │ (accumulator)  │     │
+│  │ JSON / Avro  │   │ or round-robin   │   │ linger.ms=5    │     │
+│  └──────────────┘   └──────────────────┘   └───────┬────────┘     │
+│                                                       │              │
+│                                                       ▼              │
+│  ┌────────────────────────────────────────────────────────────┐    │
+│  │                    NETWORK THREAD                            │    │
+│  │  batch.size=16KB → send to broker → await acks              │    │
+│  └────────────────────────────────────────────────────────────┘    │
+│                                                                      │
+│  ACKNOWLEDGMENT LEVELS:                                             │
+│  acks=0  │ Fire-and-forget (no confirmation, fastest)               │
+│  acks=1  │ Leader confirms write (default, balanced)                │
+│  acks=all│ All ISR replicas confirm (safest, slowest)              │
+└────────────────────────────────────────────────────────────────────┘
+</pre></div></div></div>
+    <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+      <div class="code-block"><div class="code-header"><span class="code-label">Python — Kafka Producer with confluent-kafka</span><button class="code-copy">📋 Copy</button></div>
+<pre>from confluent_kafka import Producer
+import json
+import time
+
+# Producer configuration
+config = {
+    'bootstrap.servers': 'localhost:9092',
+    'acks': 'all',                # Wait for all ISR replicas
+    'retries': 3,                 # Retry on transient errors
+    'linger.ms': 5,               # Batch messages for 5ms
+    'batch.size': 16384,          # 16KB batch buffer
+    'compression.type': 'snappy', # Compress batches
+    'enable.idempotence': True,   # Exactly-once per partition
+}
+
+producer = Producer(config)
+
+# Delivery callback
+def on_delivery(err, msg):
+    if err:
+        print(f"FAILED: {err}")
+    else:
+        print(f"Delivered: topic={msg.topic()}, "
+              f"partition={msg.partition()}, offset={msg.offset()}")
+
+# Send messages with keys
+events = [
+    {'user_id': 'u-001', 'action': 'login', 'ts': int(time.time())},
+    {'user_id': 'u-002', 'action': 'purchase', 'ts': int(time.time())},
+    {'user_id': 'u-001', 'action': 'logout', 'ts': int(time.time())},
+]
+
+for event in events:
+    producer.produce(
+        topic='user-events',
+        key=event['user_id'],          # Key determines partition
+        value=json.dumps(event),       # Serialize to JSON bytes
+        callback=on_delivery,
+    )
+
+# Flush: block until all messages are delivered
+producer.flush(timeout=10)
+print("All messages delivered!")
+</pre></div>
+      <div class="code-block"><div class="code-header"><span class="code-label">Python — Avro Producer with Schema Registry</span><button class="code-copy">📋 Copy</button></div>
+<pre>from confluent_kafka import SerializingProducer
+from confluent_kafka.serialization import StringSerializer
+from confluent_kafka.schema_registry import SchemaRegistryClient
+from confluent_kafka.schema_registry.avro import AvroSerializer
+
+# Schema Registry client
+schema_registry = SchemaRegistryClient({'url': 'http://localhost:8081'})
+
+# Define Avro schema
+schema_str = """
+{
+  "type": "record",
+  "name": "UserEvent",
+  "fields": [
+    {"name": "user_id", "type": "string"},
+    {"name": "action", "type": "string"},
+    {"name": "timestamp", "type": "long"}
+  ]
+}
+"""
+
+avro_serializer = AvroSerializer(schema_registry, schema_str)
+
+producer = SerializingProducer({
+    'bootstrap.servers': 'localhost:9092',
+    'key.serializer': StringSerializer('utf_8'),
+    'value.serializer': avro_serializer,
+})
+
+producer.produce(topic='user-events-avro', key='u-001',
+                 value={'user_id': 'u-001', 'action': 'login', 'timestamp': 1700000000})
+producer.flush()
+</pre></div></div></div>
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+      <div class="card"><div class="card-title">Exercise 1: Basic Producer</div>
+        <p>1. Install: <code>pip install confluent-kafka</code></p>
+        <p>2. Write a producer that sends 100 JSON messages to topic <code>test-events</code></p>
+        <p>3. Use sequential keys (event-001, event-002...) and observe partition distribution</p>
+        <p>4. Add a delivery callback that prints partition + offset for each message</p>
+        <p>5. Verify with <code>kafka-console-consumer --from-beginning</code></p>
+      </div>
+      <div class="card"><div class="card-title">Exercise 2: Key-Based Partitioning</div>
+        <p>1. Create a topic with 4 partitions</p>
+        <p>2. Send 20 messages with 4 distinct keys (user-A, user-B, user-C, user-D)</p>
+        <p>3. Observe: messages with the same key always land in the same partition</p>
+        <p>4. Verify ordering within a partition is maintained</p>
+        <p>5. Send messages without keys — observe round-robin distribution</p>
+      </div>
+      <div class="card"><div class="card-title">Exercise 3: Producer Tuning</div>
+        <p>1. Set <code>linger.ms=0</code> and send 1000 messages — note the time taken</p>
+        <p>2. Change to <code>linger.ms=50</code> and resend — compare throughput</p>
+        <p>3. Test with <code>acks=0</code> vs <code>acks=all</code> — measure latency difference</p>
+        <p>4. Enable <code>compression.type=snappy</code> and compare message sizes on broker</p>
+      </div></div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Assignments</div>
+      <div class="card"><div class="card-title">Assignment 1: Acks Deep Dive (Mini)</div>
+        <p>Document the trade-offs between acks=0, acks=1, and acks=all. For each: latency impact, durability guarantee, data loss risk, and ideal use case (logging vs. financial transactions).</p>
+      </div>
+      <div class="card"><div class="card-title">Assignment 2: High-Throughput Producer (Medium)</div>
+        <p>Build a producer that can sustain 10K msg/sec. Tune: batch.size, linger.ms, buffer.memory, compression.type. Benchmark with different configurations and document results in a table.</p>
+      </div>
+      <div class="card"><div class="card-title">Assignment 3: Exactly-Once Producer (Advanced)</div>
+        <p>Implement an idempotent producer with <code>enable.idempotence=True</code>. Demonstrate: produce with simulated network failures (kill/restart broker), verify no duplicates using consumer + offset tracking. Document how idempotence works internally (producer ID + sequence numbers).</p>
+      </div></div></div>
+    <div class="tab-pane" id="quiz">
+      <div class="section-heading"><span class="icon">📊</span>Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What does acks=all mean?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) No acknowledgment</div><div class="quiz-opt" data-correct="false">B) Leader acknowledges</div><div class="quiz-opt" data-correct="true">C) All in-sync replicas must acknowledge before success</div><div class="quiz-opt" data-correct="false">D) All brokers acknowledge</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">How does Kafka determine which partition a message goes to?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Random always</div><div class="quiz-opt" data-correct="true">B) hash(key) % num_partitions (or round-robin if no key)</div><div class="quiz-opt" data-correct="false">C) First available</div><div class="quiz-opt" data-correct="false">D) Smallest partition</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What does idempotent producer prevent?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Message loss</div><div class="quiz-opt" data-correct="true">B) Duplicate messages on retry</div><div class="quiz-opt" data-correct="false">C) Partition rebalancing</div><div class="quiz-opt" data-correct="false">D) Schema conflicts</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What does linger.ms control?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Message TTL</div><div class="quiz-opt" data-correct="true">B) How long the producer waits to batch messages before sending</div><div class="quiz-opt" data-correct="false">C) Consumer timeout</div><div class="quiz-opt" data-correct="false">D) Replication delay</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Which compression codec offers best compression ratio?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) none</div><div class="quiz-opt" data-correct="false">B) snappy</div><div class="quiz-opt" data-correct="false">C) lz4</div><div class="quiz-opt" data-correct="true">D) zstd</div></div></div>
+      <div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+    <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+      <div class="answer-item"><div class="answer-q">Q1: What does acks=all mean?</div><div class="answer-correct">✅ C) All in-sync replicas must acknowledge before success</div></div>
+      <div class="answer-item"><div class="answer-q">Q2: How does Kafka determine which partition a message goes to?</div><div class="answer-correct">✅ B) hash(key) % num_partitions (or round-robin if no key)</div></div>
+      <div class="answer-item"><div class="answer-q">Q3: What does idempotent producer prevent?</div><div class="answer-correct">✅ B) Duplicate messages on retry</div></div>
+      <div class="answer-item"><div class="answer-q">Q4: What does linger.ms control?</div><div class="answer-correct">✅ B) How long the producer waits to batch messages before sending</div></div>
+      <div class="answer-item"><div class="answer-q">Q5: Which compression codec offers best compression ratio?</div><div class="answer-correct">✅ D) zstd</div></div>
+    </div>
+    <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Production application?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failures?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance and mitigation strategies.</div></div>
+    </div>
+    <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
+      <div class="card mb-12"><div class="card-title">🚫 Not Calling flush() or poll()</div><p>Messages sit in the producer buffer until flushed. If the application exits without calling <code>producer.flush()</code>, buffered messages are lost. Always flush before shutdown.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Ignoring Delivery Callbacks</div><p>Without a callback, you never know if messages failed silently. Always register a delivery report callback and handle errors — log them, retry, or route to a dead letter topic.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Poor Key Selection</div><p>Using a high-cardinality key (UUID) distributes evenly but loses ordering. Using a low-cardinality key (country code) creates hot partitions. Choose keys that balance both (user_id, device_id).</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Oversized Messages</div><p>Default max message size is 1MB. Sending larger messages causes silent drops. For big payloads, store in S3/HDFS and send a reference (URI) as the Kafka message instead.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>Third common error.</p></div>
+    </div>
+    <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
+      <li class="obj-item">Producers serialize messages (key + value) and send them to specific topic partitions</li>
+      <li class="obj-item">The partition is determined by: hash(key) % num_partitions — same key always goes to same partition</li>
+      <li class="obj-item">acks level controls durability: 0 (none), 1 (leader), all (full ISR replication)</li>
+      <li class="obj-item">Batching (linger.ms + batch.size) and compression dramatically improve throughput</li>
+      <li class="obj-item">enable.idempotence=True prevents duplicates from retries (exactly-once per partition)</li>
+      <li class="obj-item">Always call flush() before exit and use delivery callbacks for reliability</li>
+    </ul></div></div>
+    <div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Config / Concept</th><th>Description</th></tr>
+      <tr><td>bootstrap.servers</td><td>Initial broker list for cluster discovery</td></tr>
+      <tr><td>acks=all</td><td>Wait for all ISR replicas to confirm (safest)</td></tr>
+      <tr><td>linger.ms=5</td><td>Wait up to 5ms to batch more messages together</td></tr>
+      <tr><td>batch.size=16384</td><td>Max bytes per batch (16KB default)</td></tr>
+      <tr><td>compression.type</td><td>snappy (fast), gzip (best ratio), lz4, zstd</td></tr>
+      <tr><td>enable.idempotence</td><td>Prevent duplicates from producer retries</td></tr>
+      <tr><td>retries=3</td><td>Auto-retry transient failures (network, leader change)</td></tr>
+      <tr><td>producer.produce(topic, key, value)</td><td>Send a message to a topic with partition key</td></tr>
+      <tr><td>producer.flush()</td><td>Block until all buffered messages are delivered</td></tr>
+      <tr><td>producer.poll(0)</td><td>Trigger delivery callbacks without blocking</td></tr>
+    </table></div></div>
+    <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button></div></div></div>
+    <div class="tab-pane" id="resources">
+      <div class="section-heading"><span class="icon">📚</span>Additional Resources</div>
+      <div class="grid-2" style="margin-top:16px">
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">📖 Official Docs</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://kafka.apache.org/documentation/#producerapi" target="_blank">Kafka — Producer API</a> — Java producer client reference</li>
+            <li><a href="https://kafka-python.readthedocs.io/en/master/apidoc/KafkaProducer.html" target="_blank">kafka-python — Producer</a> — Python producer API</li>
+            <li><a href="https://kafka.apache.org/documentation/#producerconfigs" target="_blank">Producer Configs</a> — acks, retries, batch size</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🌐 Free Learning</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://developer.confluent.io/courses/apache-kafka/producer-hands-on/" target="_blank">Confluent — Producer Hands-On</a> — Interactive producer lab</li>
+            <li><a href="https://www.conduktor.io/kafka/kafka-producers/" target="_blank">Conduktor — Producers</a> — Producer patterns and configuration</li>
+            <li><a href="https://www.startdataengineering.com/post/kafka-producer/" target="_blank">Start DE — Kafka Producers</a> — Python producer patterns</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🎬 Video</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://www.youtube.com/watch?v=Ch5VhJzaoaI&t=1800" target="_blank">Kafka Producers — Conduktor</a> — Producer section from full course</li>
+            <li><a href="https://www.youtube.com/watch?v=gBEbp7RsRdI" target="_blank">Kafka Producer — Stephane Maarek</a> — Configuration deep dive</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🛠 Tools</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://www.confluent.io/confluent-cloud/tryfree/" target="_blank">Confluent Cloud</a> — Produce messages without local setup</li>
+            <li><a href="https://github.com/dpkp/kafka-python" target="_blank">kafka-python</a> — pip install kafka-python</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="day-nav"><a href="day-01.html" class="btn btn-ghost prev-btn">← Day 1</a><a href="day-03.html" class="btn btn-primary next-btn">Day 3 →</a></div>
+  </div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "Producer basic flow?", "a": "Create Producer config → produce(topic, key, value) → flush() to ensure delivery"}, {"q": "3 acks levels?", "a": "0=fire-and-forget, 1=leader ack, all=all ISR ack (safest)"}, {"q": "How is partition chosen?", "a": "hash(key) % partitions if key present; round-robin if null key"}, {"q": "What is idempotence?", "a": "Producer assigns sequence numbers so broker deduplicates retries — no duplicate messages"}, {"q": "What does batch.size control?", "a": "Maximum bytes accumulated before sending a batch to the broker"}, {"q": "What does linger.ms do?", "a": "Adds artificial delay to accumulate more messages per batch (improves throughput)"}, {"q": "Best practice for production?", "a": "acks=all, enable.idempotence=true, min.insync.replicas=2, compression=lz4/zstd"}, {"q": "What is a delivery callback?", "a": "Function called when broker acknowledges (or fails) a message — for error handling"}];
+</script>
+<script src="../assets/js/curricula.js?v=5"></script>
+<script src="../assets/js/app.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-15';</script>
+</body>
+</html>

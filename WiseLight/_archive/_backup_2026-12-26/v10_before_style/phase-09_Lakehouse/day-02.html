@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Day 2 — Delta Lake Fundamentals | Phase 9 | Cloud Data Engineer</title>
+  <link rel="stylesheet" href="../assets/css/main.css?v=10">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb">
+      <a href="../index.html">🏠</a> ›
+      <a href="index.html">Phase 9 — Lakehouse &amp; Modern Data Storage</a> ›
+      <span class="current">Day 2</span>
+    </div>
+    <div class="topbar-right">
+      <button id="markCompleteBtn" class="btn btn-primary btn-sm" data-phase="phase-09" data-day="day-02">○ Mark as Complete</button>
+      <button class="theme-toggle" id="themeToggle">Theme</button>
+    </div>
+  </div>
+
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 2 of 8</span></div>
+      <div class="meta-item">⏱️ <span>~2.5 hours</span></div>
+      <div class="meta-item">🎯 <span>Intermediate</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 2 — Delta Lake Fundamentals: ACID, Time Travel &amp; Schema Evolution</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">The most widely-used open table format — understand how Delta Lake implements ACID on object storage, how to query historical data versions, and how to safely evolve your table schema over time.</p>
+
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+    </div>
+
+    <!-- OBJECTIVES -->
+    <div class="tab-pane active" id="objectives">
+      <div class="section-heading"><span class="icon">🎯</span>Learning Objectives</div>
+      <div class="obj-list">
+        <div class="obj-item"><span class="obj-icon">🗓️</span><div class="obj-text"><strong>Explain the Delta Lake transaction log in detail</strong>Describe how the _delta_log/ directory works, what each commit JSON contains, and how checkpoints reduce log scan overhead.</div></div>
+        <div class="obj-item"><span class="obj-icon">⏰</span><div class="obj-text"><strong>Use time travel to query historical table versions</strong>Read a Delta table as it existed at a specific version number or timestamp; restore a table to a previous state.</div></div>
+        <div class="obj-item"><span class="obj-icon">📀</span><div class="obj-text"><strong>Perform schema evolution safely</strong>Add new columns (mergeSchema), handle incompatible schema changes, and understand when overwriteSchema is needed.</div></div>
+        <div class="obj-item"><span class="obj-icon">⚡</span><div class="obj-text"><strong>Run OPTIMIZE and Z-ORDER for query performance</strong>Compact small files and co-locate related data to dramatically speed up filter queries.</div></div>
+        <div class="obj-item"><span class="obj-icon">🔍</span><div class="obj-text"><strong>Write DML on a Delta table</strong>Execute UPDATE, DELETE, and MERGE INTO — operations impossible on a plain data lake without a table format.</div></div>
+      </div>
+    </div>
+
+    <!-- THEORY -->
+    <div class="tab-pane" id="theory">
+      <div class="section-block">
+        <div class="section-heading"><span class="icon">🗓️</span>The Delta Transaction Log Deep Dive</div>
+        <p style="font-size:.9rem;color:var(--text-secondary);line-height:1.8">Every Delta table has a <code>_delta_log/</code> directory alongside its Parquet data files. This is the source of truth for the table’s state. When you write to a Delta table, here is what happens:</p>
+        <ol style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+          <li>Spark writes one or more <strong>new Parquet files</strong> to the table directory (they are not yet “part of the table”).</li>
+          <li>Spark atomically appends a <strong>JSON commit file</strong> to _delta_log/ (e.g., <code>00000000000000000001.json</code>). This commit lists which files were added (<code>add</code>) and which were removed (<code>remove</code>).</li>
+          <li>If two writers commit simultaneously, Delta uses <strong>optimistic concurrency control</strong>: the second writer detects a conflict and retries.</li>
+          <li>Every 10 commits, Delta writes a <strong>checkpoint Parquet file</strong> that summarises the full table state, so readers don’t need to replay all prior JSON commits.</li>
+        </ol>
+        <div class="callout info"><span class="callout-icon">ℹ️</span><div>A “remove” entry in the log does NOT delete the Parquet file immediately — it just marks it as logically deleted. The physical file is only removed when you run <code>VACUUM</code> (which defaults to a 7-day retention window to support time travel).</div></div>
+      </div>
+      <div class="section-block">
+        <div class="section-heading"><span class="icon">⏰</span>Time Travel</div>
+        <p style="font-size:.9rem;color:var(--text-secondary);line-height:1.8">Because the log records every version, you can query the table as it looked at any previous version or timestamp. This is invaluable for:</p>
+        <ul style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+          <li>Auditing: “What did the revenue table show on Jan 1st before the ETL job ran?”</li>
+          <li>Debugging: “Which version introduced the data quality issue?”</li>
+          <li>Rollback: Restore the table to a known-good version after a bad write.</li>
+          <li>Regulatory compliance: Reproduce reports as they existed on a specific date.</li>
+        </ul>
+        <div class="callout warn"><span class="callout-icon">⚠️</span><div>Time travel is limited by the VACUUM retention window (default 7 days). Running <code>VACUUM</code> permanently removes old files, eliminating the ability to travel further back than the retention window. Increase the window before running VACUUM if you need longer audit trails.</div></div>
+      </div>
+      <div class="section-block">
+        <div class="section-heading"><span class="icon">📀</span>Schema Evolution</div>
+        <p style="font-size:.9rem;color:var(--text-secondary);line-height:1.8">Real-world data schemas change. Delta Lake handles schema changes in two ways:</p>
+        <ul style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+          <li><strong>mergeSchema</strong>: Automatically adds new columns to the table when you write new data that has extra columns. Safe for additive changes. Old rows get NULL in the new columns.</li>
+          <li><strong>overwriteSchema</strong>: Replaces the entire table schema. Destructive — use only when you intentionally want to reset the schema (e.g., changing a column type).</li>
+          <li><strong>Incompatible changes</strong>: Narrowing a type (e.g., LONG → INT) or removing a column without overwriteSchema will fail — by design, to protect downstream consumers.</li>
+        </ul>
+      </div>
+      <div class="section-block">
+        <div class="section-heading"><span class="icon">⚡</span>OPTIMIZE and Z-ORDER</div>
+        <p style="font-size:.9rem;color:var(--text-secondary);line-height:1.8">Streaming ingestion and many small writes leave thousands of tiny Parquet files (the “small file problem”). <code>OPTIMIZE</code> compacts these into larger, more efficient files. <code>Z-ORDER BY</code> additionally co-locates related data within those files, so queries with filters on Z-ORDER columns read far fewer files.</p>
+        <div class="callout tip"><span class="callout-icon">💡</span><div>Run <code>OPTIMIZE ZORDER BY (country, event_date)</code> if your most common queries filter on those two columns. Delta will re-arrange data within files so that records with the same country and event_date are physically adjacent, allowing Spark’s data-skipping to skip most files.</div></div>
+      </div>
+    </div>
+
+    <!-- VISUAL -->
+    <div class="tab-pane" id="visual">
+      <div class="section-heading"><span class="icon">🗂️</span>Delta Lake Transaction Log Flow</div>
+      <div style="font-size:.82rem;display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div style="width:80px;font-weight:700;color:var(--text-muted);text-align:right">Write Job</div>
+          <div style="flex:1;background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.3);border-radius:6px;padding:10px">
+            1. Spark writes new Parquet files &rarr; part-0001.snappy.parquet, part-0002.snappy.parquet<br>
+            2. Spark atomically appends 00001.json to _delta_log/ with {"add": ["part-0001","part-0002"]}<br>
+            3. Table is now at VERSION 1
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <div style="width:80px;font-weight:700;color:var(--text-muted);text-align:right">UPDATE</div>
+          <div style="flex:1;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.3);border-radius:6px;padding:10px">
+            1. Spark reads matching rows from old Parquet files<br>
+            2. Writes updated rows to new Parquet files &rarr; part-0003.snappy.parquet<br>
+            3. Appends 00002.json: {"add": ["part-0003"], "remove": ["part-0001"]}<br>
+            4. part-0001 still exists on disk (VACUUM will clean it up later)
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <div style="width:80px;font-weight:700;color:var(--text-muted);text-align:right">CHECKPOINT</div>
+          <div style="flex:1;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.3);border-radius:6px;padding:10px">
+            Every 10 commits: writes 00010.checkpoint.parquet summarising full table state<br>
+            New readers start from checkpoint instead of replaying all JSON commits from version 0
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <div style="width:80px;font-weight:700;color:var(--text-muted);text-align:right">TIME TRAVEL</div>
+          <div style="flex:1;background:rgba(99,102,241,.08);border:1px solid rgba(99,102,241,.3);border-radius:6px;padding:10px">
+            Read at VERSION 0: replay log up to 00000.json &rarr; see original files only<br>
+            Read at VERSION 1: replay up to 00001.json &rarr; see added files<br>
+            Works as long as old Parquet files haven’t been removed by VACUUM
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CODE -->
+    <div class="tab-pane" id="code">
+      <div class="section-heading"><span class="icon">💻</span>Code Examples</div>
+
+      <div class="section-block">
+        <div class="section-heading" style="font-size:.9rem">① Simple — Create, INSERT, UPDATE, DELETE on a Delta Table</div>
+        <div class="code-block"><pre><code class="language-python">from pyspark.sql import SparkSession
+from pyspark.sql.functions import col
+
+spark = SparkSession.builder \
+    .appName("DeltaBasics") \
+    .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension") \
+    .config("spark.sql.catalog.spark_catalog",
+            "org.apache.spark.sql.delta.catalog.DeltaCatalog") \
+    .getOrCreate()
+
+TABLE_PATH = "/tmp/delta/orders"
+
+# -- CREATE (first write)
+data = [
+    (1, "Alice",  "Laptop",   1200.0, "pending"),
+    (2, "Bob",    "Monitor",   450.0, "pending"),
+    (3, "Carol",  "Keyboard",   85.0, "pending"),
+]
+df = spark.createDataFrame(data, ["order_id","customer","product","amount","status"])
+df.write.format("delta").mode("overwrite").save(TABLE_PATH)
+
+# -- UPDATE: mark order 2 as shipped
+spark.sql(f"""
+  UPDATE delta.`{TABLE_PATH}`
+  SET status = 'shipped'
+  WHERE order_id = 2
+""")
+
+# -- DELETE: remove cancelled test order
+spark.sql(f"DELETE FROM delta.`{TABLE_PATH}` WHERE order_id = 3")
+
+# -- READ final state
+spark.read.format("delta").load(TABLE_PATH).show()
+
+# Check transaction log versions
+spark.sql(f"DESCRIBE HISTORY delta.`{TABLE_PATH}`").show(5, truncate=False)</code></pre></div>
+        <div class="output-block"><strong>Output:</strong><br>+--------+--------+-------+------+-------+<br>|order_id|customer|product|amount|status |<br>+--------+--------+-------+------+-------+<br>|       1|   Alice| Laptop|1200.0|pending|<br>|       2|     Bob|Monitor| 450.0|shipped|<br>+--------+--------+-------+------+-------+<br><br>DESCRIBE HISTORY shows version 0 (CREATE), version 1 (UPDATE), version 2 (DELETE)</div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-heading" style="font-size:.9rem">② Intermediate — Time Travel: Read Historical Versions</div>
+        <div class="code-block"><pre><code class="language-python">TABLE_PATH = "/tmp/delta/orders"
+
+# ---- By VERSION number ----
+# VERSION 0: original CREATE (all 3 orders, all 'pending')
+df_v0 = spark.read.format("delta") \
+    .option("versionAsOf", 0) \
+    .load(TABLE_PATH)
+print("=== Version 0 (original) ===")
+df_v0.show()
+
+# VERSION 1: after UPDATE (order 2 = 'shipped')
+df_v1 = spark.read.format("delta") \
+    .option("versionAsOf", 1) \
+    .load(TABLE_PATH)
+print("=== Version 1 (after UPDATE) ===")
+df_v1.show()
+
+# ---- By TIMESTAMP ----
+# (use actual timestamp from DESCRIBE HISTORY in practice)
+df_ts = spark.read.format("delta") \
+    .option("timestampAsOf", "2024-01-15 10:00:00") \
+    .load(TABLE_PATH)
+
+# ---- SQL syntax ----
+spark.sql(f"SELECT * FROM delta.`{TABLE_PATH}` VERSION AS OF 0").show()
+spark.sql(f"SELECT * FROM delta.`{TABLE_PATH}` TIMESTAMP AS OF '2024-01-15'").show()
+
+# ---- RESTORE to a previous version ----
+spark.sql(f"RESTORE TABLE delta.`{TABLE_PATH}` TO VERSION AS OF 0")
+print("Table restored to version 0 -- all 3 orders back, all pending")</code></pre></div>
+        <div class="output-block"><strong>Output (Version 0):</strong><br>order_id=1 Alice Laptop pending<br>order_id=2 Bob Monitor pending<br>order_id=3 Carol Keyboard pending<br><br><strong>Restore:</strong> Table restored to version 0 -- all 3 orders back, all pending</div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-heading" style="font-size:.9rem">③ Advanced — Schema Evolution with mergeSchema</div>
+        <div class="code-block"><pre><code class="language-python">TABLE_PATH = "/tmp/delta/orders"
+
+# New batch arrives with an extra column: 'discount'
+new_data = [
+    (4, "Dave",  "Headphones", 200.0, "pending", 0.10),
+    (5, "Eve",   "Webcam",      80.0, "pending", 0.05),
+]
+new_df = spark.createDataFrame(
+    new_data,
+    ["order_id","customer","product","amount","status","discount"]
+)
+
+# DEFAULT behaviour (no option) -- fails if schema doesn't match
+try:
+    new_df.write.format("delta").mode("append").save(TABLE_PATH)
+except Exception as e:
+    print(f"Failed (expected): {type(e).__name__}: schema mismatch")
+
+# WITH mergeSchema -- adds new 'discount' column, old rows get NULL
+new_df.write.format("delta") \
+    .mode("append") \
+    .option("mergeSchema", "true") \
+    .save(TABLE_PATH)
+
+print("\nSchema after mergeSchema:")
+spark.read.format("delta").load(TABLE_PATH).printSchema()
+spark.read.format("delta").load(TABLE_PATH).show()
+
+# Note: existing rows (order_id 1, 2) will have discount = null</code></pre></div>
+        <div class="output-block"><strong>Output:</strong><br>Failed (expected): AnalysisException: schema mismatch<br><br>Schema after mergeSchema:<br>root<br> |-- order_id: long<br> |-- customer: string<br> |-- product: string<br> |-- amount: double<br> |-- status: string<br> |-- discount: double  &lt;-- new column added<br><br>order_id=1,2 have discount=null; order_id=4,5 have 0.10, 0.05</div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-heading" style="font-size:.9rem">④ Industry — MERGE INTO for CDC (Change Data Capture) Upserts</div>
+        <div class="code-block"><pre><code class="language-python"># MERGE INTO is the killer feature of Delta Lake for CDC pipelines.
+# It atomically: INSERTs new records, UPDATEs changed records, DELETEs removed ones.
+
+TABLE_PATH = "/tmp/delta/orders"
+
+# Incoming CDC batch from source system
+cdc_data = [
+    (1, "Alice",  "Laptop",   1200.0, "delivered"),  # UPDATE: status changed
+    (3, "Carol",  "Keyboard",   85.0, "cancelled"),  # INSERT (was deleted earlier)
+    (6, "Frank",  "Mouse",      35.0, "pending"),     # INSERT: new order
+]
+cdc_df = spark.createDataFrame(
+    cdc_data, ["order_id","customer","product","amount","status"]
+)
+cdc_df.createOrReplaceTempView("cdc_source")
+
+# Run MERGE
+spark.sql(f"""
+  MERGE INTO delta.`{TABLE_PATH}` AS target
+  USING cdc_source AS source
+    ON target.order_id = source.order_id
+  WHEN MATCHED THEN
+    UPDATE SET
+      target.status   = source.status,
+      target.amount   = source.amount
+  WHEN NOT MATCHED THEN
+    INSERT (order_id, customer, product, amount, status)
+    VALUES (source.order_id, source.customer, source.product,
+            source.amount, source.status)
+""")
+
+print("After MERGE:")
+spark.read.format("delta").load(TABLE_PATH) \
+    .orderBy("order_id").show()</code></pre></div>
+        <div class="output-block"><strong>Output:</strong><br>order_id=1 Alice Laptop 1200.0 delivered  (UPDATED)<br>order_id=2 Bob Monitor 450.0 shipped<br>order_id=3 Carol Keyboard 85.0 cancelled  (RE-INSERTED)<br>order_id=6 Frank Mouse 35.0 pending  (NEW)</div>
+      </div>
+    </div>
+
+    <!-- PRACTICE -->
+    <div class="tab-pane" id="practice">
+      <div class="section-heading"><span class="icon">🏑</span>Practice Exercises</div>
+      <div class="card"><div class="card-title">Exercise 1 — Transaction Log Anatomy</div>
+        <p style="font-size:.88rem;color:var(--text-secondary)">After running the code examples, navigate to the <code>/tmp/delta/orders/_delta_log/</code> directory and inspect the JSON commit files. Answer:</p>
+        <ol style="font-size:.88rem;color:var(--text-secondary);line-height:2">
+          <li>How many JSON files are there after running create + update + delete + merge?</li>
+          <li>Open commit 00001.json — what does the <code>add</code> section show?</li>
+          <li>Is the original Parquet file from version 0 still on disk after version 2? Why?</li>
+        </ol>
+      </div>
+      <div class="card"><div class="card-title">Exercise 2 — Time Travel Audit</div>
+        <p style="font-size:.88rem;color:var(--text-secondary)">Write queries to answer these business audit questions:</p>
+        <ol style="font-size:.88rem;color:var(--text-secondary);line-height:2">
+          <li>How many orders were “pending” at version 0?</li>
+          <li>What was Carol’s order status at version 1 (before the DELETE)?</li>
+          <li>Count total rows at each version: 0, 1, 2, 3.</li>
+        </ol>
+      </div>
+      <div class="card"><div class="card-title">Exercise 3 — OPTIMIZE and Z-ORDER</div>
+        <p style="font-size:.88rem;color:var(--text-secondary)">Suppose you have a large Delta table at <code>/tmp/delta/events</code> with columns <code>user_id</code>, <code>event_type</code>, <code>country</code>, <code>event_date</code>. Most queries filter by <code>country</code> and <code>event_date</code>.</p>
+        <ol style="font-size:.88rem;color:var(--text-secondary);line-height:2">
+          <li>Write the OPTIMIZE + Z-ORDER command for this table.</li>
+          <li>After running OPTIMIZE, run <code>DESCRIBE DETAIL</code> — what metric shows the file count change?</li>
+          <li>How long should you set the VACUUM retention window if you need 30-day time travel?</li>
+        </ol>
+      </div>
+    </div>
+
+    <!-- ASSIGNMENTS -->
+    <div class="tab-pane" id="assignments">
+      <div class="section-heading"><span class="icon">📝</span>Assignments</div>
+      <div class="card"><div class="card-title">🟢 Mini — DESCRIBE HISTORY Explorer</div>
+        <p style="font-size:.88rem;color:var(--text-secondary)">Create a Delta table, perform at least 5 operations (INSERT, UPDATE, DELETE, schema change, OPTIMIZE). Run <code>DESCRIBE HISTORY</code> and write a 1-sentence description of what each version did. Identify which version introduced a “schema change” operation type.</p>
+      </div>
+      <div class="card"><div class="card-title">🟡 Medium — CDC Pipeline Simulation</div>
+        <p style="font-size:.88rem;color:var(--text-secondary)">Build a mini CDC pipeline: (1) Create a “production” Delta table with 10 customer records. (2) Create a “cdc_batch” DataFrame with 3 updates, 2 new records, and 1 delete (use a <code>change_type</code> column: INSERT/UPDATE/DELETE). (3) Write a MERGE INTO that applies all three operations correctly. (4) Use time travel to confirm the before and after state.</p>
+      </div>
+      <div class="card"><div class="card-title">🔴 Advanced — Retention Policy Design</div>
+        <p style="font-size:.88rem;color:var(--text-secondary)">Your company has a regulatory requirement to reproduce any financial report as it existed on any date within the last 90 days. Design a Delta Lake retention strategy: (1) What VACUUM retention window do you set? (2) How do you prevent accidental VACUUM runs from removing required history? (3) How would you automate the time travel query for a given report date? Write the configuration and code.</p>
+      </div>
+    </div>
+
+    <!-- QUIZ -->
+    <div class="tab-pane" id="quiz">
+      <div class="section-heading"><span class="icon">📊</span>Daily Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">1</div><div class="quiz-text">When Delta Lake runs an UPDATE statement, what physically happens to the old Parquet file containing the updated rows?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) The old file is immediately deleted from object storage</div><div class="quiz-opt" data-correct="false">B) The old rows are overwritten in-place within the existing Parquet file</div><div class="quiz-opt" data-correct="true">C) The old file is marked as removed in the transaction log but kept on disk until VACUUM</div><div class="quiz-opt" data-correct="false">D) The old file is archived to a separate _archive/ directory</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">2</div><div class="quiz-text">What is the default VACUUM retention window in Delta Lake?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 1 day</div><div class="quiz-opt" data-correct="true">B) 7 days</div><div class="quiz-opt" data-correct="false">C) 30 days</div><div class="quiz-opt" data-correct="false">D) 90 days</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">3</div><div class="quiz-text">You are appending data that has a new column not in the existing Delta table schema. Which option allows this without error?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) .option("mergeSchema", "true")</div><div class="quiz-opt" data-correct="false">B) .option("overwriteSchema", "true")</div><div class="quiz-opt" data-correct="false">C) .mode("overwrite")</div><div class="quiz-opt" data-correct="false">D) .option("enforceSchema", "false")</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">4</div><div class="quiz-text">What is the purpose of Z-ORDER BY in Delta Lake OPTIMIZE?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) It partitions data into separate directories by the specified columns</div><div class="quiz-opt" data-correct="false">B) It compresses the Parquet files using Z-standard compression</div><div class="quiz-opt" data-correct="true">C) It co-locates related data within files so that filter queries on those columns skip more files</div><div class="quiz-opt" data-correct="false">D) It creates an index on the specified columns stored in a separate file</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">5</div><div class="quiz-text">MERGE INTO is most useful for which pattern?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Full table refresh (overwrite entire table)</div><div class="quiz-opt" data-correct="false">B) Append-only event logging</div><div class="quiz-opt" data-correct="true">C) CDC upserts: atomically applying inserts, updates, and deletes from a source batch</div><div class="quiz-opt" data-correct="false">D) Schema evolution when adding new columns</div></div></div>
+      <div class="quiz-actions">
+        <button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+        <button class="btn btn-ghost" id="quizReset">Reset</button>
+      </div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+
+    <!-- ANSWERS -->
+    <div class="tab-pane" id="answers">
+      <div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+      <div class="answer-item">
+        <div class="answer-q">Q1: When Delta Lake runs an UPDATE statement, what physically happens to the old Parquet file containing the updated rows?</div>
+        <div class="answer-correct">✅ C) The old file is marked as removed in the transaction log but kept on disk until VACUUM</div>
+        <div class="answer-explain">Delta’s transaction log uses a soft-delete mechanism. The old Parquet file is listed in a “remove” action in the new commit JSON but physically remains in the storage directory. This allows time travel to work — you can still read the table at the pre-UPDATE version. VACUUM permanently deletes files outside the retention window.</div>
+      </div>
+      <div class="answer-item">
+        <div class="answer-q">Q2: What is the default VACUUM retention window in Delta Lake?</div>
+        <div class="answer-correct">✅ B) 7 days</div>
+        <div class="answer-explain">Delta Lake’s default VACUUM retention is 168 hours (7 days). You can increase it with <code>spark.databricks.delta.retentionDurationCheck.enabled=false</code> and a custom <code>VACUUM ... RETAIN X HOURS</code> command. Decreasing below 7 days requires explicitly disabling the safety check and is generally not recommended.</div>
+      </div>
+      <div class="answer-item">
+        <div class="answer-q">Q3: You are appending data that has a new column not in the existing Delta table schema. Which option allows this without error?</div>
+        <div class="answer-correct">✅ A) .option("mergeSchema", "true")</div>
+        <div class="answer-explain">mergeSchema is the safe, additive schema evolution option. It adds new columns to the schema and sets those columns to NULL for existing rows. overwriteSchema is destructive and replaces the entire schema — use only when you need to change a column type or remove columns. mode("overwrite") replaces the data, not just the schema.</div>
+      </div>
+      <div class="answer-item">
+        <div class="answer-q">Q4: What is the purpose of Z-ORDER BY in Delta Lake OPTIMIZE?</div>
+        <div class="answer-correct">✅ C) It co-locates related data within files so that filter queries on those columns skip more files</div>
+        <div class="answer-explain">Z-ORDER uses a space-filling curve algorithm to physically arrange records within Parquet files so that records with the same or similar Z-ORDER column values are stored together. Combined with Delta’s data-skipping (which records min/max per file per column in the log), queries can skip entire files that don’t match the filter. It does NOT create separate partition directories.</div>
+      </div>
+      <div class="answer-item">
+        <div class="answer-q">Q5: MERGE INTO is most useful for which pattern?</div>
+        <div class="answer-correct">✅ C) CDC upserts: atomically applying inserts, updates, and deletes from a source batch</div>
+        <div class="answer-explain">MERGE INTO is the SQL standard for conditionally inserting, updating, or deleting rows based on a join condition. In Delta Lake it is the primary tool for applying CDC (Change Data Capture) batches from source systems. It is atomic: the entire MERGE either succeeds or fails, never leaving the table in a partial state.</div>
+      </div>
+    </div>
+    <div class="tab-pane" id="interview">
+      <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
+      <div class="card"><div class="iq-badge">Basic</div><div class="card-title">How does Delta Lake implement ACID transactions on S3?</div><p style="font-size:.88rem;color:var(--text-secondary)">Delta writes new Parquet files and then atomically appends a JSON commit to _delta_log/. S3’s atomic PUT ensures each commit is all-or-nothing. Concurrent writers use optimistic concurrency control — each reads the log version, writes data, then commits; if another commit arrived in between, the writer retries.</p></div>
+      <div class="card"><div class="iq-badge">Intermediate</div><div class="card-title">Explain the difference between mergeSchema and overwriteSchema.</div><p style="font-size:.88rem;color:var(--text-secondary)">mergeSchema is additive: new columns in the incoming data are added to the existing schema; old rows get NULL in those columns. overwriteSchema replaces the entire schema and requires mode(&quot;overwrite&quot;), effectively dropping and recreating the table structure. Use mergeSchema for routine additions, overwriteSchema only for incompatible changes like changing a column type.</p></div>
+      <div class="card"><div class="iq-badge">Advanced</div><div class="card-title">You ran VACUUM with a 24-hour retention window. A business user wants to see the table as it looked 3 days ago. What happens?</div><p style="font-size:.88rem;color:var(--text-secondary)">The query will fail with an error like “file not found” because VACUUM permanently removed the Parquet files older than 24 hours. Time travel to a version that references those files is no longer possible. Lesson: always consider your time travel requirements before running VACUUM. For long audit windows (30/90 days), configure delta.logRetentionDuration and increase the VACUUM retention accordingly.</p></div>
+    </div>
+
+    <!-- MISTAKES -->
+    <div class="tab-pane" id="mistakes">
+      <div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+      <div class="card"><div class="card-title">❌ Running VACUUM too aggressively</div><p style="font-size:.88rem;color:var(--text-secondary)">The default VACUUM retention is 7 days, but many teams shorten it to save storage costs. This silently breaks time travel for versions older than the retention window. Always confirm your audit/time-travel requirements before tuning VACUUM frequency or retention.</p></div>
+      <div class="card"><div class="card-title">❌ Using overwriteSchema when mergeSchema is enough</div><p style="font-size:.88rem;color:var(--text-secondary)">overwriteSchema drops and recreates the table’s schema metadata, which can confuse downstream consumers that cached the previous schema. If you are only adding new columns, always use mergeSchema. Only reach for overwriteSchema when you genuinely need to change a column’s type or remove a column.</p></div>
+      <div class="card"><div class="card-title">❌ Forgetting that time travel is bounded by VACUUM</div><p style="font-size:.88rem;color:var(--text-secondary)">New engineers often discover time travel, assume it is unlimited, and build audit requirements around it — only to find that a VACUUM run broke their audit queries. Time travel is bounded by the retention window. Plan your VACUUM policy before committing to time-travel-based audit systems.</p></div>
+      <div class="card"><div class="card-title">❌ Not using OPTIMIZE after high-frequency streaming ingestion</div><p style="font-size:.88rem;color:var(--text-secondary)">Streaming jobs write one small Parquet file per micro-batch trigger. After 24 hours of a 10-second trigger interval, you have 8,640 tiny files. This causes severe read performance degradation. Schedule OPTIMIZE to run daily (or use Databricks’ Auto Optimize feature) to keep file counts manageable.</p></div>
+    </div>
+
+    <!-- SUMMARY -->
+    <div class="tab-pane" id="summary">
+      <div class="section-heading"><span class="icon">📋</span>Day 2 Summary</div>
+      <div class="card">
+        <ul style="font-size:.9rem;color:var(--text-secondary);line-height:2">
+          <li><strong>Transaction log</strong>: _delta_log/ directory of JSON commit files (one per operation); every 10 commits a checkpoint Parquet is created.</li>
+          <li><strong>Soft deletes</strong>: DELETE/UPDATE mark old files as removed in the log; VACUUM physically deletes them after the retention window.</li>
+          <li><strong>Time travel</strong>: <code>VERSION AS OF N</code> or <code>TIMESTAMP AS OF &apos;...'</code>; RESTORE TABLE to roll back. Bounded by VACUUM retention (default 7 days).</li>
+          <li><strong>mergeSchema</strong>: safe additive schema evolution (new columns, old rows get NULL).</li>
+          <li><strong>overwriteSchema</strong>: destructive — replaces entire schema. Use only for incompatible changes.</li>
+          <li><strong>OPTIMIZE</strong>: compact many small files into fewer large files.</li>
+          <li><strong>Z-ORDER BY</strong>: co-locate data by filter columns within files; combined with data-skipping, dramatically reduces files read by range queries.</li>
+          <li><strong>MERGE INTO</strong>: atomic CDC upsert — insert new, update existing, optionally delete — the key operation for CDC pipelines.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- CHEATSHEET -->
+    <div class="tab-pane" id="cheatsheet">
+      <div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div>
+      <div class="grid-2">
+        <div class="card"><div class="card-title">DML Commands</div><pre style="font-size:.75rem">-- Update
+UPDATE delta.`/path` SET col=val WHERE cond;
+
+-- Delete
+DELETE FROM delta.`/path` WHERE cond;
+
+-- Merge (upsert)
+MERGE INTO target AS t
+USING source AS s ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET ...
+WHEN NOT MATCHED THEN INSERT ...;</pre></div>
+        <div class="card"><div class="card-title">Time Travel</div><pre style="font-size:.75rem">-- By version
+SELECT * FROM delta.`/path`
+VERSION AS OF 3;
+
+-- By timestamp
+SELECT * FROM delta.`/path`
+TIMESTAMP AS OF '2024-01-15';
+
+-- Restore
+RESTORE TABLE delta.`/path`
+TO VERSION AS OF 2;</pre></div>
+        <div class="card"><div class="card-title">Schema Evolution</div><pre style="font-size:.75rem">-- Add new columns (safe)
+df.write.format("delta")
+  .option("mergeSchema","true")
+  .mode("append")
+  .save(path)
+
+-- Replace schema (destructive)
+df.write.format("delta")
+  .option("overwriteSchema","true")
+  .mode("overwrite")
+  .save(path)</pre></div>
+        <div class="card"><div class="card-title">Maintenance</div><pre style="font-size:.75rem">-- Compact small files
+OPTIMIZE delta.`/path`;
+
+-- Compact + co-locate
+OPTIMIZE delta.`/path`
+ZORDER BY (country, date);
+
+-- Remove old files
+VACUUM delta.`/path` RETAIN 168 HOURS;
+
+-- Show history
+DESCRIBE HISTORY delta.`/path`;</pre></div>
+      </div>
+    </div>
+
+    <!-- FLASHCARDS -->
+    <div class="tab-pane" id="flashcards">
+      <div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+      <p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+      <div class="flashcard-area">
+    <div class="flashcard-wrap">
+      <div id="flashcardArea"></div>
+    </div>
+    <div class="fc-nav">
+      <button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button>
+      <span class="fc-counter" id="fcCounter">1 / 8</span>
+      <button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button>
+    </div>
+    <div class="fc-actions">
+      <button class="btn btn-ghost btn-sm btn-known" id="fcKnown">&#10003; Known</button>
+      <button class="btn btn-ghost btn-sm btn-review" id="fcReview">&#8635; Review Again</button>
+    </div>
+  </div>
+    </div>
+
+    
+
+    <div class="day-nav">
+      <a href="day-01.html" class="btn btn-ghost prev-btn">← Day 1: Lakehouse Architecture</a>
+      <a href="day-03.html" class="btn btn-primary next-btn">Day 3: Apache Iceberg →</a>
+    </div>
+  </div>
+</main>
+<script>
+window.FLASHCARD_DATA = [
+  {q:'What is the _delta_log/ directory?', a:'The transaction log: a sequence of JSON commit files (one per write operation) that record which Parquet files were added or removed. Readers parse this to get a consistent snapshot.'},
+  {q:'How does VACUUM relate to time travel?', a:'VACUUM physically deletes Parquet files outside the retention window (default 7 days). After VACUUM, time travel to versions that referenced those files fails. Always set retention >= your audit requirements.'},
+  {q:'What is the difference between mergeSchema and overwriteSchema?', a:'mergeSchema: additive, adds new columns (old rows get NULL). overwriteSchema: destructive, replaces entire schema. Use mergeSchema for column additions, overwriteSchema for incompatible type changes.'},
+  {q:'What does OPTIMIZE do in Delta Lake?', a:'Compacts many small Parquet files into fewer, larger files. Reduces file listing overhead and improves read performance. ZORDER BY additionally co-locates related rows for filter-based data skipping.'},
+  {q:'What is a Delta checkpoint file?', a:'A Parquet file written every 10 commits to _delta_log/ that summarises the full current table state. Allows new readers to start from the checkpoint instead of replaying all prior JSON commits from version 0.'},
+  {q:'How does MERGE INTO work in Delta Lake?', a:'Atomically applies a source dataset to a target table: matched rows can be updated, unmatched source rows can be inserted, and optionally matched rows can be deleted. Used for CDC upsert patterns.'},
+  {q:'What is Z-ORDER BY?', a:'A data layout optimisation in OPTIMIZE that uses a space-filling curve to co-locate rows with similar values for the specified columns within Parquet files, enabling better data-skipping for range/equality filter queries.'},
+  {q:'What happens when you run UPDATE on a Delta table?', a:'Spark reads affected rows, writes them to new Parquet files with updated values, then commits a log entry marking old files as removed and new files as added. Old files remain until VACUUM.'},
+];
+</script>
+<script src="../assets/js/curricula.js?v=10"></script>
+<script src="../assets/js/app.js?v=10"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-09';</script>
+</body>
+</html>

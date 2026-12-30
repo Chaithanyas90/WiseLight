@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 26 Day 4 — BigQuery Advanced: Partitioning, Clustering &amp; Cost Controls | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 26 — GCP for Data Engineers</a><span class="sep">›</span><span class="current">Day 4</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-04" data-phase="cde-gcp" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 4 of 11</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Advanced</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 4 — BigQuery Advanced: Partitioning, Clustering &amp; Cost Controls</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Partitioned and clustered tables, materialized views, slots and reservations, quotas and query optimisation</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A single unguarded query on a billion-row orders table can scan terabytes and cost hundreds of dollars in seconds. This lesson shows you how to structure tables and set guardrails so BigQuery only reads what it needs.</p><p class="wl-bigidea"><strong>Big idea:</strong> Partition, cluster, and cap costs so BigQuery scans less and bills less.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">📅</span><div class="obj-text"><strong>Create partitioned tables by date or integer</strong>Partitioning lets BigQuery skip entire date ranges, cutting scan size and cost on time-series data.</div></div>
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Add clustering to sort data within partitions</strong>Clustering sorts blocks so point lookups on high-cardinality columns read far fewer bytes.</div></div>
+<div class="obj-item"><span class="obj-icon">🛡️</span><div class="obj-text"><strong>Enforce guardrails with filters and byte caps</strong>require_partition_filter and maximum_bytes_billed stop accidental full-table scans before they run.</div></div>
+<div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Audit spend with INFORMATION_SCHEMA.JOBS</strong>Querying the jobs metadata table reveals which users and queries are driving the most cost.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">📅 How Partitioning Prunes Data</div><p>Picture a filing cabinet with one folder per month. When you need December invoices, you open the December folder and leave the rest shut. Partitioning gives a BigQuery table the same layout.</p><p>The table is split into separate physical segments, and BigQuery reads only the slices a query needs. A data engineer cares because BigQuery's cost depends on how much data gets scanned. Fewer slices read means a smaller bill.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE TABLE dataset.table_name
+  PARTITION BY DATE(timestamp_column)  -- time-unit partition
+OPTIONS (
+  require_partition_filter = TRUE       -- reject unfiltered queries
+);</pre></div>
+<ul class="wl-points"><li><strong>Time-unit partitioning</strong> cuts rows up by a <code>DATE</code> or <code>TIMESTAMP</code> column. You choose how fine the cut is: hourly, daily, monthly or yearly.</li><li><strong>Ingestion-time partitioning</strong> files each row by the moment it was loaded. Your schema needs no extra column for it, which suits append-only log streams.</li><li><strong>Integer-range partitioning</strong> uses a numeric column. You set a start, an end and an interval, for example to split customer ID ranges.</li><li><strong>Partition pruning</strong> is BigQuery skipping the partitions that cannot match. Fewer bytes are scanned, so the query costs less.</li><li><strong>Filters on the partition column</strong> are what switch pruning on. If you filter only on other columns, BigQuery still reads every partition.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Type</th><th>Partition key</th><th>Example use case</th></tr><tr><td>Time-unit</td><td><code>DATE</code> or <code>TIMESTAMP</code> column</td><td>Daily sales events</td></tr><tr><td>Ingestion-time</td><td>Load timestamp (automatic)</td><td>Append-only log streams</td></tr><tr><td>Integer-range</td><td>Numeric column + interval</td><td>Customer ID ranges</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of partitions as monthly folders: for December invoices you open only the December folder. The analogy stops working in one place. BigQuery partitions can expire and delete themselves automatically, and paper folders never do that.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗂️ Clustering and Block Pruning</div><p>Imagine a bookshelf sorted by author surname. To find one author, you jump straight to the right spot instead of scanning every spine. Clustering sorts your data in a similar way.</p><p>Inside each partition, BigQuery sorts rows by up to four columns. That lets it skip whole blocks of data that cannot match your filter. You get another cut in bytes scanned on top of partitioning.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE TABLE dataset.table_name
+  PARTITION BY DATE(event_date)
+  CLUSTER BY customer_id, product_id  -- up to 4 columns
+AS SELECT * FROM source_table;</pre></div>
+<ul class="wl-points"><li><strong>Block pruning</strong> works because BigQuery records the minimum and maximum value of each clustering column for every stored block. A block that cannot match your filter, based on those values, is skipped.</li><li><strong>High-cardinality columns</strong> pay off most. Think <code>customer_id</code> or <code>product_id</code>, where there are many distinct values. A yes/no flag has only two values, so it helps very little.</li><li><strong>Automatic re-clustering</strong> keeps the sort order tidy as new data arrives. It costs nothing extra and you do no maintenance.</li><li><strong>Best practice</strong> is to partition on a date column first. Then cluster on the columns you filter or aggregate by most often.</li><li><strong>Up to four clustering columns</strong> are allowed. Put the most-filtered one first and the least-filtered one last.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Clustering a low-cardinality column, such as a boolean, wastes the feature. Nearly every block contains both values, so any filter overlaps almost all blocks and none get skipped.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🛡️ Guardrails: Filters, Caps, and Quotas</div><p>Think of a prepaid phone plan with a spending limit. Without it, one long call could drain your account. BigQuery on-demand billing has the same risk, because one careless query can scan a huge table.</p><p>BigQuery offers three layers of protection against accidental full-table scans. Each one stops a surprise bill at a different level.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from google.cloud import bigquery
+
+client = bigquery.Client()
+job_config = bigquery.QueryJobConfig(
+    maximum_bytes_billed=10 * 1024**3  # fail if scan exceeds 10 GB
+)
+query_job = client.query(sql_string, job_config=job_config)</pre></div>
+<ul class="wl-points"><li><strong><code>require_partition_filter = TRUE</code></strong> rejects any query that lacks a partition-column filter, before a single byte is scanned.</li><li><strong><code>maximum_bytes_billed</code></strong> is a per-query limit. If the estimated bytes billed would go over your limit, the query is cancelled before it runs. You set it through the Python client or other client libraries, not inside the SQL statement.</li><li><strong>Custom quotas</strong> are set in the GCP console. They cap total daily bytes per user or per project, across all queries.</li><li><strong>Slots</strong> are BigQuery's units of compute. <strong>Reservations</strong> and the <strong>Editions</strong> model let you allocate fixed or autoscaling slots, so costs become predictable.</li><li><strong>On-demand billing</strong> charges for each byte scanned. That is why guardrails matter so much on large tables.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Guardrail</th><th>Scope</th><th>Behaviour when limit hit</th></tr><tr><td><code>require_partition_filter</code></td><td>Table</td><td>Query rejected with an error</td></tr><tr><td><code>maximum_bytes_billed</code></td><td>Single query job</td><td>Query fails immediately</td></tr><tr><td>Custom quota</td><td>User or project (daily)</td><td>Further queries blocked until reset</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>With no guardrail at all, one <code>SELECT *</code> on a big table can produce a bill bigger than your whole monthly budget.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚡ Materialized Views and Cached Results</div><p>Suppose a dashboard asks the same question every few minutes: daily revenue per store. Re-adding billions of rows each time is like a shop recounting its entire stock whenever someone asks the total.</p><p>A materialized view keeps the answer ready on a shelf. BigQuery stores the pre-computed result and refreshes it automatically, so dashboards read a small result instead of re-scanning the base table.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE MATERIALIZED VIEW dataset.mv_daily_revenue
+AS
+SELECT
+  store_id,
+  DATE(event_timestamp) AS sale_date,
+  SUM(revenue)          AS total_revenue
+FROM dataset.sales
+GROUP BY store_id, sale_date;</pre></div>
+<ul class="wl-points"><li><strong>Automatic refresh</strong> kicks in when the base table changes. The materialized view stays current and you do nothing by hand.</li><li><strong>Query result caching</strong> returns the same answer free of charge for 24 hours. This only applies when the identical query runs again on unchanged data.</li><li><strong>BI Engine</strong> is an in-memory analysis service. It keeps frequently used data in RAM so repeated dashboard queries run faster.</li><li><strong>Best fit</strong> is a stable aggregation, such as daily revenue per store. Ad-hoc exploratory queries are a poor fit.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Materialized views cut both query latency and bytes billed. They help much less with exploratory queries that change on every run, because a stored result can't be reused when the question keeps changing.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔍 Query Optimisation Patterns</div><p>Partitioning and clustering decide how data is laid out. Your own SQL habits decide how much of that data you actually touch. Think of a shopping list: you grab only what is on it and skip the other aisles.</p><p>Here are several habits that cut bytes scanned and speed up queries, on top of what partitioning and clustering already give you.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Good: select only needed columns, filter early
+SELECT order_id, customer_id, total_amount
+FROM dataset.orders
+WHERE order_date = '2024-01-15'   -- partition filter first
+  AND region = 'EU';              -- clustering filter second
+
+-- Approximate distinct count (cheaper than COUNT(DISTINCT ...))
+SELECT APPROX_COUNT_DISTINCT(customer_id) AS approx_customers
+FROM dataset.orders;</pre></div>
+<ul class="wl-points"><li><strong>Avoid <code>SELECT *</code></strong> because BigQuery is columnar. If you name only the columns you need, it never reads the others.</li><li><strong>Filter early</strong> by putting <code>WHERE</code> conditions as close to the source table as you can. Later joins and aggregations then have fewer rows to handle.</li><li><strong><code>APPROX_COUNT_DISTINCT</code></strong> costs far less than <code>COUNT(DISTINCT ...)</code> on large columns. It is accurate enough for most analytics.</li><li><strong>Avoid joining on expressions.</strong> If you wrap a join key in a function, such as <code>LOWER(email)</code>, BigQuery can't use its statistics. That can force full shuffles.</li><li><strong>Execution graph</strong> in the BigQuery UI shows the plan stage by stage. Stages with very uneven row counts point to data skew, which slows the whole query.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Pattern</th><th>Bad example</th><th>Better example</th></tr><tr><td>Column selection</td><td><code>SELECT *</code></td><td><code>SELECT id, amount</code></td></tr><tr><td>Distinct count</td><td><code>COUNT(DISTINCT user_id)</code></td><td><code>APPROX_COUNT_DISTINCT(user_id)</code></td></tr><tr><td>Join key</td><td><code>LOWER(email) = LOWER(b.email)</code></td><td>Normalise email at write time, join on plain column</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Any function around a join key, such as <code>LOWER()</code> or <code>CAST()</code>, stops BigQuery from using column statistics. The result is often an expensive full shuffle of the data.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Partition pruning</dt><dd>BigQuery skipping partitions that do not match the query filter, so fewer bytes are scanned.</dd><dt>Block pruning</dt><dd>BigQuery skipping sorted data blocks within a partition when a clustering column filter excludes their value range.</dd><dt>require_partition_filter</dt><dd>A table option that rejects any query lacking a filter on the partition column, preventing accidental full scans.</dd><dt>maximum_bytes_billed</dt><dd>A per-query setting that fails the query before it runs if the estimated scan exceeds the specified byte limit.</dd><dt>Materialized view</dt><dd>A stored, pre-computed query result that BigQuery refreshes automatically, reducing repeated aggregation cost.</dd><dt>Slot</dt><dd>A unit of BigQuery compute capacity; reservations let you allocate a fixed or autoscaling number of slots to a project.</dd><dt>INFORMATION_SCHEMA.JOBS</dt><dd>A BigQuery metadata view that records every query job, including bytes billed, user, and timestamp.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg07e6e9t dg07e6e9d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg07e6e9t">Partition and Cluster Pruning Flow</title><desc id="dg07e6e9d">A query with both a date filter and a customer_id filter skips most partitions and most blocks, reading only a tiny fraction of the table.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">fct_orders</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Partitioned by</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">order_date</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Partition prune</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Skip all but 1</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">partition</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Block prune</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Skip blocks by</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">customer_id</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Query result</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">Tiny scan, low cost</text></g></svg><figcaption><strong>Partition and Cluster Pruning Flow.</strong> A query with both a date filter and a customer_id filter skips most partitions and most blocks, reading only a tiny fraction of the table.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Partition + cluster pruning</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">fct_orders  PARTITION BY order_date  CLUSTER BY customer_id, store_id
+
+ WHERE order_date = '2026-12-27' AND customer_id = 'C42'
+ partitions: [12-25] [12-26] [12-27] [12-28]
+                      skip    skip   SCAN    skip
+ inside 12-27: blocks sorted by customer_id
+               [A..C] [C..F] [F..K] ...  → only block [A..C] read</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">What is the difference between partition pruning and block pruning, and which table feature causes each?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Partition pruning skips entire partitions based on a filter on the partition column — it is caused by partitioning. Block pruning skips sorted data blocks within a partition based on a filter on a clustering column — it is caused by clustering. Both reduce the bytes BigQuery scans.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example creates a production-ready orders table with both partitioning and clustering, then adds a materialized view for daily revenue. It shows how a single DDL statement encodes your cost-control strategy.</p><ol class="wl-steps"><li>The table is partitioned by DATE(order_ts), so each day's rows live in their own partition and old partitions expire after 1095 days (three years).</li><li>CLUSTER BY customer_id, store_id sorts blocks within each partition by those two columns, enabling block pruning on point lookups.</li><li>require_partition_filter = TRUE means any query without a date filter is rejected before scanning anything.</li><li>The materialized view pre-aggregates daily revenue per store so dashboards read a small summary instead of the full fact table.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · partitioned_table.sql</span></div><pre><code>CREATE TABLE marts.fct_orders (
+  order_id STRING, customer_id STRING, store_id STRING,
+  amount NUMERIC, order_ts TIMESTAMP)
+PARTITION BY DATE(order_ts)
+CLUSTER BY customer_id, store_id
+OPTIONS (require_partition_filter = TRUE, partition_expiration_days = 1095);
+
+CREATE MATERIALIZED VIEW marts.mv_daily_store_revenue AS
+SELECT DATE(order_ts) AS order_date, store_id, SUM(amount) AS revenue, COUNT(*) AS orders
+FROM marts.fct_orders GROUP BY 1, 2;</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This query reads BigQuery's own job metadata to produce a weekly cost-per-user leaderboard, which is the starting point for any FinOps conversation with your team.</p><ol class="wl-steps"><li>It queries INFORMATION_SCHEMA.JOBS in a specific region, filtering to the last seven days and only QUERY jobs.</li><li>total_bytes_billed is summed per user and converted from bytes to tebibytes (TiB) by dividing by 1024 to the power of 4.</li><li>Results are ordered by tib_billed descending so the highest-spending users appear first.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · cost_analysis.sql</span></div><pre><code>SELECT user_email,
+       ROUND(SUM(total_bytes_billed) / POW(1024, 4), 2) AS tib_billed,
+       COUNT(*) AS queries
+FROM `region-europe-west2`.INFORMATION_SCHEMA.JOBS
+WHERE creation_time &gt;= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
+  AND job_type = 'QUERY'
+GROUP BY user_email ORDER BY tib_billed DESC LIMIT 10;</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This Python snippet shows how to enforce a hard byte cap programmatically, which is useful when running queries from a pipeline where you cannot rely on a human to check the query plan first.</p><ol class="wl-steps"><li>A QueryJobConfig object is created with maximum_bytes_billed set to 10 GiB (10 × 1024³ bytes).</li><li>The config is passed to client.query() alongside the SQL string.</li><li>If BigQuery estimates the query would scan more than 10 GiB, it raises an error immediately and no bytes are billed.</li><li>Calling .result() blocks until the job completes, so any error surfaces synchronously in the pipeline.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · guardrail.py</span></div><pre><code>from google.cloud import bigquery
+client = bigquery.Client()
+cfg = bigquery.QueryJobConfig(maximum_bytes_billed=10 * 1024**3)   # 10 GiB cap
+client.query("SELECT customer_id, SUM(amount) FROM marts.fct_orders "
+             "WHERE DATE(order_ts) &gt;= '2026-12-01' GROUP BY 1", job_config=cfg).result()</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Partition &amp; Cluster Pruning in SQLite</h3><p>This console uses standard SQLite SQL to show the same idea as BigQuery partitioning and clustering: filtering on a date column or a sorted column dramatically reduces the rows your query must examine. Change the date or customer filter to see how the row counts shift.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE fct_orders (
+  order_id    TEXT,
+  customer_id TEXT,
+  store_id    TEXT,
+  amount      REAL,
+  order_date  TEXT
+);
+
+INSERT INTO fct_orders VALUES
+  ('ORD-001', 'C007', 'S1', 120.50, '2026-12-14'),
+  ('ORD-002', 'C012', 'S2', 340.00, '2026-12-14'),
+  ('ORD-003', 'C007', 'S3',  89.99, '2026-12-14'),
+  ('ORD-004', 'C031', 'S1', 210.75, '2026-12-14'),
+  ('ORD-005', 'C007', 'S2', 455.20, '2026-12-15'),
+  ('ORD-006', 'C019', 'S4',  67.00, '2026-12-15'),
+  ('ORD-007', 'C007', 'S1', 300.00, '2026-12-15'),
+  ('ORD-008', 'C044', 'S5', 180.40, '2026-12-15'),
+  ('ORD-009', 'C007', 'S3',  55.10, '2026-12-16'),
+  ('ORD-010', 'C012', 'S2', 420.00, '2026-12-16'),
+  ('ORD-011', 'C031', 'S4',  99.95, '2026-12-16'),
+  ('ORD-012', 'C019', 'S1', 275.60, '2026-12-16');
+
+CREATE VIEW daily_store_revenue AS
+SELECT
+  order_date,
+  store_id,
+  ROUND(SUM(amount), 2) AS revenue,
+  COUNT(*)              AS orders
+FROM fct_orders
+GROUP BY order_date, store_id;" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- 1. Full scan: count every row the query must consider (no date filter)
+SELECT
+  COUNT(*)       AS total_rows_examined,
+  ROUND(SUM(amount), 2) AS total_amount
+FROM fct_orders
+WHERE customer_id = 'C007';
+
+-- 2. Partition pruning: restrict to one date first, then filter customer
+SELECT
+  COUNT(*)       AS rows_in_partition,
+  ROUND(SUM(amount), 2) AS amount_for_customer
+FROM fct_orders
+WHERE order_date    = '2026-12-15'
+  AND customer_id   = 'C007';
+
+-- 3. Cluster pruning simulation: within one date, read only the low customer_id block
+SELECT
+  customer_id,
+  store_id,
+  amount
+FROM fct_orders
+WHERE order_date   = '2026-12-15'
+  AND customer_id &lt;= 'C019'
+ORDER BY customer_id, store_id;
+
+-- 4. Materialized-view equivalent: query the pre-aggregated daily_store_revenue view
+SELECT
+  order_date,
+  store_id,
+  revenue,
+  orders
+FROM daily_store_revenue
+ORDER BY order_date, store_id;
+
+-- 5. Cost-control simulation: reject a query that would scan all dates (returns 0 rows as a guard)
+SELECT
+  order_id,
+  amount
+FROM fct_orders
+WHERE order_date IS NOT NULL   -- replace IS NOT NULL with a real date to 'unblock' the query
+  AND order_date  = 'REPLACE_ME'
+LIMIT 10;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change '2026-12-15' in Query 2 to '2026-12-14' and compare the row counts</li><li>Add a second clustering column by rewriting Query 3 to also filter on store_id = 'S1'</li><li>Insert two more rows for a new date '2026-12-17' and verify they appear in the daily_store_revenue view</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Partition test</div><p>Create a partitioned copy of a public table and compare bytes scanned with and without a partition filter.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Clustering</div><p>Add clustering on a high-cardinality column and compare bytes for a point lookup.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Guardrails</div><p>Set require_partition_filter and run a query without a filter to see the error.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Cost report</div><p>Build a weekly cost-per-user report from INFORMATION_SCHEMA.JOBS.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Table design</div><p>Design partitioning and clustering for a 30 TB events table queried by event_date, tenant_id and event_type.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: FinOps plan</div><p>Write a BigQuery cost governance plan: quotas, reservations, labels, dashboards and alerting.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Over-partitioning</div><p>Partitions under about 1 GB each add overhead; consider monthly partitions or clustering only.</p></div><div class="card mb-12"><div class="card-title">Filtering on an expression of the partition column</div><p>Some expressions stop partition pruning. Filter directly on the partition column.</p></div><div class="card mb-12"><div class="card-title">No guardrails</div><p>Without maximum_bytes_billed or quotas, one bad query can scan petabytes.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Maximum number of clustering columns:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 1</div><div class="quiz-opt" data-correct="false">B) 2</div><div class="quiz-opt" data-correct="true">C) 4</div><div class="quiz-opt" data-correct="false">D) 10</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">require_partition_filter = TRUE:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Speeds up loads</div><div class="quiz-opt" data-correct="true">B) Rejects queries without a partition filter</div><div class="quiz-opt" data-correct="false">C) Deletes old partitions</div><div class="quiz-opt" data-correct="false">D) Enables clustering</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Re-clustering in BigQuery is:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Manual and billed</div><div class="quiz-opt" data-correct="true">B) Automatic and free</div><div class="quiz-opt" data-correct="false">C) Not supported</div><div class="quiz-opt" data-correct="false">D) Only on views</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Which setting fails a query that would scan too much?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) maximum_bytes_billed</div><div class="quiz-opt" data-correct="false">B) partition_expiration_days</div><div class="quiz-opt" data-correct="false">C) labels</div><div class="quiz-opt" data-correct="false">D) default_table_expiration</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Best clustering column candidates are:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Low-cardinality booleans</div><div class="quiz-opt" data-correct="true">B) Frequently filtered high-cardinality columns</div><div class="quiz-opt" data-correct="false">C) Random UUIDs never filtered</div><div class="quiz-opt" data-correct="false">D) Every column</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Maximum number of clustering columns:</div><div class="answer-correct">C) 4</div><p>BigQuery supports up to four clustering columns.</p><div class="answer-explain">BigQuery allows up to four clustering columns per table, in priority order. Option A (1) and B (2) are too low; option D (10) far exceeds the limit. Four columns give enough flexibility to cover the most common filter combinations without over-engineering.</div></div><div class="answer-item"><div class="answer-q">Q2: require_partition_filter = TRUE:</div><div class="answer-correct">B) Rejects queries without a partition filter</div><p>It prevents accidental full scans.</p><div class="answer-explain">Setting require_partition_filter = TRUE on a table makes BigQuery reject any query that does not include a filter on the partition column, preventing accidental full-table scans. It does not speed up loads (option A) or delete partitions (option C) — those are separate features.</div></div><div class="answer-item"><div class="answer-q">Q3: Re-clustering in BigQuery is:</div><div class="answer-correct">B) Automatic and free</div><p>Automatic re-clustering has no charge.</p><div class="answer-explain">BigQuery performs re-clustering automatically in the background at no charge as new data is inserted. It is not manual (option A), and it is fully supported on standard tables (option C). You never need to schedule or pay for a re-cluster job.</div></div><div class="answer-item"><div class="answer-q">Q4: Which setting fails a query that would scan too much?</div><div class="answer-correct">A) maximum_bytes_billed</div><p>It caps bytes billed per query.</p><div class="answer-explain">maximum_bytes_billed is the setting that causes a query to fail before it runs if the estimated scan exceeds the limit. partition_expiration_days (option B) removes old partitions on a schedule but does not block queries; labels (option C) are metadata tags only.</div></div><div class="answer-item"><div class="answer-q">Q5: Best clustering column candidates are:</div><div class="answer-correct">B) Frequently filtered high-cardinality columns</div><p>Cluster on columns commonly used in filters.</p><div class="answer-explain">High-cardinality columns that appear frequently in WHERE clauses give the most benefit from clustering because sorted blocks can be skipped precisely. Low-cardinality booleans (option A) produce almost no pruning since nearly every block matches any filter value, and random UUIDs never filtered (option C) provide no benefit at all.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Partitioning vs clustering?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Partitioning divides a table into segments (usually by date) for pruning; clustering sorts data within partitions by columns for block-level pruning.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you reduce BigQuery cost?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Partition and cluster, select only needed columns, require partition filters, use materialized views and caching, cap bytes billed, and monitor jobs by user and label.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>When to move from on-demand to reservations?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>When spend is steady and predictable, workloads need isolation, or on-demand costs exceed the equivalent slot commitment; use editions with autoscaling and assign reservations per workload.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Partition by date for pruning; set expiration</li><li class="obj-item">Cluster on up to four frequently filtered columns</li><li class="obj-item">require_partition_filter prevents full scans</li><li class="obj-item">Materialized views pre-aggregate automatically</li><li class="obj-item">Cap bytes billed and set quotas</li><li class="obj-item">Use INFORMATION_SCHEMA.JOBS for FinOps</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>PARTITION BY DATE(ts)</code></td><td>Time partitioning</td></tr><tr><td><code>PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(...))</code></td><td>Integer range</td></tr><tr><td><code>CLUSTER BY a, b</code></td><td>Clustering</td></tr><tr><td><code>require_partition_filter=TRUE</code></td><td>Force filters</td></tr><tr><td><code>partition_expiration_days</code></td><td>Auto-delete partitions</td></tr><tr><td><code>CREATE MATERIALIZED VIEW</code></td><td>Incremental pre-aggregation</td></tr><tr><td><code>maximum_bytes_billed</code></td><td>Per-query cap</td></tr><tr><td><code>APPROX_COUNT_DISTINCT</code></td><td>Cheaper distinct counts</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-03.html">← Day 3</a><a class="btn btn-primary next-btn" href="day-05.html">Day 5 — Pub/Sub: Messaging &amp; Event Ingestion →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Partition types?", "a": "Time-unit column, ingestion time and integer range."}, {"q": "Clustering max columns?", "a": "Four."}, {"q": "Why require partition filter?", "a": "To prevent accidental full-table scans."}, {"q": "Cost of re-clustering?", "a": "Free and automatic."}, {"q": "What does a materialized view do?", "a": "Stores and incrementally refreshes a query result."}, {"q": "Per-query safety cap?", "a": "maximum_bytes_billed."}, {"q": "Where to see bytes per job?", "a": "INFORMATION_SCHEMA.JOBS.total_bytes_billed."}, {"q": "Approximate distinct function?", "a": "APPROX_COUNT_DISTINCT."}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/sqlrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-gcp';</script>
+</body></html>

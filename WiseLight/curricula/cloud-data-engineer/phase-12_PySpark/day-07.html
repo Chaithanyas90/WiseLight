@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 12 Day 7 — Window Functions &amp; Analytics | CDE</title>
+<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 12 — PySpark</a><span class="sep">›</span><span class="current">Day 7</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-07" data-phase="phase-12" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 7 of 10</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 7 — Window Functions &amp; Analytics</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">row_number, rank, dense_rank, lag, lead, running totals, and ntile</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">You need to rank employees by salary within each department, or calculate month-over-month revenue growth, without collapsing your dataset into summary rows. Window functions let you attach computed values to every row while keeping the full detail.</p><p class="wl-bigidea"><strong>Big idea:</strong> Window functions add computed columns across related rows without reducing row count.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🪟</span><div class="obj-text"><strong>Define window specs with partitionBy and orderBy</strong>A window specification tells Spark which rows to consider when computing each output value.</div></div>
+<div class="obj-item"><span class="obj-icon">🏅</span><div class="obj-text"><strong>Apply row_number, rank, and dense_rank correctly</strong>Choosing the right ranking function determines how ties are handled in top-N queries.</div></div>
+<div class="obj-item"><span class="obj-icon">↔️</span><div class="obj-text"><strong>Use lag and lead for row-to-row comparisons</strong>Offset functions let you compare each row to the row before or after it, enabling period-over-period calculations.</div></div>
+<div class="obj-item"><span class="obj-icon">📈</span><div class="obj-text"><strong>Build running totals and moving averages</strong>Frame bounds control exactly which rows feed each aggregate, giving you cumulative or rolling metrics.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🪟 What a Window Specification Does</div><p>Picture a class report card. You want each student's score and also how it compares with the rest of their class. If you group the scores into one average per class, the individual students vanish. You wanted both.</p><p>A window specification solves this. It tells Spark which neighbouring rows to look at when it works out a value for each row, and it keeps every row in the output. A data engineer reaches for it whenever a result needs row detail and group context together.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.window import Window
+from pyspark.sql.functions import desc
+
+w = (
+    Window
+    .partitionBy('dept')          # separate group per dept
+    .orderBy(desc('salary'))      # highest salary first within group
+)</pre></div>
+<ul class="wl-points"><li><strong>partitionBy</strong> splits the data into groups by a column. Think of one spreadsheet tab per department, where each tab is its own little world.</li><li><strong>orderBy</strong> lines up the rows inside each group. For example, you can put the biggest salary at the top of every department.</li><li><strong>Every original row</strong> comes through untouched. A window function adds information beside each row and never squashes rows together the way groupBy does.</li><li><strong>Frames</strong> define a sub-range of rows within the partition. That goes beyond what a plain sort-and-group can express.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Imagine a magnifying glass sliding down a sorted table. For each row it shows you only the rows in the same partition, in order. The picture stops working at frames. A window spec can also carve out a sub-range of rows, and a magnifying glass has no way to do that.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🏅 Ranking Functions: row_number, rank, dense_rank</div><p>Think of a race. Two runners cross the line together. Do they both get gold? Does the next runner get silver or bronze? Ranking functions answer exactly this, for every partition of your data.</p><p>Each one stamps a position number on every row inside its partition. They differ only in how they treat ties. Picking the right one decides whether your leaderboard is correct.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import row_number, rank, dense_rank
+
+df.withColumn('rn',   row_number().over(w))   # unique, arbitrary tie-break
+  .withColumn('rk',   rank().over(w))          # ties share rank, next skips
+  .withColumn('drk',  dense_rank().over(w))    # ties share rank, no gap</pre></div>
+<ul class="wl-points"><li><strong>row_number()</strong> hands out unique numbers in sequence. If two rows tie, Spark picks one to go first, and you do not control which.</li><li><strong>rank()</strong> gives tied rows the same number, then skips ahead to cover the gap. You get 1, 1, 3, like two golds and no silver.</li><li><strong>dense_rank()</strong> also shares the number between ties but leaves no hole afterwards. You get 1, 1, 2.</li><li><strong>.over(window_spec)</strong> must be attached to all three. It is how Spark learns which partition and which order to rank within.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Function</th><th>Tie behaviour</th><th>Example output</th><th>Best use</th></tr><tr><td><code>row_number()</code></td><td>Arbitrary tie-break</td><td>1, 2, 3</td><td>Exactly one winner needed</td></tr><tr><td><code>rank()</code></td><td>Shared rank, gap after</td><td>1, 1, 3</td><td>Gaps are acceptable</td></tr><tr><td><code>dense_rank()</code></td><td>Shared rank, no gap</td><td>1, 1, 2</td><td>Top-N including all ties</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you leave off <code>.over(window_spec)</code>, Spark raises an AnalysisException at runtime. Make it a habit to give every ranking call an explicit window spec.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">↔️ Offset Functions: lag and lead</div><p>Suppose you want to compare this month's sales with last month's. Without help, you might join the table to itself. That works but it is clumsy.</p><p>lag and lead let a row peek at its neighbours in the same partition, with no self-join. That makes period-over-period comparisons short and tidy, and data engineers use them all the time.</p><ol class="wl-steps"><li>Order the rows inside each partition, as the example code does with month inside each region.</li><li>Use lag to pull the previous row's sales next to the current row.</li><li>Subtract that previous value from the current sales to get the absolute change.</li><li>Divide the change by the previous value to get the percentage change.</li><li>Wrap the result in coalesce so the first row's null becomes zero.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import lag, lead, col, coalesce, lit
+
+w = Window.partitionBy('region').orderBy('month')
+
+df.withColumn('prev_sales', lag('sales', 1).over(w))          # n rows before
+  .withColumn('next_sales', lead('sales', 1).over(w))         # n rows after
+  .withColumn('abs_change',
+      col('sales') - lag('sales', 1).over(w))                 # absolute delta
+  .withColumn('pct_change',
+      coalesce(
+          (col('sales') - lag('sales', 1).over(w))
+          / lag('sales', 1).over(w),
+          lit(0)                                              # replace first-row null
+      ))</pre></div>
+<ul class="wl-points"><li><strong>lag(col, n)</strong> looks back. It returns the value from n rows before the current row, staying inside the partition.</li><li><strong>lead(col, n)</strong> looks forward. It returns the value from n rows after the current row, again inside the partition.</li><li><strong>Boundary rows</strong> have nothing to look at, so they return null by default. Pass a third argument as a default value if you want something else.</li><li><strong>partitionBy and orderBy</strong> both need to be set. Without them, 'before' and 'after' have no meaning.</li><li><strong>coalesce</strong> swaps the null on the first row for zero when you calculate percentage change.</li><li><strong>Period-over-period growth</strong> comes out of a single pass over the DataFrame. You use the lag, subtract, divide pattern.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If the window spec has no <code>orderBy</code>, lag and lead have no defined row order. Your results will be unpredictable.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📈 Running Totals, Moving Averages, and Frames</div><p>Think of a bank statement. Each line shows your balance so far, and that is a running total. Some apps also show the average of your last few days of spending, which is a moving average.</p><p>Both need a frame. A frame is the slice of the partition that feeds each row's aggregate. You control it with rowsBetween or rangeBetween.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.window import Window
+from pyspark.sql.functions import sum, avg
+
+w_ordered = Window.partitionBy('dept').orderBy('month')
+w_whole   = Window.partitionBy('dept')                        # no orderBy
+
+# Running total — first row up to current row
+df.withColumn('running_total',
+    sum('sales').over(
+        w_ordered.rowsBetween(Window.unboundedPreceding, Window.currentRow)
+    ))
+
+# 3-row moving average — two rows back plus current
+  .withColumn('moving_avg',
+    avg('sales').over(
+        w_ordered.rowsBetween(-2, Window.currentRow)
+    ))
+
+# Partition total — whole partition, for share calculation
+  .withColumn('dept_total',
+    sum('sales').over(w_whole))</pre></div>
+<ul class="wl-points"><li><strong>rowsBetween(start, end)</strong> counts by physical row position. <code>Window.unboundedPreceding</code> and <code>Window.unboundedFollowing</code> mark the edges of the partition, and <code>Window.currentRow</code> marks the row you are on.</li><li><strong>Running total</strong> uses rowsBetween(Window.unboundedPreceding, Window.currentRow). It sums from the first row down to the current one.</li><li><strong>3-row moving average</strong> uses rowsBetween(-2, Window.currentRow). It averages the two rows before plus the current row.</li><li><strong>Partition total</strong> comes from an unordered window with no rowsBetween. The aggregate then spans the whole partition, which suits share-of-total calculations.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Choose <code>rowsBetween</code>, which counts physical positions, when you want a fixed number of rows. <code>rangeBetween(-7, 0)</code> on a date column means 'within 7 value units'. It does not mean '7 rows back'. <code>rangeBetween</code> works on values, not on row counts.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🪣 ntile and Top-N Filtering Patterns</div><p>Say you need the three best-paid people in every department, or you want to sort customers into four equal groups. Doing that with self-joins gets messy fast.</p><p>ntile cuts each partition into equal buckets. Pair a ranking function with a filter and you get top-N per group in a few readable lines.</p><ol class="wl-steps"><li>Define a window that partitions by group and orders by the value you care about.</li><li>Add a ranked column using a ranking function with <code>.over(w)</code>.</li><li>Filter the rows where that rank is at most N.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import ntile, dense_rank, row_number, col
+
+w = Window.partitionBy('dept').orderBy(desc('salary'))
+
+# Quartile buckets (bucket 1 = top 25 %)
+df.withColumn('quartile', ntile(4).over(w))
+
+# Top-3 per department — all ties included
+  .withColumn('rnk', dense_rank().over(w))
+  .filter(col('rnk') &lt;= 3)
+
+# Exactly 3 rows per department — ties broken arbitrarily
+  .withColumn('rn', row_number().over(w))
+  .filter(col('rn') &lt;= 3)</pre></div>
+<ul class="wl-points"><li><strong>ntile(n)</strong> splits the rows of each partition into n buckets of roughly equal size, numbered 1 to n.</li><li><strong>Quartile or decile analysis</strong> and A/B dataset splits are the usual places to use ntile.</li><li><strong>Top-N pattern</strong> means you build a ranked column with .over(w) and then keep rows where the rank is &lt;= N.</li><li><strong>dense_rank() &lt;= N</strong> keeps every tied row that qualifies, while <strong>row_number() &lt;= N</strong> returns exactly N rows no matter how many ties exist.</li><li><strong>Self-joins</strong> are no longer needed for this job. The query gets easier to read and more efficient.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Goal</th><th>Function</th><th>Filter</th><th>Tie behaviour</th></tr><tr><td>Exactly N rows per group</td><td><code>row_number()</code></td><td><code>rn &lt;= N</code></td><td>Ties broken arbitrarily</td></tr><tr><td>All tied rows in top N</td><td><code>dense_rank()</code></td><td><code>drk &lt;= N</code></td><td>All ties included</td></tr><tr><td>Equal-size buckets</td><td><code>ntile(n)</code></td><td><code>bucket == 1</code></td><td>Rows split evenly</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>For A/B testing, <code>ntile(10)</code> sorts users into deciles in one pass. You skip the shuffle-heavy random sampling.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Window Specification</dt><dd>An object defining which rows Spark considers for each output row, built with partitionBy and orderBy.</dd><dt>partitionBy</dt><dd>Divides the DataFrame into independent groups; window functions restart for each group.</dd><dt>orderBy (in a window)</dt><dd>Sorts rows within each partition so that ranking and offset functions have a defined sequence.</dd><dt>dense_rank</dt><dd>Ranking function that gives tied rows the same number and increments by one with no gaps.</dd><dt>lag / lead</dt><dd>Offset functions that return a value from n rows before (lag) or after (lead) the current row.</dd><dt>rowsBetween</dt><dd>Frame boundary method that counts physical row positions to define the aggregate window.</dd><dt>ntile</dt><dd>Divides partition rows into n equal-sized buckets and assigns each row a bucket number.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg15b076t dg15b076d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg15b076t">Window Function Data Flow</title><desc id="dg15b076d">Each row passes through the window spec and receives a computed column without being removed from the output.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Raw DataFrame</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">All rows, all</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">columns</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Window Spec</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">partitionBy +</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">orderBy</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Window Fn</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">rank / lag / sum</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">over frame</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Output DataFrame</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Same rows + new</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">column</text></g></svg><figcaption><strong>Window Function Data Flow.</strong> Each row passes through the window spec and receives a computed column without being removed from the output.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Window Functions</div><div class="card"><pre class="ascii-art">
+┌──────────── WINDOW FUNCTIONS ─────────────────────────┐
+│                                                        │
+│  KEY DIFFERENCE:                                       │
+│  groupBy().agg() → reduces rows (one per group)       │
+│  window function → keeps ALL rows, adds computed col   │
+│                                                        │
+│  Window Spec: PARTITION BY dept ORDER BY salary DESC   │
+│                                                        │
+│  ┌──────┬──────┬──────┬──────┬──────┬──────┐        │
+│  │ dept │ name │ sal  │ rank │ lag  │ sum  │        │
+│  ├──────┼──────┼──────┼──────┼──────┼──────┤        │
+│  │ Eng  │Carol │ 92K  │   1  │ null │  92K │ ←ptn1  │
+│  │ Eng  │Alice │ 90K  │   2  │ 92K  │ 182K │        │
+│  │ Eng  │Bob   │ 85K  │   3  │ 90K  │ 267K │        │
+│  ├──────┼──────┼──────┼──────┼──────┼──────┤        │
+│  │ Mkt  │Dave  │ 70K  │   1  │ null │  70K │ ←ptn2  │
+│  │ Mkt  │Eve   │ 60K  │   2  │ 70K  │ 130K │        │
+│  └──────┴──────┴──────┴──────┴──────┴──────┘        │
+│                                                        │
+│  RANKING: row_number (unique), rank (gaps), dense_rank │
+│  OFFSET:  lag (previous), lead (next)                  │
+│  AGGREGATE: sum, avg, count over window frame          │
+│                                                        │
+│  FRAME TYPES:                                          │
+│  rowsBetween(unboundedPreceding, currentRow)           │
+│  → running total from first row to current             │
+│                                                        │
+│  rowsBetween(-2, 0)                                    │
+│  → 3-row moving average (2 before + current)          │
+└────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">What is the key difference between a window function and groupBy().agg()?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>groupBy().agg() reduces the DataFrame to one row per group. A window function keeps every original row and adds a new computed column alongside it.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code Examples</div>
+<h3 class="mt-16">Example 1 — Window Functions: Ranking and Offset</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to build a window spec and apply all three ranking functions plus lag and lead in a single DataFrame. It matters because choosing the wrong ranking function silently gives wrong results in top-N queries.</p><ol class="wl-steps"><li>A window spec is created with partitionBy('dept') and orderBy(desc('salary')) so rankings restart per department and go from highest to lowest salary.</li><li>row_number(), rank(), and dense_rank() are each called with .over(w) — the difference in output appears only when two employees share the same salary (a tie).</li><li>lag('salary', 1) fetches the salary of the row above in the sorted partition; lead fetches the row below; both return null at the boundary unless a default is given as the third argument.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession, Window
+from pyspark.sql.functions import (
+    row_number, rank, dense_rank, lag, lead,
+    sum as spark_sum, avg, count, col, desc
+)
+
+spark = SparkSession.builder.appName("Windows").getOrCreate()
+
+data = [("Eng","Alice",90000),("Eng","Bob",85000),("Eng","Carol",90000),
+        ("Mkt","Dave",70000),("Mkt","Eve",60000),("Sales","Frank",55000)]
+df = spark.createDataFrame(data, ["dept","name","salary"])
+
+# Define window specification
+w = Window.partitionBy("dept").orderBy(desc("salary"))
+
+# Ranking functions
+df.select("dept", "name", "salary",
+    row_number().over(w).alias("row_num"),  # 1,2,3 (no ties)
+    rank().over(w).alias("rank"),           # 1,1,3 (skip after tie)
+    dense_rank().over(w).alias("dense_rank") # 1,1,2 (no skip)
+).show()
+
+# Offset functions — access adjacent rows
+df.select("dept", "name", "salary",
+    lag("salary", 1).over(w).alias("prev_salary"),     # previous row
+    lead("salary", 1).over(w).alias("next_salary"),    # next row
+    lag("salary", 1, 0).over(w).alias("prev_or_zero")  # default if null
+).show()</pre></div>
+<h3 class="mt-16">Example 2 — Running Totals and Moving Averages</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates frame-based aggregates — running totals, moving averages, and partition-wide percentages — which are the building blocks of cumulative and rolling metrics in data pipelines.</p><ol class="wl-steps"><li>w_running uses rowsBetween(Window.unboundedPreceding, Window.currentRow) so the sum grows with each row from the first in the partition to the current one.</li><li>w_moving uses rowsBetween(-2, Window.currentRow) to average only the current row and the two rows before it, producing a 3-row rolling average.</li><li>w_total omits rowsBetween entirely on an unordered window, so spark_sum covers the whole partition — dividing each salary by this total gives the row's share of the department budget.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import sum as spark_sum, avg, round as spark_round
+
+# Running total: sum from start to current row
+w_running = Window.partitionBy("dept").orderBy("salary") \
+                  .rowsBetween(Window.unboundedPreceding, Window.currentRow)
+
+df.select("dept", "name", "salary",
+    spark_sum("salary").over(w_running).alias("running_total"),
+    count("*").over(w_running).alias("running_count"),
+    spark_round(avg("salary").over(w_running), 0).alias("running_avg")
+).show()
+
+# Moving average: last 3 rows including current
+w_moving = Window.partitionBy("dept").orderBy("salary") \
+                 .rowsBetween(-2, Window.currentRow)
+
+df.select("dept", "name", "salary",
+    spark_round(avg("salary").over(w_moving), 0).alias("3row_avg")
+).show()
+
+# Percent of department total (unordered window = full partition)
+w_total = Window.partitionBy("dept")
+df.select("dept", "name", "salary",
+    spark_round(col("salary") / spark_sum("salary").over(w_total) * 100, 1).alias("pct_of_dept")
+).show()</pre></div>
+<h3 class="mt-16">Try it in your browser — Window Functions Simulated with SQLite</h3><p>PySpark window functions cannot run in a browser, so this simulation runs equivalent SQL window functions through SQLite against a small sales table. Change the salary values or add rows to see how rank, dense_rank, and running totals respond to ties.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: PySpark window functions via equivalent SQLite SQL
+# Core ideas demonstrated: partitionBy -&gt; PARTITION BY, orderBy -&gt; ORDER BY,
+# row_number / rank / dense_rank, lag, running total with frame bounds.
+
+import sqlite3
+
+conn = sqlite3.connect(':memory:')
+cur = conn.cursor()
+
+# --- Create sample data (dept, name, salary) ---
+cur.execute('''
+    CREATE TABLE employees (
+        dept TEXT, name TEXT, salary INTEGER
+    )
+''')
+rows = [
+    ('Eng', 'Alice', 90000), ('Eng', 'Bob', 85000), ('Eng', 'Carol', 90000),
+    ('Mkt', 'Dave', 70000), ('Mkt', 'Eve', 60000), ('Sales', 'Frank', 55000)
+]
+cur.executemany('INSERT INTO employees VALUES (?,?,?)', rows)
+conn.commit()
+
+# --- Ranking functions (partitioned by dept, ordered by salary DESC) ---
+print('=== Ranking Functions ===')
+cur.execute('''
+    SELECT dept, name, salary,
+        ROW_NUMBER() OVER (PARTITION BY dept ORDER BY salary DESC) AS row_num,
+        RANK()       OVER (PARTITION BY dept ORDER BY salary DESC) AS rnk,
+        DENSE_RANK() OVER (PARTITION BY dept ORDER BY salary DESC) AS dense_rnk
+    FROM employees
+    ORDER BY dept, salary DESC
+''')
+print(f"{'dept':&lt;6} {'name':&lt;6} {'salary':&gt;7} {'row_num':&gt;8} {'rank':&gt;5} {'dense':&gt;6}")
+for r in cur.fetchall():
+    print(f"{r[0]:&lt;6} {r[1]:&lt;6} {r[2]:&gt;7} {r[3]:&gt;8} {r[4]:&gt;5} {r[5]:&gt;6}")
+
+# --- Lag (previous row) and running total ---
+print('\n=== Lag &amp; Running Total ===')
+cur.execute('''
+    SELECT dept, name, salary,
+        LAG(salary, 1) OVER (PARTITION BY dept ORDER BY salary DESC) AS prev_salary,
+        SUM(salary)    OVER (
+            PARTITION BY dept ORDER BY salary DESC
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ) AS running_total
+    FROM employees
+    ORDER BY dept, salary DESC
+''')
+print(f"{'dept':&lt;6} {'name':&lt;6} {'salary':&gt;7} {'prev_sal':&gt;9} {'run_total':&gt;10}")
+for r in cur.fetchall():
+    prev = str(r[3]) if r[3] is not None else 'null'
+    print(f"{r[0]:&lt;6} {r[1]:&lt;6} {r[2]:&gt;7} {prev:&gt;9} {r[4]:&gt;10}")
+
+conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add <code>('Sales', 'Gina', 55000), ('Sales', 'Hal', 50000)</code> after Frank's row: Frank and Gina tie at rank 1, then Hal gets rank 3 but dense_rank 2.</li><li>Change <code>LAG(salary, 1)</code> to <code>LAG(salary, 2)</code>: only the third row in each department gets a value (Bob sees 90000); the first two are null.</li><li>Replace <code>ROWS BETWEEN</code> with <code>RANGE BETWEEN</code>: tied rows share a frame, so Alice and Carol both show a running total of 180000.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Top-N per Group</div><p>Find the top 3 highest-paid employees per department using row_number() with a window. Compare the result with rank() — what happens when there are ties?</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Month-over-Month Growth</div><p>Create monthly revenue data. Use lag() to calculate month-over-month growth rate (%). Handle the first month (null lag) with coalesce or a default value.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Running Totals</div><p>Build a running total of sales by date within each region. Add a column showing what percentage of the year-to-date total each day represents.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Dedup with Window</div><p>Given data with duplicate IDs and different timestamps, use row_number() partitioned by ID, ordered by timestamp DESC to keep only the latest record per ID. This is the production dedup pattern.</p></div></details>
+</div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: Analytics Dashboard</div><p>Build analytics columns for a sales table: rank per category, percentile within region, 7-day moving average, cumulative sum YTD, and delta from previous period. All using window functions.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Session Detection</div><p>Given web click events with timestamps, detect user sessions: a new session starts when the gap between consecutive clicks exceeds 30 minutes. Use lag() to compute gaps, then cumulative sum of session boundaries.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Window vs GroupBy Performance</div><p>Implement the same metric (running total) using: (a) window function, (b) self-join, (c) cumulative groupBy. Compare execution plans and timing. Document why window functions are almost always the best approach.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What does row_number() do with ties?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Assigns same number</div><div class="quiz-opt" data-correct="true">B) Assigns unique sequential numbers regardless of ties</div><div class="quiz-opt" data-correct="false">C) Skips numbers</div><div class="quiz-opt" data-correct="false">D) Errors on ties</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">How do you get the previous row's value?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) prev('col')</div><div class="quiz-opt" data-correct="true">B) lag('col', 1).over(w)</div><div class="quiz-opt" data-correct="false">C) col('col')[-1]</div><div class="quiz-opt" data-correct="false">D) before('col')</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Window functions differ from groupBy because they:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Always shuffle data</div><div class="quiz-opt" data-correct="true">B) Don't reduce the number of rows</div><div class="quiz-opt" data-correct="false">C) Can't use ORDER BY</div><div class="quiz-opt" data-correct="false">D) Only work with integers</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What frame gives a running total from start to current row?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) rowsBetween(0, 0)</div><div class="quiz-opt" data-correct="true">B) rowsBetween(unboundedPreceding, currentRow)</div><div class="quiz-opt" data-correct="false">C) rangeBetween(-1, 1)</div><div class="quiz-opt" data-correct="false">D) rowsBetween(currentRow, unboundedFollowing)</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">rank() vs dense_rank() — what happens with ties?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Both skip numbers</div><div class="quiz-opt" data-correct="true">B) rank skips numbers after ties; dense_rank doesn't</div><div class="quiz-opt" data-correct="false">C) dense_rank skips; rank doesn't</div><div class="quiz-opt" data-correct="false">D) They are identical</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: What does row_number() do with ties?</div><div class="answer-correct">✅ B) Assigns unique sequential numbers regardless of ties</div><div class="answer-explain">row_number() assigns unique sequential integers (1, 2, 3, ...) to each row within the partition, based on the ORDER BY. When rows have identical values (ties), row_number() still assigns different numbers — it picks one arbitrarily. This makes it deterministic in count but non-deterministic in which tied row gets which number.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: How do you get the previous row's value?</div><div class="answer-correct">✅ B) lag('col', 1).over(w)</div><div class="answer-explain">lag(col, offset, default) returns the value from a row that is 'offset' rows BEFORE the current row within the window partition. lag('salary', 1) gives the previous row's salary. The optional third parameter provides a default when there is no previous row (first row in partition). lead() does the same but looks forward.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Window functions differ from groupBy because they:</div><div class="answer-correct">✅ B) Don't reduce the number of rows</div><div class="answer-explain">Window functions are fundamentally different from groupBy: they don't reduce the number of rows. Every input row gets an output row, but with an additional computed column. This is why they're called 'analytic functions' — they analyze surrounding rows while preserving the detail granularity.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: What frame gives a running total from start to current row?</div><div class="answer-correct">✅ B) rowsBetween(unboundedPreceding, currentRow)</div><div class="answer-explain">rowsBetween(Window.unboundedPreceding, Window.currentRow) defines a frame from the first row of the partition to the current row. When used with sum(), this gives a running (cumulative) total. The frame slides as you move through rows, always starting from the beginning of the partition.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: rank() vs dense_rank() — what happens with ties?</div><div class="answer-correct">✅ B) rank skips numbers after ties; dense_rank doesn't</div><div class="answer-explain">rank() assigns the same number to tied values but then skips the next numbers (1,1,3,3,5). dense_rank() also assigns same numbers for ties but never skips (1,1,2,2,3). For 'top N' queries: rank() &lt;= 3 might return more than 3 rows (if ties exist at rank 3), while row_number() &lt;= 3 always returns exactly 3.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between rank() and dense_rank() in PySpark?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Both functions assign the same rank number to tied rows. The difference is what happens <strong>after a tie</strong>: <code>rank()</code> skips the next number (producing gaps like 1, 1, 3), while <code>dense_rank()</code> increments by one with no gap (1, 1, 2). For a top-3 query where all tied employees should qualify, use <code>dense_rank() &lt;= 3</code>; using <code>rank() &lt;= 3</code> would exclude the third-place row when a tie exists at rank 1.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you calculate month-over-month revenue growth as a percentage in PySpark?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Define a window spec with <code>Window.partitionBy('region').orderBy('month')</code>, then use <code>lag('revenue', 1).over(w)</code> to bring the previous month's revenue onto the current row. Compute growth as <code>(col('revenue') - lag_col) / lag_col * 100</code>. Wrap the denominator with <code>coalesce(lag_col, lit(1))</code> or filter out the first month to avoid division by null or zero — the first row in each partition has no prior month and <strong>lag returns null</strong> there.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A window function on a large dataset is causing out-of-memory errors on your Spark executors. What are the likely causes and how do you address them?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The most common cause is a <strong>data skew in the partition key</strong>: if one value of <code>partitionBy</code> contains billions of rows, the entire partition must be sorted and held in a single executor's memory. Solutions include choosing a higher-cardinality partition key, adding a secondary column to the partition (such as year alongside region), or pre-aggregating data before applying the window. Also check that <code>rowsBetween</code> frames are as narrow as the business logic allows, since unbounded frames force Spark to buffer more rows per task.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Forgetting orderBy in Window Spec</div><p>A window with only partitionBy (no orderBy) has an undefined row order. rank() and row_number() become meaningless without ordering. Running aggregates (sum over unbounded preceding) also require orderBy to define "preceding."</p></div>
+<div class="card mb-12"><div class="card-title">🚫 row_number vs rank for Top-N</div><p>row_number() gives unique numbers (1,2,3) even with ties — it arbitrarily picks one. rank() gives same number for ties (1,1,3). For "top 3 employees" where ties should all be included, use dense_rank() &lt;= 3.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Window on Huge Partitions</div><p>If one partition has 1B rows, the entire partition must fit in executor memory for window operations. Window functions sort the partition, which can OOM. Ensure partitionBy creates reasonably-sized groups.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Confusing ROWS vs RANGE Frame</div><p>rowsBetween counts physical row positions. rangeBetween works on the column value range. For dates, rangeBetween(-7, 0) means "within 7 units of the ORDER BY column value" — which may not be 7 rows. Use rowsBetween for counting rows.</p></div></details>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Day 7 Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item"><strong>Window functions</strong>: Compute values across related rows WITHOUT reducing row count (unlike groupBy)</li>
+<li class="obj-item"><strong>WindowSpec</strong>: <code>Window.partitionBy("dept").orderBy(desc("sal"))</code> — defines the window</li>
+<li class="obj-item"><strong>Ranking</strong>: row_number (unique), rank (gaps after ties), dense_rank (no gaps)</li>
+<li class="obj-item"><strong>Offset</strong>: lag(col, n) for previous row, lead(col, n) for next row</li>
+<li class="obj-item"><strong>Frames</strong>: rowsBetween(unboundedPreceding, currentRow) for running totals; rowsBetween(-N, 0) for moving averages</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table">
+<tr><th>Function</th><th>Usage</th></tr>
+<tr><td>Window spec</td><td><code>Window.partitionBy("x").orderBy("y")</code></td></tr>
+<tr><td>row_number</td><td><code>row_number().over(w)</code> unique 1,2,3...</td></tr>
+<tr><td>rank</td><td><code>rank().over(w)</code> ties get same, gaps after</td></tr>
+<tr><td>dense_rank</td><td><code>dense_rank().over(w)</code> no gaps</td></tr>
+<tr><td>lag</td><td><code>lag("col", 1, default).over(w)</code></td></tr>
+<tr><td>lead</td><td><code>lead("col", 1, default).over(w)</code></td></tr>
+<tr><td>Running sum</td><td><code>sum("x").over(w_running)</code> with rowsBetween</td></tr>
+<tr><td>Full partition</td><td><code>Window.partitionBy("x")</code> (no orderBy = all rows)</td></tr>
+<tr><td>Top-N dedup</td><td><code>row_number().over(w) == 1</code> keeps latest per key</td></tr>
+<tr><td>Moving avg</td><td><code>avg("x").over(w.rowsBetween(-6, 0))</code></td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-06.html">← Day 6</a><a class="btn btn-primary next-btn" href="day-08.html">Day 8 →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "How to define a window?", "a": "Window.partitionBy('group_col').orderBy('sort_col')"}, {"q": "row_number vs rank vs dense_rank?", "a": "row_number: unique (1,2,3). rank: ties same, gaps (1,1,3). dense_rank: ties same, no gaps (1,1,2)"}, {"q": "How to get previous row value?", "a": "lag('col', 1).over(window_spec)"}, {"q": "How to calculate running total?", "a": "sum('col').over(Window.partitionBy('g').orderBy('d').rowsBetween(Window.unboundedPreceding, 0))"}, {"q": "What does ntile(4) do?", "a": "Divides rows into 4 approximately equal buckets (quartiles)"}, {"q": "How to get top-N per group?", "a": "Add row_number().over(w) then filter where rn <= N"}, {"q": "rowsBetween vs rangeBetween?", "a": "rowsBetween: physical row offset. rangeBetween: logical value range offset"}, {"q": "Do window functions reduce rows?", "a": "No — they add computed columns while preserving all original rows"}];
+</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-12';</script>
+</body>
+</html>

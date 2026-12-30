@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 11 Day 7 — Mini Project: Incremental ELT Pipeline | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 11 — Snowflake</a><span class="sep">›</span><span class="current">Day 7</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-07" data-phase="cde-snowflake" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 7 of 7</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Advanced</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 7 — Mini Project: Incremental ELT Pipeline</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Stage → Snowpipe → stream → task → reporting table, with monitoring and cost controls</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 8 min</span></div><p class="wl-hook-text">An online retailer drops order files every few minutes, and you need them in a BI dashboard within ten minutes — without duplicates, without manual intervention, and without runaway cloud costs.</p><p class="wl-bigidea"><strong>Big idea:</strong> Chain Snowpipe, streams, and tasks into one automated, self-healing incremental pipeline.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a four-layer Snowflake pipeline</strong>Knowing how RAW, STAGING, MART, and OPS layers divide responsibility makes the pipeline easier to debug and extend.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Ingest and deduplicate files automatically</strong>Snowpipe plus a MERGE statement ensures every order lands exactly once, even when the source re-delivers a file.</div></div>
+<div class="obj-item"><span class="obj-icon">⛓️</span><div class="obj-text"><strong>Chain tasks to build a transform DAG</strong>Using AFTER to link tasks means the mart only refreshes after staging succeeds, preventing stale or partial data.</div></div>
+<div class="obj-item"><span class="obj-icon">🛡️</span><div class="obj-text"><strong>Add monitoring and a recovery plan</strong>Resource monitors, freshness queries, and a clone-based runbook protect both your budget and your data.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🗺️ Four-Layer Pipeline Architecture</div><p>Picture a restaurant kitchen. Deliveries arrive at the back door, prep cooks wash and chop, and the line cooks plate the finished dishes. Nobody does everyone's job, so a change in one station doesn't wreck the others.</p><p>This pipeline works the same way. It has four named layers, and each one owns exactly one responsibility. That keeps changes isolated, which is what a data engineer wants when something breaks at 2 a.m.</p>
+<ul class="wl-points"><li><strong>RAW</strong> is the back door. An external stage points at cloud storage, and Snowpipe drops every file in as a <code>VARIANT</code> row in <code>ORDERS_JSON</code>. Nothing gets changed on the way in.</li><li><strong>STAGING</strong> is the prep station. A stream watches <code>ORDERS_JSON</code>, and a task flattens the JSON, then MERGEs clean, typed records into <code>ORDERS</code> and <code>ORDER_LINES</code>.</li><li><strong>MART</strong> is the serving counter. A child task builds the <code>DAILY_REVENUE</code> aggregates so BI dashboards can read them directly.</li><li><strong>OPS</strong> is the kitchen manager's office. Resource monitors, alert queries, and a Time Travel runbook live here, covering health, cost, and recovery.</li><li><strong>Layers can query each other</strong> whenever they need to. Nothing physically walls one layer off from another.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Layer</th><th>Object</th><th>Responsibility</th></tr><tr><td>RAW</td><td><code>ORDERS_JSON</code></td><td>Land raw files unchanged</td></tr><tr><td>STAGING</td><td><code>ORDERS</code>, <code>ORDER_LINES</code></td><td>Flatten, type-cast, deduplicate</td></tr><tr><td>MART</td><td><code>DAILY_REVENUE</code></td><td>Aggregate for dashboards</td></tr><tr><td>OPS</td><td>Monitors, alerts, runbook</td><td>Health, cost, recovery</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a postal sorting office. The loading dock (RAW) accepts every parcel without opening it. Sorters (STAGING) open and check the parcels. Shelves (MART) hold the finished goods. The analogy stops working at the walls: postal departments are physically separated, but data layers can query each other freely.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📥 Continuous Ingestion with Snowpipe</div><p>What if every new file in cloud storage loaded itself, without you pressing a button or keeping a warehouse running? That is what Snowpipe does.</p><p>Snowpipe is a serverless ingestion service. It loads files automatically when a storage-event notification fires, so you need no warehouse and no scheduled job. It is the front door of the RAW layer.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE PIPE raw.orders_pipe
+  AUTO_INGEST = TRUE
+AS
+COPY INTO raw.orders_json (v, filename, loaded_at)
+FROM (
+  SELECT
+    $1,                          -- raw VARIANT column
+    METADATA$FILENAME,           -- source file name for tracing
+    CURRENT_TIMESTAMP
+  FROM @raw.orders_stage
+)
+FILE_FORMAT = (TYPE = 'JSON')
+ON_ERROR = 'SKIP_FILE';          -- skip bad files, never block the load</pre></div>
+<ul class="wl-points"><li><strong>Storage-event notification</strong> is the doorbell. The moment a new file lands in cloud storage, the pipe gets triggered.</li><li><strong><code>ON_ERROR='SKIP_FILE'</code></strong> tells the pipe to set a malformed file aside. One bad file won't block everything behind it.</li><li><strong>Skipped files</strong> are still recorded in <code>COPY_HISTORY</code>. Nothing disappears without a trace.</li><li><strong><code>METADATA$FILENAME</code></strong> stamps each row with its source file name. A bad row can be traced back to the exact file it came from.</li><li><strong>Load timestamp</strong> is saved next to the raw JSON. The freshness alert in OPS uses it to see how recent the data is.</li><li><strong>Billing</strong> follows the compute credits the load actually uses, in fine-grained increments. It is not tied to a per-start minimum the way a virtual warehouse is.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Snowpipe charges per credit of compute used for the load, in fine-grained increments with no per-start minimum. A virtual warehouse is different: it has a 60-second minimum charge each time it resumes.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔁 Streams, Tasks, and Deduplication</div><p>Imagine a mailbox with a little flag that goes up only when new letters arrive. You check the flag, and you only walk to the box when it is up.</p><p>A stream is that flag for your landing table. It tracks new rows. A scheduled task reads the stream, then flattens, deduplicates, and merges the data into typed tables.</p><ol class="wl-steps"><li>The stream watches the landing table and notes which rows are new.</li><li>The task wakes on its schedule and asks whether the stream has data.</li><li>If yes, it flattens the VARIANT fields into typed columns.</li><li>It keeps only the latest version of each order in the batch.</li><li>It MERGEs those rows into the typed table.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- 1. Append-only stream on the landing table
+CREATE STREAM staging.orders_stream
+  ON TABLE raw.orders_json
+  APPEND_ONLY = TRUE;   -- cheaper; landing table never updates or deletes
+
+-- 2. Task that runs only when new data exists
+CREATE TASK staging.t1_stage_orders
+  WAREHOUSE = transform_wh
+  SCHEDULE  = '5 MINUTE'
+  WHEN SYSTEM$STREAM_HAS_DATA('staging.orders_stream')
+AS
+MERGE INTO staging.orders AS tgt
+USING (
+  SELECT *
+  FROM (
+    SELECT
+      v:id::INT          AS id,
+      v:status::STRING   AS status,
+      v:amount::FLOAT    AS amount,
+      loaded_at,
+      -- deduplicate: keep latest version of each order in the batch
+      ROW_NUMBER() OVER (PARTITION BY v:id::INT ORDER BY loaded_at DESC) AS rn
+    FROM staging.orders_stream
+  )
+  WHERE rn = 1           -- QUALIFY equivalent inside a subquery
+) AS src ON tgt.id = src.id
+WHEN MATCHED     THEN UPDATE SET status = src.status, amount = src.amount
+WHEN NOT MATCHED THEN INSERT (id, status, amount) VALUES (src.id, src.status, src.amount);</pre></div>
+<ul class="wl-points"><li><strong>APPEND_ONLY stream</strong> tracks only new inserts. That makes it cheaper than a standard stream for landing tables.</li><li><strong><code>SYSTEM$STREAM_HAS_DATA</code></strong> is the check before the task runs. If no files have arrived, the task is skipped and spends no credits.</li><li><strong>Flattening</strong> uses the <code>v:field::TYPE</code> cast syntax. It turns a VARIANT blob into properly typed fields.</li><li><strong>Deduplication</strong> numbers the rows with <code>ROW_NUMBER() OVER (PARTITION BY id ORDER BY loaded_at DESC)</code>. A subquery then filters with <code>WHERE rn = 1</code> before the MERGE, so only the newest copy survives.</li><li><strong>MERGE</strong> inserts new orders and updates status and amount on existing ones. If a file is delivered twice, no duplicate rows appear.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Tasks start out <strong>suspended</strong>. After creating one, you must run <code>ALTER TASK ... RESUME</code>. Forgetting this is the most common reason a new pipeline never runs.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📊 Chaining Tasks into a DAG</div><p>Think of a relay race. The second runner only starts once the first one hands over the baton. Tasks can work like that too.</p><p>When you declare one task <code>AFTER</code> another, you get a task DAG. Each step starts only when the previous step succeeds.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Child task starts only after T1 finishes successfully
+CREATE TASK mart.t2_daily_revenue
+  WAREHOUSE = transform_wh
+  AFTER     staging.t1_stage_orders   -- defines the dependency
+AS
+CREATE OR REPLACE TABLE mart.daily_revenue AS
+SELECT
+  order_date,
+  SUM(amount) AS revenue
+FROM staging.orders
+GROUP BY order_date;
+
+-- Resume both tasks (required after creation)
+ALTER TASK staging.t1_stage_orders  RESUME;
+ALTER TASK mart.t2_daily_revenue    RESUME;</pre></div>
+<ul class="wl-points"><li><strong>Task DAG</strong> stands for directed acyclic graph. It is a chain of steps where each one waits for the one before it to finish successfully.</li><li><strong><code>AFTER</code> clause</strong> is how you declare the dependency. It tells Snowflake to start <code>T2_DAILY_REVENUE</code> only once <code>T1_STAGE_ORDERS</code> finishes.</li><li><strong><code>CREATE OR REPLACE TABLE ... AS SELECT</code></strong> rebuilds the whole mart every cycle. That is fine here, because the result is just one row per day.</li><li><strong>Future scaling</strong> matters once data grows. At that point, switch to an incremental MERGE that touches only the dates in the latest batch.</li><li><strong>Both tasks</strong> must be explicitly resumed with <code>ALTER TASK ... RESUME</code> after creation.</li></ul>
+</div>
+<div class="section-block">
+<div class="section-heading">🛡️ Operations: Monitoring, Cost, Recovery</div><p>Once a pipeline runs by itself, the next question is whether you can trust it. Is the data sane, is it fresh, and is it quietly burning money? And if something goes wrong, can you roll back?</p><p>The OPS layer answers those questions through three concerns: data quality, freshness, and cost control. Together they keep the pipeline healthy and recoverable in production.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Data quality check: flag bad rows after each task cycle
+SELECT COUNT(*) AS bad_rows
+FROM staging.orders
+WHERE amount &lt; 0
+   OR customer_id IS NULL;
+
+-- Freshness check: minutes since last successful load
+SELECT DATEDIFF('minute', MAX(last_load_time), CURRENT_TIMESTAMP) AS minutes_since_load
+FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
+  TABLE_NAME =&gt; 'RAW.ORDERS_JSON',
+  START_TIME =&gt; DATEADD('hour', -24, CURRENT_TIMESTAMP)
+));
+
+-- Time Travel recovery: clone table at last clean timestamp
+CREATE TABLE staging.orders_clean
+  CLONE staging.orders
+  AT (TIMESTAMP =&gt; '2024-06-01 08:00:00'::TIMESTAMP_TZ);
+
+-- Swap clone into production
+ALTER TABLE staging.orders SWAP WITH staging.orders_clean;
+
+-- Zero-copy dev environment clone
+CREATE DATABASE shop_dev CLONE shop;</pre></div>
+<ul class="wl-points"><li><strong>Data quality</strong> means checking after each task cycle. Count negative amounts and missing customer IDs in <code>STAGING.ORDERS</code>.</li><li><strong>Freshness alert</strong> asks how long it has been since the last good load. Query <code>INFORMATION_SCHEMA.COPY_HISTORY</code> for the minutes since the last successful load, and alert if that passes your SLA.</li><li><strong>Cost control</strong> has two parts. Set <code>AUTO_SUSPEND=60</code> so the warehouse stops after one idle minute, and add a resource monitor as a hard credit cap.</li><li><strong>Time Travel recovery</strong> follows three moves: find the last clean timestamp, clone the table as it was then, and swap the clone into production.</li><li><strong>Zero-copy clone</strong> gives you a full dev copy instantly with no extra storage cost. For example, <code>CREATE DATABASE SHOP_DEV CLONE SHOP</code>.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Concern</th><th>Tool / Object</th><th>Example action</th></tr><tr><td>Data quality</td><td>SQL query on <code>STAGING.ORDERS</code></td><td>Count rows where <code>amount &lt; 0</code></td></tr><tr><td>Freshness</td><td><code>INFORMATION_SCHEMA.COPY_HISTORY</code></td><td>Alert if minutes since load exceeds SLA</td></tr><tr><td>Cost control</td><td>Resource monitor + <code>AUTO_SUSPEND=60</code></td><td>Hard credit cap stops runaway tasks</td></tr><tr><td>Recovery</td><td>Time Travel + <code>CLONE</code> + <code>SWAP WITH</code></td><td>Restore table to last clean timestamp</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>A resource monitor only caps spending. It will <strong>not</strong> fix bad data. Pair it with a data quality check so you cover both cost and correctness.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Snowpipe</dt><dd>A serverless Snowflake service that loads files from cloud storage automatically when a storage event fires.</dd><dt>VARIANT</dt><dd>A Snowflake column type that stores semi-structured data such as JSON as a single flexible value.</dd><dt>APPEND_ONLY stream</dt><dd>A stream that tracks only new inserts on a table, ignoring updates and deletes, making it cheaper for insert-only sources.</dd><dt>MERGE</dt><dd>A SQL statement that inserts a row if it does not exist or updates it if it does, based on a matching key.</dd><dt>Task DAG</dt><dd>A chain of Snowflake tasks where each task starts only after its predecessor succeeds, defined with the AFTER keyword.</dd><dt>Resource monitor</dt><dd>A Snowflake object that tracks credit usage and can suspend warehouses or send alerts when a spending limit is reached.</dd><dt>Zero-copy clone</dt><dd>A Snowflake clone that shares the original data's storage until either copy is modified, making it instant and nearly free.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg5524dct dg5524dcd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg5524dct">Incremental ELT Pipeline Flow</title><desc id="dg5524dcd">Files enter as raw JSON, are flattened and deduplicated into staging, then aggregated into the mart for BI.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">S3 / Storage</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">orders/*.json files</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">dropped here</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Snowpipe</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Auto-ingest to</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">RAW.ORDERS_JSON</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Task T1</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Stream → flatten →</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">MERGE STAGING</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">MART.DAILY_REV</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Task T2 → BI</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">dashboards</text></g></svg><figcaption><strong>Incremental ELT Pipeline Flow.</strong> Files enter as raw JSON, are flattened and deduplicated into staging, then aggregated into the mart for BI.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Project architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">s3://acme-raw/orders/*.json
+      │ event
+      ▼
+PIPE ORDERS_PIPE ──► RAW.ORDERS_JSON (VARIANT)
+                          │ STREAM ORDERS_JSON_STREAM
+                          ▼
+TASK T1_STAGE_ORDERS (5 min, STREAM_HAS_DATA)
+      FLATTEN + MERGE ──► STAGING.ORDERS, STAGING.ORDER_LINES
+                          │ AFTER
+                          ▼
+TASK T2_DAILY_REVENUE ──► MART.DAILY_REVENUE ──► BI_WH (dashboards)
+
+OPS: resource monitor · COPY_HISTORY alerts · clone for dev</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why must you deduplicate rows inside the stream batch before running the MERGE, rather than relying on the MERGE alone?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>A single batch can contain multiple versions of the same order_id if the source re-delivered a file or sent two updates quickly. The MERGE matches on order_id, but if two rows with the same id arrive in the same batch, the MERGE source is ambiguous and may error or pick the wrong row. The QUALIFY ROW_NUMBER() step reduces each id to one row — the latest by load time — before the MERGE sees it.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> 01_setup.sql creates every object the pipeline depends on before any data flows. Getting the schema and table definitions right at the start prevents type-mismatch errors later.</p><ol class="wl-steps"><li>Create the ELT_WH warehouse with AUTO_SUSPEND=60 and AUTO_RESUME=TRUE so it only runs when needed.</li><li>Create the SHOP database and three schemas — RAW, STAGING, and MART — to enforce layer separation.</li><li>Create RAW.ORDERS_JSON with a VARIANT column v to hold raw JSON, plus file_name and loaded_at for traceability.</li><li>Create STAGING.ORDERS with typed columns and a PRIMARY KEY on order_id, which the MERGE will use to detect duplicates.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · 01_setup.sql</span></div><pre><code>USE ROLE SYSADMIN;
+CREATE WAREHOUSE IF NOT EXISTS ELT_WH WAREHOUSE_SIZE='XSMALL' AUTO_SUSPEND=60 AUTO_RESUME=TRUE;
+CREATE DATABASE IF NOT EXISTS SHOP;
+CREATE SCHEMA IF NOT EXISTS SHOP.RAW; CREATE SCHEMA IF NOT EXISTS SHOP.STAGING; CREATE SCHEMA IF NOT EXISTS SHOP.MART;
+CREATE TABLE SHOP.RAW.ORDERS_JSON (v VARIANT, file_name STRING, loaded_at TIMESTAMP_LTZ);
+CREATE TABLE SHOP.STAGING.ORDERS (order_id NUMBER PRIMARY KEY, customer_id NUMBER, status STRING,
+                                  amount NUMBER(12,2), created_at TIMESTAMP_NTZ, file_name STRING);</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> 02_ingest_and_transform.sql wires together the pipe, stream, and two tasks that form the active pipeline. This is the core of the incremental ELT pattern.</p><ol class="wl-steps"><li>Create ORDERS_PIPE with AUTO_INGEST=TRUE so storage events trigger loads automatically; ON_ERROR='SKIP_FILE' prevents one bad file from blocking others.</li><li>Create an APPEND_ONLY stream on ORDERS_JSON so the task only sees rows added since the last consumption.</li><li>Create T1_STAGE_ORDERS to run every five minutes when the stream has data; it flattens VARIANT fields, deduplicates with QUALIFY ROW_NUMBER(), then MERGEs into STAGING.ORDERS.</li><li>Create T2_DAILY_REVENUE with AFTER T1 so it only runs once staging succeeds, then resume both tasks with ALTER TASK ... RESUME.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · 02_ingest_and_transform.sql</span></div><pre><code>CREATE PIPE SHOP.RAW.ORDERS_PIPE AUTO_INGEST=TRUE AS
+  COPY INTO SHOP.RAW.ORDERS_JSON (v, file_name, loaded_at)
+  FROM (SELECT $1, METADATA$FILENAME, CURRENT_TIMESTAMP() FROM @SHOP.RAW.ORDERS_STAGE)
+  FILE_FORMAT=(TYPE=JSON) ON_ERROR='SKIP_FILE';
+
+CREATE STREAM SHOP.RAW.ORDERS_JSON_STREAM ON TABLE SHOP.RAW.ORDERS_JSON APPEND_ONLY=TRUE;
+
+CREATE TASK SHOP.STAGING.T1_STAGE_ORDERS WAREHOUSE=ELT_WH SCHEDULE='5 MINUTE'
+  WHEN SYSTEM$STREAM_HAS_DATA('SHOP.RAW.ORDERS_JSON_STREAM') AS
+MERGE INTO SHOP.STAGING.ORDERS t USING (
+  SELECT v:order_id::NUMBER id, v:customer_id::NUMBER cust, v:status::STRING status,
+         v:amount::NUMBER(12,2) amount, v:created_at::TIMESTAMP_NTZ created_at, file_name
+  FROM SHOP.RAW.ORDERS_JSON_STREAM
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY id ORDER BY loaded_at DESC) = 1) s
+ON t.order_id = s.id
+WHEN MATCHED THEN UPDATE SET status=s.status, amount=s.amount
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.cust, s.status, s.amount, s.created_at, s.file_name);
+
+CREATE TASK SHOP.MART.T2_DAILY_REVENUE WAREHOUSE=ELT_WH AFTER SHOP.STAGING.T1_STAGE_ORDERS AS
+CREATE OR REPLACE TABLE SHOP.MART.DAILY_REVENUE AS
+  SELECT DATE(created_at) AS order_date, COUNT(*) AS orders, SUM(amount) AS revenue
+  FROM SHOP.STAGING.ORDERS WHERE status &lt;&gt; 'CANCELLED' GROUP BY 1;
+
+ALTER TASK SHOP.MART.T2_DAILY_REVENUE RESUME; ALTER TASK SHOP.STAGING.T1_STAGE_ORDERS RESUME;</code></pre></div><p>QUALIFY keeps the latest version of each order inside a batch, so a re-delivered file cannot create duplicates.</p><div class="wl-why"><p><strong>Why it matters:</strong> 03_ops.sql adds the monitoring and recovery tools that make the pipeline safe to run in production. Without these, cost overruns and silent failures go undetected.</p><ol class="wl-steps"><li>Run the data-quality SELECT to count negative amounts and missing customer IDs in STAGING.ORDERS after each load cycle.</li><li>Query COPY_HISTORY to calculate minutes since the last successful load; if this number exceeds your SLA, investigate the pipe.</li><li>Run CREATE DATABASE SHOP_DEV CLONE SHOP to get an instant, zero-copy development environment for testing schema changes safely.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · 03_ops.sql</span></div><pre><code>-- Data quality: orders with a negative amount or missing customer
+SELECT COUNT_IF(amount &lt; 0) AS negative_amounts, COUNT_IF(customer_id IS NULL) AS missing_customer
+FROM SHOP.STAGING.ORDERS;
+
+-- Freshness: minutes since last successful load
+SELECT DATEDIFF(minute, MAX(last_load_time), CURRENT_TIMESTAMP()) AS minutes_since_load
+FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(TABLE_NAME=&gt;'SHOP.RAW.ORDERS_JSON',
+     START_TIME=&gt;DATEADD(hour,-6,CURRENT_TIMESTAMP()))) WHERE status = 'Loaded';
+
+CREATE DATABASE SHOP_DEV CLONE SHOP;   -- instant dev environment</code></pre></div><h3 class="mt-16">Try it in your browser — Build an Incremental ELT Pipeline in SQLite</h3><p>This console uses standard SQLite SQL to show the same idea as Snowflake's Snowpipe → stream → task → mart pattern. Run the statements to watch raw JSON-like rows land, get deduplicated into staging, and roll up into a daily revenue mart — then try changing the data.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE raw_orders (
+  order_id   INTEGER,
+  customer_id INTEGER,
+  status      TEXT,
+  amount      REAL,
+  created_at  TEXT,
+  file_name   TEXT,
+  loaded_at   TEXT
+);
+
+INSERT INTO raw_orders VALUES
+  (1, 10, 'PLACED',    120.00, '2024-06-01 08:00', 'file_001.json', '2024-06-01 08:05'),
+  (2, 11, 'PLACED',     45.50, '2024-06-01 09:00', 'file_001.json', '2024-06-01 08:05'),
+  (1, 10, 'SHIPPED',   120.00, '2024-06-01 08:00', 'file_002.json', '2024-06-01 10:00'),
+  (3, 12, 'CANCELLED',  30.00, '2024-06-02 10:00', 'file_002.json', '2024-06-01 10:00'),
+  (4, 13, 'PLACED',    200.00, '2024-06-02 11:00', 'file_003.json', '2024-06-02 11:05'),
+  (5, 14, 'PLACED',     88.75, '2024-06-03 07:30', 'file_003.json', '2024-06-02 11:05');
+
+CREATE TABLE staging_orders (
+  order_id    INTEGER PRIMARY KEY,
+  customer_id INTEGER,
+  status      TEXT,
+  amount      REAL,
+  created_at  TEXT,
+  file_name   TEXT
+);
+
+CREATE TABLE mart_daily_revenue (
+  order_date TEXT PRIMARY KEY,
+  orders     INTEGER,
+  revenue    REAL
+);" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- Step 1: inspect every raw row, including the duplicate order_id 1
+SELECT order_id, status, amount, file_name, loaded_at
+FROM raw_orders
+ORDER BY order_id, loaded_at;
+
+-- Step 2: deduplicate — keep only the latest load of each order (mirrors Snowflake QUALIFY)
+WITH deduped AS (
+  SELECT *,
+         ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY loaded_at DESC) AS rn
+  FROM raw_orders
+)
+SELECT order_id, customer_id, status, amount, created_at, file_name
+FROM deduped
+WHERE rn = 1
+ORDER BY order_id;
+
+-- Step 3: upsert deduplicated rows into staging (mirrors Snowflake MERGE)
+INSERT OR REPLACE INTO staging_orders
+SELECT order_id, customer_id, status, amount, created_at, file_name
+FROM (
+  SELECT *,
+         ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY loaded_at DESC) AS rn
+  FROM raw_orders
+)
+WHERE rn = 1;
+
+-- Step 4: build the daily revenue mart, excluding cancelled orders
+INSERT OR REPLACE INTO mart_daily_revenue
+SELECT DATE(created_at) AS order_date,
+       COUNT(*)         AS orders,
+       SUM(amount)      AS revenue
+FROM staging_orders
+WHERE status &lt;&gt; 'CANCELLED'
+GROUP BY DATE(created_at);
+
+-- Step 5: query the finished mart to verify results
+SELECT order_date, orders, ROUND(revenue, 2) AS revenue
+FROM mart_daily_revenue
+ORDER BY order_date;
+
+-- Step 6: data-quality check — flag negative amounts or missing customer IDs
+SELECT SUM(CASE WHEN amount &lt; 0      THEN 1 ELSE 0 END) AS negative_amounts,
+       SUM(CASE WHEN customer_id IS NULL THEN 1 ELSE 0 END) AS missing_customer
+FROM staging_orders;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a new row to raw_orders with a duplicate order_id but a later loaded_at, re-run Steps 2–5, and confirm the mart updates correctly</li><li>Change one order's status to 'CANCELLED' directly in staging_orders, re-run Step 4, and observe how the revenue figure drops</li><li>Create a VIEW called v_pipeline_summary that joins staging_orders and mart_daily_revenue so you can monitor both layers in one query</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Step 1: Build</div><p>Run the setup and ingestion scripts and drop five sample order files, including one duplicate and one malformed file.</p></div><div class="card mb-12"><div class="card-title">Step 2: Verify</div><p>Confirm the duplicate did not create extra rows, the malformed file appears in COPY_HISTORY, and DAILY_REVENUE is correct.</p></div><div class="card mb-12"><div class="card-title">Step 3: Operate</div><p>Add a resource monitor, a freshness alert and a Time Travel restore test.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Step 4: Present</div><p>Write the README with the diagram, cost estimate and lessons learned.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Stretch 1: Dynamic tables</div><p>Replace T2 with a dynamic table and compare latency and credits.</p></div><div class="card mb-12"><div class="card-title">Stretch 2: Late data</div><p>Handle orders whose created_at is several days old so historical revenue stays correct.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Full rebuilds every run</div><p>Rebuilding marts from scratch each run wastes credits as data grows; move to incremental MERGE when volumes rise.</p></div><div class="card mb-12"><div class="card-title">No duplicate handling inside a batch</div><p>Streams can contain several versions of a key; deduplicate before MERGE.</p></div><div class="card mb-12"><div class="card-title">Untested recovery</div><p>Practice the clone-and-swap restore before you need it.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Which object loads new files continuously in this project?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Task</div><div class="quiz-opt" data-correct="true">B) Pipe</div><div class="quiz-opt" data-correct="false">C) Stream</div><div class="quiz-opt" data-correct="false">D) Clone</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Why use an APPEND_ONLY stream on the landing table?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) It supports deletes</div><div class="quiz-opt" data-correct="true">B) The landing table only receives inserts, so it is cheaper</div><div class="quiz-opt" data-correct="false">C) It is required for pipes</div><div class="quiz-opt" data-correct="false">D) It disables Time Travel</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What prevents duplicate orders from a re-delivered file?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Clustering</div><div class="quiz-opt" data-correct="true">B) QUALIFY ROW_NUMBER() plus MERGE on order_id</div><div class="quiz-opt" data-correct="false">C) A bigger warehouse</div><div class="quiz-opt" data-correct="false">D) Fail-safe</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">T2 runs:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Every minute</div><div class="quiz-opt" data-correct="true">B) After T1 completes</div><div class="quiz-opt" data-correct="false">C) Only manually</div><div class="quiz-opt" data-correct="false">D) Before T1</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Fastest way to create a full dev copy?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Export and reload</div><div class="quiz-opt" data-correct="true">B) CREATE DATABASE ... CLONE</div><div class="quiz-opt" data-correct="false">C) Snowpipe</div><div class="quiz-opt" data-correct="false">D) COPY INTO</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Which object loads new files continuously in this project?</div><div class="answer-correct">B) Pipe</div><p>The pipe with AUTO_INGEST loads files as they arrive.</p><div class="answer-explain">A Pipe (Snowpipe) is the object that listens for storage events and loads new files continuously without a schedule. A Task runs SQL on a schedule but does not ingest files from cloud storage.</div></div><div class="answer-item"><div class="answer-q">Q2: Why use an APPEND_ONLY stream on the landing table?</div><div class="answer-correct">B) The landing table only receives inserts, so it is cheaper</div><p>Raw landing tables are insert-only.</p><div class="answer-explain">The landing table only ever receives inserts from Snowpipe, so an APPEND_ONLY stream is sufficient and cheaper because Snowflake does not need to track update or delete metadata. A standard stream would work but would consume more storage for change-tracking overhead.</div></div><div class="answer-item"><div class="answer-q">Q3: What prevents duplicate orders from a re-delivered file?</div><div class="answer-correct">B) QUALIFY ROW_NUMBER() plus MERGE on order_id</div><p>Deduplication plus MERGE on the business key keeps one row per order.</p><div class="answer-explain">QUALIFY ROW_NUMBER() OVER (PARTITION BY id ORDER BY loaded_at DESC) = 1 reduces each order_id to its most recent version within the batch before the MERGE runs. The MERGE then uses order_id as the match key to either insert or update, so a re-delivered file updates the existing row rather than adding a second one.</div></div><div class="answer-item"><div class="answer-q">Q4: T2 runs:</div><div class="answer-correct">B) After T1 completes</div><p>AFTER makes T2 a child of T1.</p><div class="answer-explain">T2 is declared with AFTER T1, which means Snowflake only triggers T2 once T1 finishes successfully. T2 has no independent schedule of its own, so it cannot run before T1 or on a separate timer.</div></div><div class="answer-item"><div class="answer-q">Q5: Fastest way to create a full dev copy?</div><div class="answer-correct">B) CREATE DATABASE ... CLONE</div><p>Zero-copy cloning is instant.</p><div class="answer-explain">CREATE DATABASE SHOP_DEV CLONE SHOP creates a full, zero-copy clone of the entire database instantly because Snowflake shares the underlying micro-partition files until either copy is modified. Exporting and reloading would take minutes or hours and consume significant compute and storage.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Walk me through the pipeline.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Files land in storage, Snowpipe loads them into a VARIANT table, a stream exposes new rows, a task flattens and merges them into typed staging, and a child task builds the revenue mart.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you ensure data quality?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>ON_ERROR to capture bad files, typed casts, dedup on business keys, quality queries on negative or null values, and freshness alerts.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How would you scale it to 100x volume?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use Snowpipe Streaming or larger file batches, incremental marts or dynamic tables, clustering on large fact tables, separate warehouses, and monitoring of credits per stage.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Pipes provide continuous, serverless ingestion</li><li class="obj-item">Streams expose only new data to transforms</li><li class="obj-item">Tasks chain transformations with AFTER</li><li class="obj-item">Deduplicate before MERGE</li><li class="obj-item">Monitor freshness, errors and spend</li><li class="obj-item">Clones make dev and recovery easy</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>CREATE PIPE ... AUTO_INGEST</code></td><td>Continuous load</td></tr><tr><td><code>APPEND_ONLY stream</code></td><td>Insert-only CDC</td></tr><tr><td><code>QUALIFY ROW_NUMBER() ... = 1</code></td><td>Latest row per key</td></tr><tr><td><code>MERGE INTO ... USING stream</code></td><td>Incremental upsert</td></tr><tr><td><code>AFTER parent</code></td><td>Chain tasks</td></tr><tr><td><code>COPY_HISTORY</code></td><td>Load audit</td></tr><tr><td><code>CREATE RESOURCE MONITOR</code></td><td>Spend cap</td></tr><tr><td><code>CREATE DATABASE dev CLONE prod</code></td><td>Instant dev copy</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="tab-pane" id="resources"><div class="section-heading">Phase resources</div><p class="text-muted">Reference material for all 7 days of this phase, collected in one place.</p><div class="grid-2"><div class="card"><div class="card-title"><i aria-hidden="true" class="fa-solid fa-book"></i> Official documentation</div><ul class="res-list"><li><a href="https://docs.snowflake.com/" rel="noopener" target="_blank">Snowflake documentation</a></li><li><a href="https://docs.snowflake.com/en/user-guide/warehouses" rel="noopener" target="_blank">Virtual warehouses</a></li><li><a href="https://docs.snowflake.com/en/user-guide/data-load-overview" rel="noopener" target="_blank">Loading data</a></li><li><a href="https://docs.snowflake.com/en/user-guide/tables-clustering-micropartitions" rel="noopener" target="_blank">Micro-partitions and clustering</a></li><li><a href="https://docs.snowflake.com/en/user-guide/data-time-travel" rel="noopener" target="_blank">Time Travel</a></li><li><a href="https://docs.snowflake.com/en/user-guide/data-load-snowpipe-intro" rel="noopener" target="_blank">Snowpipe</a></li><li><a href="https://docs.snowflake.com/en/user-guide/data-pipelines-intro" rel="noopener" target="_blank">Streams and tasks</a></li></ul></div><div class="card"><div class="card-title"><i aria-hidden="true" class="fa-solid fa-graduation-cap"></i> Free learning</div><ul class="res-list"><li><a href="https://quickstarts.snowflake.com/" rel="noopener" target="_blank">Snowflake Quickstarts</a></li><li><a href="https://learn.snowflake.com/" rel="noopener" target="_blank">Snowflake University (free courses)</a></li></ul></div><div class="card"><div class="card-title"><i aria-hidden="true" class="fa-solid fa-screwdriver-wrench"></i> Tools</div><ul class="res-list"><li><a href="https://docs.snowflake.com/en/user-guide/snowsql" rel="noopener" target="_blank">SnowSQL CLI</a></li><li><a href="https://docs.snowflake.com/en/developer-guide/snowflake-cli/index" rel="noopener" target="_blank">Snowflake CLI</a></li><li><a href="https://signup.snowflake.com/" rel="noopener" target="_blank">Snowflake free trial</a></li></ul></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-06.html">← Day 6</a><a class="btn btn-primary next-btn" href="../index.html">Complete → Dashboard</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Landing table type for JSON?", "a": "A table with a VARIANT column plus file name and load time."}, {"q": "How do you trigger T1 only when needed?", "a": "WHEN SYSTEM$STREAM_HAS_DATA."}, {"q": "How to build the mart incrementally later?", "a": "MERGE only affected dates or use a dynamic table."}, {"q": "Freshness check?", "a": "Minutes since MAX(last_load_time) in COPY_HISTORY."}, {"q": "Where are bad files recorded?", "a": "COPY_HISTORY with status and first_error_message."}, {"q": "Why separate BI_WH?", "a": "So dashboards are not slowed by ELT."}, {"q": "Restore after a bad run?", "a": "Clone the table BEFORE the statement and SWAP."}, {"q": "Cost guardrail?", "a": "Resource monitor with suspend at 100%."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=13"></script>
+<script src="../assets/js/sqlrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-snowflake';</script>
+</body></html>

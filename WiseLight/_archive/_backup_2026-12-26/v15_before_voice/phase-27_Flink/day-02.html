@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 21 Day 2 — DataStream API: Sources, Transformations &amp; Sinks | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 21 — Stream Processing: Apache Flink</a><span class="sep">›</span><span class="current">Day 2</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-02" data-phase="cde-flink" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 2 of 6</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 2 — DataStream API: Sources, Transformations &amp; Sinks</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Building Flink jobs with PyFlink and Java: map, filter, flatMap, keyBy, reduce and the Kafka connector</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Raw events arrive from Kafka every millisecond. You need to parse, filter, group by customer, and sum revenue — all before the next batch of events lands. This lesson shows you how to build that pipeline with Flink's DataStream API.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect sources, chain transformations, and write to sinks to build a live data pipeline.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🔌</span><div class="obj-text"><strong>Connect a Kafka source to a Flink job</strong>Reading from Kafka is the most common entry point for real-time pipelines.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Apply map, filter, flatMap, keyBy, reduce</strong>These five transformations cover the majority of record-level processing you will write.</div></div>
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Understand keyed streams and rolling aggregates</strong>Grouping by key lets Flink maintain per-customer or per-product state efficiently.</div></div>
+<div class="obj-item"><span class="obj-icon">📤</span><div class="obj-text"><strong>Package and submit a PyFlink job</strong>Knowing the submit command and required jars prevents the most common deployment errors.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🏗️ Structure of every Flink job</div>
+<p>Every Flink job follows five ordered steps that build a logical plan first, then run it all at once.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>env = StreamExecutionEnvironment.get_execution_environment()  # step 1: environment
+stream = env.from_collection(records)                          # step 2: source
+result = stream.map(parse).filter(is_valid)                    # step 3: transformations
+result.print()                                                 # step 4: sink
+env.execute("job_name")                                        # step 5: run</pre></div>
+<ul class="wl-points"><li><strong>Environment</strong> — <code>StreamExecutionEnvironment.get_execution_environment()</code> is the single entry point for all job configuration.</li><li><strong>Sources and sinks</strong> — defined in steps 2 and 4; they declare where data enters and leaves Flink.</li><li><strong>Job graph</strong> — steps 1–4 only build a logical graph; nothing runs until <code>execute()</code> is called.</li><li><strong>execute()</strong> — the only step that submits work; omitting it means your script exits without processing any data.</li><li><strong>Continuous execution</strong> — unlike a batch job, the Flink crew runs the graph continuously, not just once.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of steps 1–4 as drawing a blueprint and <code>execute()</code> as handing it to the construction crew. The analogy breaks down because in Flink the crew runs continuously, not just once.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔀 Core transformations: map, filter, flatMap</div>
+<p>These three operators each process one record at a time and are the building blocks of most Flink pipelines.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>stream.map(lambda record: parse_json(record))          # one-in, one-out
+      .filter(lambda record: record.amount &gt; 0)        # keep or drop
+      .flat_map(lambda record: split_words(record))    # one-in, zero-or-many-out</pre></div>
+<ul class="wl-points"><li><strong>map</strong> — takes one record, returns exactly one record; use it to parse JSON or rename fields.</li><li><strong>filter</strong> — takes one record, keeps or drops it; use it to remove records where <code>amount &lt;= 0</code>.</li><li><strong>flatMap</strong> — takes one record, returns zero, one, or many records; use it to split sentences into words.</li><li><strong>Side outputs</strong> — <code>ProcessFunction</code> (not <code>flatMap</code>) lets you route bad records to a side output instead of the main stream.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Operator</th><th>Input → Output</th><th>Typical use case</th></tr><tr><td><code>map</code></td><td>1 → 1</td><td>Parse JSON string into typed object</td></tr><tr><td><code>filter</code></td><td>1 → 0 or 1</td><td>Drop records where <code>amount &lt;= 0</code></td></tr><tr><td><code>flat_map</code></td><td>1 → 0…N</td><td>Split a sentence into individual words</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of <code>flatMap</code> like a tea strainer: one cup of mixed liquid in, only passing parts out — or sometimes several separate cups. Unlike a strainer, <code>flatMap</code> can also produce <em>more</em> records than it receives.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗝️ keyBy and rolling aggregates</div>
+<p><code>keyBy</code> partitions a stream by a chosen key so that per-key state is always processed by the same parallel worker.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>stream.key_by(lambda record: record.customer_id)   # partition by key
+      .sum("amount")                               # rolling aggregate per key</pre></div>
+<ul class="wl-points"><li><strong>keyBy</strong> — routes all records sharing the same key to the same <em>subtask</em> (parallel worker), making per-key state safe.</li><li><strong>Rolling aggregates</strong> — <code>reduce</code> and <code>sum</code> emit an updated result for every single input record, not at the end.</li><li><strong>Example</strong> — three orders of €10, €20, €5 for one customer emit €10, then €30, then €35 downstream.</li><li><strong>Unbounded state</strong> — rolling aggregates keep state for every distinct key indefinitely; millions of keys will exhaust memory.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Rolling aggregates grow state without bound for high-cardinality keys. Add a time window or configure state time-to-live (TTL) before deploying any job to production.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📡 Sources, sinks, and Kafka connector</div>
+<p>A source is where records enter Flink; a sink is where results leave; the Kafka connector handles both sides reliably.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># KafkaSource — reads a topic and tracks consumer offsets
+source = KafkaSource.builder() \
+    .set_bootstrap_servers("broker:9092") \
+    .set_topics("input_topic") \
+    .set_value_only_deserializer(deserializer) \
+    .build()
+
+# KafkaSink — writes results back to a topic
+sink = KafkaSink.builder() \
+    .set_bootstrap_servers("broker:9092") \
+    .set_record_serializer(serializer) \
+    .build()</pre></div>
+<ul class="wl-points"><li><strong>KafkaSource</strong> — reads one or more topics and tracks consumer offsets so the job can resume after a restart.</li><li><strong>KafkaSink</strong> — writes results to a Kafka topic; exactly-once mode requires checkpointing to be enabled.</li><li><strong>FileSink</strong> — standard connector for writing files; supports row formats (CSV, JSON) and bulk formats (Parquet).</li><li><strong>File rolling</strong> — <code>FileSink</code> rolls files on checkpoint, keeping partial writes safe.</li><li><strong>print()</strong> — offers no durability guarantee; use it only for local testing, never in production.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Connector</th><th>Direction</th><th>Delivery guarantee</th></tr><tr><td><code>KafkaSource</code></td><td>In</td><td>At-least-once or exactly-once with checkpointing</td></tr><tr><td><code>KafkaSink</code></td><td>Out</td><td>Exactly-once requires checkpointing enabled</td></tr><tr><td><code>FileSink</code></td><td>Out</td><td>At-least-once; safe partial writes via checkpoints</td></tr><tr><td><code>print()</code></td><td>Out</td><td>None — local testing only</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>PyFlink needs the Kafka connector JAR on the classpath at submit time. Pass it with the <code>-C</code> flag (<code>--classpath</code>) or set <code>pipeline.jars</code> in your Flink configuration.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📦 Serialisation and type safety</div>
+<p>Flink must know the type of each record to move it efficiently across the network and integrate it with checkpointing.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyflink.common.typeinfo import Types
+
+# Declare a typed tuple: (string, integer, float)
+type_info = Types.TUPLE([Types.STRING(), Types.INT(), Types.FLOAT()])
+
+# Declare a typed row with named fields
+type_info = Types.ROW_NAMED(
+    ["user_id", "amount"],
+    [Types.STRING(), Types.FLOAT()]
+)</pre></div>
+<ul class="wl-points"><li><strong>Type declarations</strong> — use <code>Types.TUPLE</code>, <code>Types.ROW</code>, and similar helpers in PyFlink to declare record types explicitly.</li><li><strong>Built-in serialisers</strong> — explicit types enable Flink's optimised serialisers, which are faster and integrate with checkpointing.</li><li><strong>Pickling fallback</strong> — skipping type declarations forces Flink to use Python pickling, which is significantly slower and uses more memory.</li><li><strong>Java POJOs</strong> — in Java, plain objects with public fields (POJOs) serve the same role as explicit type declarations in PyFlink.</li><li><strong>Treat as required</strong> — type declarations are not optional; omitting them causes performance problems at high data volumes.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you skip type declarations in PyFlink, Flink silently falls back to generic Python pickling. Pickling works but is significantly slower and uses more memory — always declare types for production jobs.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>StreamExecutionEnvironment</dt><dd>The entry point for a Flink job; holds configuration and builds the job graph.</dd><dt>job graph</dt><dd>The logical plan of operators and connections that Flink compiles before execution starts.</dd><dt>keyBy</dt><dd>A partitioning step that routes all records with the same key to the same parallel worker.</dd><dt>rolling aggregate</dt><dd>An aggregate (sum, reduce) that emits an updated result after every incoming record, not at window end.</dd><dt>KafkaSource / KafkaSink</dt><dd>Flink's unified connectors for reading from and writing to Apache Kafka topics with offset tracking.</dd><dt>subtask</dt><dd>One parallel instance of an operator; Flink distributes work across subtasks for throughput.</dd><dt>side output</dt><dd>A secondary stream branching off a flatMap or process function, used to route bad or late records separately.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg3dcc26t dg3dcc26d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg3dcc26t">DataStream job: orders pipeline</title><desc id="dg3dcc26d">Records flow left to right; keyBy hashes customer_id so each subtask owns a disjoint set of keys.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">KafkaSource</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">topic: orders</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">map+filter</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">parse JSON, drop</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">invalid</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">keyBy+reduce</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">sum per customer_id</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">KafkaSink</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">topic:</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">customer_totals</text></g></svg><figcaption><strong>DataStream job: orders pipeline.</strong> Records flow left to right; keyBy hashes customer_id so each subtask owns a disjoint set of keys.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">A simple DataStream job</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">KafkaSource(orders) ─► map(parse JSON) ─► filter(amount &gt; 0)
+        ─► keyBy(customer_id) ─► reduce(sum amount) ─► KafkaSink(customer_totals)
+
+ partitions:  p0 p1 p2   ──hash(customer_id)──►  subtask 0 | 1 | 2</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">What happens if you build a Flink pipeline but never call execute()?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Nothing runs. Flink only builds the job graph in memory. The call to execute() is what compiles and submits the graph to the cluster for actual execution.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows a complete end-to-end PyFlink job: reading from Kafka, parsing and filtering records, computing a rolling sum per customer, and printing results. It demonstrates every structural step a real job needs.</p><ol class="wl-steps"><li>Create the environment and set parallelism to 2, so Flink runs two parallel subtasks.</li><li>Build a KafkaSource that reads the 'orders' topic from the earliest available offset using SimpleStringSchema to deserialise each message as a plain string.</li><li>Chain map (parse JSON), filter (drop non-positive amounts), map (extract customer_id and amount as a typed tuple), key_by (partition by customer_id), and reduce (accumulate the running total per customer).</li><li>Call env.execute() with a job name to submit the graph; without this call the script exits without processing any records.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · orders_job.py</span></div><pre><code>import json
+from pyflink.common import WatermarkStrategy, Types
+from pyflink.common.serialization import SimpleStringSchema
+from pyflink.datastream import StreamExecutionEnvironment
+from pyflink.datastream.connectors.kafka import KafkaSource, KafkaOffsetsInitializer
+
+env = StreamExecutionEnvironment.get_execution_environment()
+env.set_parallelism(2)
+
+source = (KafkaSource.builder()
+          .set_bootstrap_servers("kafka:9092")
+          .set_topics("orders")
+          .set_group_id("flink-orders")
+          .set_starting_offsets(KafkaOffsetsInitializer.earliest())
+          .set_value_only_deserializer(SimpleStringSchema())
+          .build())
+
+orders = env.from_source(source, WatermarkStrategy.no_watermarks(), "orders")
+
+totals = (orders
+          .map(lambda s: json.loads(s))
+          .filter(lambda o: o["amount"] &gt; 0)
+          .map(lambda o: (o["customer_id"], float(o["amount"])),
+               output_type=Types.TUPLE([Types.STRING(), Types.DOUBLE()]))
+          .key_by(lambda t: t[0])
+          .reduce(lambda a, b: (a[0], a[1] + b[1])))
+
+totals.print()
+env.execute("customer-running-totals")</code></pre></div><div class="output-block"><div class="output-label">OUTPUT</div>(c1, 25.0)
+(c2, 10.0)
+(c1, 40.0)</div><p>Each new order emits the updated running total for that customer.</p><div class="wl-why"><p><strong>Why it matters:</strong> This submit command shows how to run a PyFlink job on a Flink cluster and how to attach the Kafka connector JAR that PyFlink cannot bundle itself.</p><ol class="wl-steps"><li>flink run -py orders_job.py tells the Flink CLI to execute a Python job file.</li><li>-pyfs orders_job.py adds the file to the Python path so imports resolve correctly.</li><li>-j flink-sql-connector-kafka-3.1.0-1.18.jar places the Kafka connector on the classpath; without this flag KafkaSource and KafkaSink classes are not found at runtime.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash · submit.sh</span></div><pre><code>flink run -py orders_job.py \
+  -pyfs orders_job.py \
+  -j flink-sql-connector-kafka-3.1.0-1.18.jar</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate keyBy and rolling reduce</h3><p>This simulation reproduces the core logic of a Flink keyBy + reduce pipeline using only the Python standard library. It processes a stream of order events, groups them by customer_id, and prints the running revenue total after each record. Change the orders list to experiment with different keys and amounts.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Flink keyBy + rolling reduce (no Flink required)
+# Demonstrates how records are routed by key and how state accumulates.
+
+import json
+from collections import defaultdict
+
+# --- Simulated Kafka messages (JSON strings) ---
+raw_messages = [
+    '{"customer_id": "alice", "amount": 30.0}',
+    '{"customer_id": "bob",   "amount": 15.5}',
+    '{"customer_id": "alice", "amount": -5.0}',  # invalid: will be filtered
+    '{"customer_id": "alice", "amount": 20.0}',
+    '{"customer_id": "bob",   "amount": 10.0}',
+    '{"customer_id": "carol", "amount": 50.0}',
+    '{"customer_id": "bob",   "amount": 0.0}',   # invalid: will be filtered
+    '{"customer_id": "carol", "amount": 25.0}',
+]
+
+# --- Step 1: map — parse each JSON string into a dict ---
+def parse(raw):
+    return json.loads(raw)
+
+# --- Step 2: filter — keep only records with amount &gt; 0 ---
+def is_valid(record):
+    return record["amount"] &gt; 0
+
+# --- Step 3: map — extract (customer_id, amount) tuple ---
+def to_tuple(record):
+    return (record["customer_id"], record["amount"])
+
+# --- Step 4: keyBy + reduce simulation ---
+# In real Flink, keyBy routes each tuple to a subtask by hashing the key.
+# Here we use a dict to simulate per-key state on a single thread.
+state = defaultdict(float)  # key -&gt; running total
+
+print(f"{'Event':&gt;35}  {'Key':&gt;8}  {'Running Total':&gt;14}")
+print("-" * 62)
+
+for raw in raw_messages:
+    record = parse(raw)          # map: parse
+    if not is_valid(record):     # filter: drop invalid
+        print(f"  [dropped] {raw}")
+        continue
+    key, amount = to_tuple(record)   # map: project
+    state[key] += amount             # reduce: accumulate
+    print(f"  {raw:&gt;35}  {key:&gt;8}  {state[key]:&gt;14.2f}")
+
+print()
+print("Final state (equivalent to last emitted value per key):")
+for k, v in sorted(state.items()):
+    print(f"  {k}: {v:.2f}")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a duplicate customer_id entry and watch its running total grow across multiple events.</li><li>Change a valid amount to zero and observe that record gets dropped by the filter.</li><li>Add a new customer_id like 'dave' and see a fresh key appear in the final state.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Word count</div><p>Write a flatMap word count over a socket or collection source and print the rolling counts.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Kafka source</div><p>Read the orders topic, filter invalid records and print them.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Keyed reduce</div><p>Compute running revenue per product with keyBy and reduce.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Sink</div><p>Write the results to another Kafka topic with KafkaSink.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Enrichment</div><p>Join an orders stream with a slowly changing product stream using connect and keyed state (sketch the design and code).</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Dead-letter output</div><p>Use a side output to route records that fail JSON parsing to a separate topic.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Forgetting execute()</div><p>Without env.execute() nothing runs; the script just builds a graph.</p></div><div class="card mb-12"><div class="card-title">Unbounded rolling aggregates without windows</div><p>Rolling reduce emits forever and state grows with key count; consider windows or TTL.</p></div><div class="card mb-12"><div class="card-title">Missing connector jars</div><p>PyFlink needs the Kafka connector jar on the classpath (-j or pipeline.jars).</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Which transformation can emit zero or more records per input?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) map</div><div class="quiz-opt" data-correct="true">B) flatMap</div><div class="quiz-opt" data-correct="false">C) keyBy</div><div class="quiz-opt" data-correct="false">D) sum</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What does keyBy guarantee?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Global ordering</div><div class="quiz-opt" data-correct="true">B) All records with the same key go to the same subtask</div><div class="quiz-opt" data-correct="false">C) Exactly-once sinks</div><div class="quiz-opt" data-correct="false">D) Lower latency</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">A rolling reduce on a keyed stream emits:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Only at job end</div><div class="quiz-opt" data-correct="true">B) An updated result per input record</div><div class="quiz-opt" data-correct="false">C) Nothing</div><div class="quiz-opt" data-correct="false">D) One result per window</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Which call actually starts the job?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) env.from_source</div><div class="quiz-opt" data-correct="true">B) env.execute</div><div class="quiz-opt" data-correct="false">C) key_by</div><div class="quiz-opt" data-correct="false">D) print</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Side outputs are commonly used for:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Checkpoints</div><div class="quiz-opt" data-correct="true">B) Routing bad or late records to another stream</div><div class="quiz-opt" data-correct="false">C) Scaling</div><div class="quiz-opt" data-correct="false">D) Watermarks</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Which transformation can emit zero or more records per input?</div><div class="answer-correct">B) flatMap</div><p>flatMap can return any number of outputs.</p><div class="answer-explain">flatMap is correct because it is the only transformation that can return zero, one, or many records per input — making it suitable for splitting, filtering with routing, or expanding records. map always returns exactly one record, so it cannot return zero.</div></div><div class="answer-item"><div class="answer-q">Q2: What does keyBy guarantee?</div><div class="answer-correct">B) All records with the same key go to the same subtask</div><p>Hash partitioning by key routes a key to one subtask.</p><div class="answer-explain">keyBy guarantees that all records sharing the same key are sent to the same subtask, which is what makes per-key state safe. It does not guarantee global ordering across keys, and it has nothing to do with exactly-once delivery or latency.</div></div><div class="answer-item"><div class="answer-q">Q3: A rolling reduce on a keyed stream emits:</div><div class="answer-correct">B) An updated result per input record</div><p>Rolling aggregates update per record.</p><div class="answer-explain">A rolling reduce emits an updated result after every single input record, not at job end or at window boundaries. This is what makes it 'rolling' — the aggregate value is always current and always flowing downstream.</div></div><div class="answer-item"><div class="answer-q">Q4: Which call actually starts the job?</div><div class="answer-correct">B) env.execute</div><p>execute submits the dataflow graph.</p><div class="answer-explain">env.execute() is the call that compiles the job graph and submits it to the cluster for execution. env.from_source, key_by, and print only add nodes to the graph; they do not trigger any data processing.</div></div><div class="answer-item"><div class="answer-q">Q5: Side outputs are commonly used for:</div><div class="answer-correct">B) Routing bad or late records to another stream</div><p>Side outputs split records such as errors into separate streams.</p><div class="answer-explain">Side outputs are the standard Flink pattern for routing bad or late records to a separate stream so they can be logged, quarantined, or reprocessed without polluting the main pipeline. They are unrelated to checkpoints, scaling, or watermarks.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Describe the structure of a Flink job.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Environment, sources, transformations, sinks, then execute, which builds and submits the job graph.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Why is keyBy important?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>It partitions data so per-key state and aggregations are consistent and scalable, at the cost of a network shuffle.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How do you handle poison messages?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Catch parse errors in a process function, send failing records to a side output and a dead-letter topic, and alert on rates rather than failing the job.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Jobs: environment → source → transformations → sink → execute</li><li class="obj-item">map, filter and flatMap transform records</li><li class="obj-item">keyBy partitions by key and enables keyed state</li><li class="obj-item">Rolling aggregates emit per record</li><li class="obj-item">KafkaSource and KafkaSink are the standard connectors</li><li class="obj-item">Side outputs route bad records</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>env.from_source(src, wm, name)</code></td><td>Add a source</td></tr><tr><td><code>.map / .filter / .flat_map</code></td><td>Stateless transforms</td></tr><tr><td><code>.key_by(fn)</code></td><td>Partition by key</td></tr><tr><td><code>.reduce(fn) / .sum(i)</code></td><td>Rolling aggregate</td></tr><tr><td><code>.union(other)</code></td><td>Merge same-type streams</td></tr><tr><td><code>ctx.output(tag, v)</code></td><td>Side output</td></tr><tr><td><code>KafkaSink.builder()</code></td><td>Write to Kafka</td></tr><tr><td><code>env.execute(name)</code></td><td>Run the job</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-01.html">← Day 1</a><a class="btn btn-primary next-btn" href="day-03.html">Day 3 — Event Time, Watermarks &amp; Windows →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "map vs flatMap?", "a": "map: exactly one output; flatMap: zero or more."}, {"q": "What is a KeyedStream?", "a": "A stream partitioned by key, enabling keyed state."}, {"q": "Unified Kafka source class?", "a": "KafkaSource."}, {"q": "How to see output locally?", "a": ".print() on the stream."}, {"q": "Why define output types in PyFlink?", "a": "For efficient serialisation instead of pickling."}, {"q": "What is a side output?", "a": "An extra output stream for selected records."}, {"q": "Connector jar flag?", "a": "-j path/to/connector.jar or pipeline.jars."}, {"q": "Does building the graph run it?", "a": "No, only execute() runs it."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-flink';</script>
+</body></html>

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 11 Day 5 — Snowpipe &amp; Continuous Ingestion | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 11 — Snowflake</a><span class="sep">›</span><span class="current">Day 5</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-05" data-phase="cde-snowflake" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 5 of 7</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Snowpipe &amp; Continuous Ingestion</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Event-driven auto-ingest, pipe monitoring, costs and Snowpipe Streaming</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline drops a JSON file into S3 every few seconds. Running a scheduled COPY every hour means up to 60 minutes of stale data sitting unloaded. Snowpipe solves this by loading each file automatically, within about a minute of it landing.</p><p class="wl-bigidea"><strong>Big idea:</strong> Snowpipe turns file arrivals into automatic, serverless loads so your tables stay near-real-time.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">📬</span><div class="obj-text"><strong>Explain how Snowpipe differs from scheduled COPY</strong>Understanding the difference helps you choose the right ingestion pattern for your latency and cost requirements.</div></div>
+<div class="obj-item"><span class="obj-icon">🔧</span><div class="obj-text"><strong>Create a pipe with AUTO_INGEST enabled</strong>Knowing the exact setup steps lets you wire a cloud bucket to Snowflake without manual intervention.</div></div>
+<div class="obj-item"><span class="obj-icon">🔍</span><div class="obj-text"><strong>Monitor pipes and diagnose load failures</strong>Silent failures are common; the right monitoring queries let you catch and fix problems before stakeholders notice.</div></div>
+<div class="obj-item"><span class="obj-icon">⚡</span><div class="obj-text"><strong>Decide when Snowpipe Streaming fits better</strong>Row-level sources like Kafka need a different approach; knowing the boundary saves you from over-engineering.</div></div>
+</div></div>
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">📬 What Snowpipe Does</div>
+<p>A <strong>pipe</strong> is a named Snowflake object that wraps a <code>COPY INTO</code> statement. Instead of you running that statement on a schedule, Snowpipe runs it for you automatically each time a new file appears in a stage.</p><p>Snowpipe is <strong>serverless</strong>: Snowflake manages the compute internally. You do not start or pay for a virtual warehouse. You pay a small per-file overhead plus the compute seconds actually used to load the data.</p><div class="callout tip"><span class="callout-icon">💡</span><div><strong>Analogy:</strong> Think of a pipe like a postal sorting machine. Every letter (file) that arrives on the conveyor belt is processed immediately, without a human deciding when to start the machine. The analogy breaks down because a real sorting machine can jam; Snowpipe queues files and retries, so a temporary hiccup does not lose data.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔔 How AUTO_INGEST Works</div>
+<p><strong>AUTO_INGEST</strong> connects your cloud bucket to Snowpipe through native event notifications. When a file lands, the cloud platform fires an event that reaches a queue Snowflake owns, and Snowflake picks up the load request within roughly one minute.</p><p>The setup process follows these steps:</p><ol><li>Create an external stage pointing to your bucket.</li><li>Create the pipe with <code>AUTO_INGEST = TRUE</code> and your <code>COPY INTO</code> statement.</li><li>Run <code>SHOW PIPES</code> and copy the <code>notification_channel</code> value (an ARN on AWS, a topic on GCS, a queue on Azure).</li><li>Configure your bucket's event notification to send <em>object-created</em> events to that channel.</li></ol><p>After that, every new file triggers a load with no further action from you.</p><div class="callout info"><span class="callout-icon">ℹ️</span><div>On AWS the notification channel is an SQS queue owned by Snowflake. On Azure it uses Event Grid; on GCS it uses Pub/Sub. The concept is the same across all three clouds.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔍 Monitoring Pipes and Handling Errors</div>
+<p>Pipes fail silently from the producer side: a file can land in the bucket and never appear in your table, with no alert unless you look. Two tools help you stay on top of this.</p><ul><li><strong>SYSTEM$PIPE_STATUS('pipe_name')</strong> returns a JSON object showing whether the pipe is running, paused, or stopped, and how many files are pending in the queue.</li><li><strong>INFORMATION_SCHEMA.COPY_HISTORY</strong> lists every file load attempt, its status (<code>LOADED</code>, <code>LOAD_FAILED</code>, <code>PARTIALLY_LOADED</code>), row counts, and the first error message for failed files.</li></ul><p>Snowpipe tracks each file it has loaded for <strong>14 days</strong>. If you upload the same file again within that window, Snowpipe skips it to prevent duplicates.</p><p>If files arrived in the bucket <em>before</em> the pipe existed, run <code>ALTER PIPE ... REFRESH</code>. This queues any files from the <strong>last 7 days</strong> that the pipe has not yet loaded.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">💰 Snowpipe Billing and File Size</div>
+<p>Snowpipe billing has two components: a <strong>per-file overhead</strong> (a fixed cost each time Snowpipe processes one file) and <strong>serverless compute credits</strong> proportional to the data volume loaded.</p><p>The per-file overhead makes very small files expensive relative to the data they carry. If your producer writes one file per event, you could pay far more than necessary.</p><div class="callout warn"><span class="callout-icon">⚠️</span><div><strong>Best practice:</strong> Where your latency budget allows, batch events into files of at least 10 MB before writing to the stage. This keeps the per-file overhead small relative to the data loaded.</div></div><p>You can query <code>SNOWFLAKE.ACCOUNT_USAGE.PIPE_USAGE_HISTORY</code> to see credits consumed per pipe and calculate a cost-per-thousand-files figure for capacity planning.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">⚡ Snowpipe Streaming for Row-Level Ingestion</div>
+<p>File-based Snowpipe has an inherent floor: you must write a file, wait for the event notification, and wait for the load. For sources that produce individual rows continuously — such as a Kafka topic — that file-writing step adds latency and complexity.</p><p><strong>Snowpipe Streaming</strong> removes the file step entirely. Rows are pushed directly into Snowflake through the <strong>Ingest SDK</strong> or the Kafka connector, achieving <strong>sub-second latency</strong>. Snowflake buffers the rows internally and writes them to micro-partitions in the background.</p><ul><li>Use file-based Snowpipe when your producer already writes files (S3 drops, data exports, log archives).</li><li>Use Snowpipe Streaming when your source is a message stream (Kafka, Kinesis) and you need near-real-time row availability.</li></ul><p>Snowpipe Streaming is typically cheaper than file-based Snowpipe for high-volume, small-event workloads because there is no per-file overhead.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Pipe</dt><dd>A named Snowflake object that wraps a COPY INTO statement and triggers it automatically when new files arrive.</dd><dt>AUTO_INGEST</dt><dd>A pipe property that enables event-driven loading by listening to cloud storage notifications instead of polling.</dd><dt>Notification channel</dt><dd>The cloud queue (SQS, Event Grid, or Pub/Sub) that Snowflake owns and uses to receive file-arrival events.</dd><dt>Serverless compute</dt><dd>Compute managed entirely by Snowflake; you pay for seconds used rather than keeping a warehouse running.</dd><dt>COPY_HISTORY</dt><dd>An Information Schema function that lists every file load attempt, its status, row count, and any error message.</dd><dt>ALTER PIPE REFRESH</dt><dd>A command that queues files from the last 7 days that the pipe has not yet loaded, useful for backfilling.</dd><dt>Snowpipe Streaming</dt><dd>A row-level ingestion path that bypasses file staging, delivering sub-second latency for stream sources like Kafka.</dd></dl>
+</div></div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg3ef36at dg3ef36ad" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg3ef36at">Event-Driven File Loading Flow</title><desc id="dg3ef36ad">A file landing in S3 triggers a chain of events that ends with rows in your Snowflake table, all without a running warehouse.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">S3 Bucket</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">New file lands</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">(object-created)</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">SQS Queue</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Snowflake-owned</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">notification</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Snowpipe</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">Serverless COPY INTO</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Target Table</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Rows available ~1</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">min</text></g></svg><figcaption><strong>Event-Driven File Loading Flow.</strong> A file landing in S3 triggers a chain of events that ends with rows in your Snowflake table, all without a running warehouse.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Event-driven loading</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">producer ──► s3://acme-raw/events/2026/12/27/f1.json
+                     │ S3 event notification
+                     ▼
+                 SQS queue (owned by Snowflake)
+                     │
+                     ▼
+          PIPE RAW.EVENTS.EVENTS_PIPE (AUTO_INGEST)
+                     │ serverless COPY INTO
+                     ▼
+          RAW.EVENTS.EVENTS_JSON   (~1 minute latency)</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does Snowpipe not require you to start a virtual warehouse before loading files?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Snowpipe uses Snowflake-managed serverless compute. Snowflake allocates and releases that compute internally for each load, so you never provision or pay for an idle warehouse.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows the complete lifecycle of a pipe: creating it, retrieving the notification channel needed to configure the bucket, checking its live status, and backfilling files that arrived before the pipe existed. These four commands are the core operational toolkit for any Snowpipe setup.</p><ol class="wl-steps"><li>CREATE PIPE defines the pipe object with AUTO_INGEST = TRUE and embeds the COPY INTO statement that selects the raw JSON column, the filename metadata, and a load timestamp from the stage.</li><li>SHOW PIPES returns the notification_channel value — the SQS ARN you paste into the S3 bucket's event notification configuration to complete the wiring.</li><li>SYSTEM$PIPE_STATUS returns a JSON string showing whether the pipe is running and how many files are currently queued, letting you confirm the pipe is healthy.</li><li>ALTER PIPE ... REFRESH scans the stage for files from the last 7 days that the pipe has not yet processed and queues them, which is useful after creating a pipe on a bucket that already contains data.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · pipe.sql</span></div><pre><code>CREATE PIPE RAW.EVENTS.EVENTS_PIPE
+  AUTO_INGEST = TRUE
+  AS
+  COPY INTO RAW.EVENTS.EVENTS_JSON (v, file_name, loaded_at)
+  FROM (SELECT $1, METADATA$FILENAME, CURRENT_TIMESTAMP() FROM @RAW.EVENTS.EVENTS_STAGE)
+  FILE_FORMAT = (TYPE = JSON);
+
+SHOW PIPES LIKE 'EVENTS_PIPE';        -- copy notification_channel into the S3 event config
+SELECT SYSTEM$PIPE_STATUS('RAW.EVENTS.EVENTS_PIPE');
+ALTER PIPE RAW.EVENTS.EVENTS_PIPE REFRESH;   -- backfill files from the last 7 days</code></pre></div><div class="output-block"><div class="output-label">OUTPUT</div>{"executionState":"RUNNING","pendingFileCount":0}</div><div class="wl-why"><p><strong>Why it matters:</strong> This monitoring query shows every file load attempt against the target table in the last 24 hours, including failures and their error messages. Running this regularly is the primary way to catch silent load failures before they affect downstream consumers.</p><ol class="wl-steps"><li>INFORMATION_SCHEMA.COPY_HISTORY is called as a table function with the target table name and a start time calculated as 24 hours before now.</li><li>The SELECT retrieves the file name, load status, row count, the first error message (NULL for successful loads), and the timestamp of the load attempt.</li><li>ORDER BY last_load_time DESC puts the most recent activity at the top, so you see the current state of the pipeline immediately.</li><li>Rows with status LOAD_FAILED or PARTIALLY_LOADED and a non-null first_error_message tell you exactly which file failed and why, guiding your fix.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · monitor.sql</span></div><pre><code>SELECT file_name, status, row_count, first_error_message, last_load_time
+FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
+  TABLE_NAME =&gt; 'RAW.EVENTS.EVENTS_JSON',
+  START_TIME =&gt; DATEADD(hour, -24, CURRENT_TIMESTAMP())))
+ORDER BY last_load_time DESC;</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Snowpipe Auto-Ingest with SQLite</h3><p>This simulation models the core Snowpipe behaviour: files arrive in a stage, a pipe detects new ones, loads them into a table, and tracks each file to prevent duplicate loads. Change the FILE_SIZE_MB values to see how per-file cost changes with small versus large files.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Snowpipe auto-ingest and duplicate-prevention logic
+# Uses sqlite3 in-memory to model the pipe tracking table.
+import sqlite3, json, random, datetime
+
+random.seed(42)
+
+# --- Setup in-memory database ---
+conn = sqlite3.connect(':memory:')
+cur = conn.cursor()
+
+cur.executescript("""
+    CREATE TABLE events_json (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        payload TEXT,
+        file_name TEXT,
+        loaded_at TEXT
+    );
+    CREATE TABLE pipe_load_history (
+        file_name TEXT PRIMARY KEY,
+        status TEXT,
+        row_count INTEGER,
+        loaded_at TEXT
+    );
+""")
+
+# --- Simulate files arriving in the stage ---
+stage_files = [
+    {"name": "events/2026-01-01/f1.json", "rows": 3, "size_mb": 0.5, "malformed": False},
+    {"name": "events/2026-01-01/f2.json", "rows": 5, "size_mb": 12.0, "malformed": False},
+    {"name": "events/2026-01-01/f1.json", "rows": 3, "size_mb": 0.5, "malformed": False},  # duplicate
+    {"name": "events/2026-01-01/f3.json", "rows": 0, "size_mb": 0.1, "malformed": True},
+]
+
+PER_FILE_CREDIT = 0.0006   # simulated credit cost per file processed
+CREDIT_PRICE_USD = 3.00
+
+print("=== Snowpipe Simulation ===")
+print(f"{'File':&lt;35} {'Status':&lt;16} {'Rows':&gt;5} {'Cost USD':&gt;9}")
+print("-" * 70)
+
+total_cost = 0.0
+for f in stage_files:
+    now = datetime.datetime.utcnow().isoformat()
+    # Check 14-day dedup window (here: any previously loaded file)
+    cur.execute("SELECT 1 FROM pipe_load_history WHERE file_name = ?", (f["name"],))
+    if cur.fetchone():
+        print(f"{f['name']:&lt;35} {'SKIPPED(dup)':&lt;16} {'':&gt;5} {'$0.00':&gt;9}")
+        continue
+    if f["malformed"]:
+        cur.execute(
+            "INSERT INTO pipe_load_history VALUES (?,?,?,?)",
+            (f["name"], "LOAD_FAILED", 0, now)
+        )
+        print(f"{f['name']:&lt;35} {'LOAD_FAILED':&lt;16} {0:&gt;5} {'$0.00':&gt;9}")
+        continue
+    # Load rows
+    for i in range(f["rows"]):
+        payload = json.dumps({"event_id": random.randint(1000, 9999)})
+        cur.execute(
+            "INSERT INTO events_json (payload, file_name, loaded_at) VALUES (?,?,?)",
+            (payload, f["name"], now)
+        )
+    cur.execute(
+        "INSERT INTO pipe_load_history VALUES (?,?,?,?)",
+        (f["name"], "LOADED", f["rows"], now)
+    )
+    cost = PER_FILE_CREDIT * CREDIT_PRICE_USD
+    total_cost += cost
+    print(f"{f['name']:&lt;35} {'LOADED':&lt;16} {f['rows']:&gt;5} ${cost:&gt;8.4f}")
+
+print("-" * 70)
+print(f"Total simulated cost: ${total_cost:.4f} USD")
+print()
+
+# --- Show load history (like COPY_HISTORY) ---
+print("=== Load History (COPY_HISTORY equivalent) ===")
+cur.execute("SELECT file_name, status, row_count, loaded_at FROM pipe_load_history")
+for row in cur.fetchall():
+    print(row)
+
+conn.close()</pre></div></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Create a pipe</div><p>Create a pipe over an internal stage and trigger it with the REST insertFiles API or by running ALTER PIPE ... REFRESH.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Auto-ingest</div><p>Configure S3 event notifications to the pipe channel and drop three files; confirm they load.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Failure handling</div><p>Upload a malformed file and find its error in COPY_HISTORY.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Cost check</div><p>Query PIPE_USAGE_HISTORY and calculate cost per 1,000 files.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Ingestion design</div><p>Design ingestion for 50,000 small JSON files per hour: decide between Snowpipe, Snowpipe Streaming and batched COPY, and justify the latency and cost.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Alerting</div><p>Write a query and alert that fires if no file has loaded into a pipe in the last 30 minutes.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Many tiny files</div><p>Snowpipe charges per file overhead. Batch producers into files of at least 10 MB where latency allows.</p></div><div class="card mb-12"><div class="card-title">Changing the COPY in a pipe</div><p>You cannot alter a pipe definition in place; recreate it and REFRESH carefully to avoid duplicates.</p></div><div class="card mb-12"><div class="card-title">No monitoring</div><p>Pipes fail silently from the producer side. Monitor COPY_HISTORY and pending files.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Snowpipe uses which compute?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A user warehouse</div><div class="quiz-opt" data-correct="true">B) Serverless Snowflake-managed compute</div><div class="quiz-opt" data-correct="false">C) The cloud services layer only</div><div class="quiz-opt" data-correct="false">D) Local disk</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">AUTO_INGEST relies on:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Polling every hour</div><div class="quiz-opt" data-correct="true">B) Cloud storage event notifications</div><div class="quiz-opt" data-correct="false">C) Manual COPY</div><div class="quiz-opt" data-correct="false">D) Tasks</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Which function shows if a pipe is running?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) SYSTEM$PIPE_STATUS</div><div class="quiz-opt" data-correct="false">B) SYSTEM$CLUSTERING_INFORMATION</div><div class="quiz-opt" data-correct="false">C) GET_DDL</div><div class="quiz-opt" data-correct="false">D) LAST_QUERY_ID</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">ALTER PIPE ... REFRESH loads files staged within the last:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 1 hour</div><div class="quiz-opt" data-correct="true">B) 7 days</div><div class="quiz-opt" data-correct="false">C) 30 days</div><div class="quiz-opt" data-correct="false">D) 90 days</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">For sub-second row ingestion from Kafka, use:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Bulk COPY</div><div class="quiz-opt" data-correct="true">B) Snowpipe Streaming</div><div class="quiz-opt" data-correct="false">C) Time Travel</div><div class="quiz-opt" data-correct="false">D) External tables</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Snowpipe uses which compute?</div><div class="answer-correct">B) Serverless Snowflake-managed compute</div><p>Pipes run on serverless compute billed per use.</p><div class="answer-explain">Snowpipe uses Snowflake-managed serverless compute (B). Snowflake allocates internal compute for each load automatically, so you never start a virtual warehouse. Option A is wrong because a user warehouse would sit idle between file arrivals, wasting credits.</div></div><div class="answer-item"><div class="answer-q">Q2: AUTO_INGEST relies on:</div><div class="answer-correct">B) Cloud storage event notifications</div><p>Bucket events notify Snowflake when files arrive.</p><div class="answer-explain">AUTO_INGEST relies on cloud storage event notifications (B). When a file lands, the cloud platform fires an event to a queue Snowflake owns, triggering the load within about a minute. Option A (hourly polling) describes a scheduled task, not Snowpipe.</div></div><div class="answer-item"><div class="answer-q">Q3: Which function shows if a pipe is running?</div><div class="answer-correct">A) SYSTEM$PIPE_STATUS</div><p>It returns execution state and pending file count.</p><div class="answer-explain">SYSTEM$PIPE_STATUS (A) returns a JSON object showing whether the pipe is running, paused, or stopped and how many files are pending. SYSTEM$CLUSTERING_INFORMATION (B) is unrelated — it reports micro-partition clustering depth for a table.</div></div><div class="answer-item"><div class="answer-q">Q4: ALTER PIPE ... REFRESH loads files staged within the last:</div><div class="answer-correct">B) 7 days</div><p>Refresh queues files from the past 7 days.</p><div class="answer-explain">ALTER PIPE ... REFRESH loads files staged within the last 7 days (B). This window is fixed by Snowflake; files older than 7 days are not queued by REFRESH and would need a manual COPY INTO instead.</div></div><div class="answer-item"><div class="answer-q">Q5: For sub-second row ingestion from Kafka, use:</div><div class="answer-correct">B) Snowpipe Streaming</div><p>Snowpipe Streaming writes rows directly without files.</p><div class="answer-explain">Snowpipe Streaming (B) is designed for row-level, sub-second ingestion from sources like Kafka, bypassing the file-staging step entirely. Bulk COPY (A) requires files and adds latency, making it unsuitable for continuous row streams.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Snowpipe vs COPY INTO?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>COPY runs on a warehouse when you schedule it; Snowpipe runs serverless and loads files continuously as they arrive.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you avoid duplicates with Snowpipe?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Pipe load metadata deduplicates files for 14 days; keep file names unique and immutable and MERGE downstream on business keys.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>When is Snowpipe Streaming better?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>For high-volume, low-latency row streams such as Kafka topics, where creating files would add latency and per-file cost.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">A pipe wraps a COPY INTO statement</li><li class="obj-item">AUTO_INGEST uses cloud event notifications</li><li class="obj-item">Serverless billing per file and compute used</li><li class="obj-item">Monitor with SYSTEM$PIPE_STATUS and COPY_HISTORY</li><li class="obj-item">REFRESH backfills files from the last 7 days</li><li class="obj-item">Snowpipe Streaming handles row-level streams</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>CREATE PIPE p AUTO_INGEST=TRUE AS COPY ...</code></td><td>Continuous loader</td></tr><tr><td><code>SHOW PIPES</code></td><td>Get notification_channel</td></tr><tr><td><code>SYSTEM$PIPE_STATUS(p)</code></td><td>Pipe state</td></tr><tr><td><code>ALTER PIPE p REFRESH</code></td><td>Queue recent staged files</td></tr><tr><td><code>ALTER PIPE p SET PIPE_EXECUTION_PAUSED=TRUE</code></td><td>Pause pipe</td></tr><tr><td><code>COPY_HISTORY()</code></td><td>Load results per file</td></tr><tr><td><code>PIPE_USAGE_HISTORY</code></td><td>Snowpipe credits</td></tr><tr><td><code>Snowflake Kafka connector</code></td><td>Streaming ingestion</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4</a><a class="btn btn-primary next-btn" href="day-06.html">Day 6 — Streams &amp; Tasks: CDC Pipelines in Snowflake →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "What is a pipe?", "a": "A named object wrapping a COPY INTO statement for continuous loading."}, {"q": "Typical Snowpipe latency?", "a": "About a minute after file arrival."}, {"q": "How long are pipe-loaded files tracked?", "a": "14 days."}, {"q": "How to pause a pipe?", "a": "ALTER PIPE p SET PIPE_EXECUTION_PAUSED = TRUE."}, {"q": "Do pipes need a warehouse?", "a": "No, they are serverless."}, {"q": "How to backfill?", "a": "ALTER PIPE p REFRESH for files from the last 7 days."}, {"q": "Where do S3 events go?", "a": "To the SQS queue in the pipe notification_channel."}, {"q": "Row-level alternative?", "a": "Snowpipe Streaming."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-snowflake';</script>
+</body></html>

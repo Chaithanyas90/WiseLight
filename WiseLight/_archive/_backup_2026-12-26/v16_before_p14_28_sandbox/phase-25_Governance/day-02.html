@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 25 Day 2 — Unity Catalog Deep Dive | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 25 — Data Governance &amp; Security</a><span class="sep">›</span><span class="current">Day 2</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-02" data-phase="phase-25" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 2 of 8</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 2 — Unity Catalog Deep Dive</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Metastore, catalogs, schemas, grants, external locations, and credential management</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Without a central place to control who can see which data, teams accidentally expose customer emails, analysts query the wrong environment, and auditors cannot trace who accessed what. Unity Catalog solves all three problems in one unified system.</p><p class="wl-bigidea"><strong>Big idea:</strong> Unity Catalog is the single governance layer that organises, secures, and audits all your data assets on Databricks.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Explain the Unity Catalog four-level hierarchy</strong>Knowing the hierarchy lets you place objects in the right container and predict how permissions flow.</div></div>
+<div class="obj-item"><span class="obj-icon">🔑</span><div class="obj-text"><strong>Write GRANT statements using least privilege</strong>Granting only what each team needs prevents accidental data exposure and simplifies future audits.</div></div>
+<div class="obj-item"><span class="obj-icon">🗄️</span><div class="obj-text"><strong>Create external locations with storage credentials</strong>External locations let Unity Catalog govern cloud storage access without bypassing its audit trail.</div></div>
+<div class="obj-item"><span class="obj-icon">🎭</span><div class="obj-text"><strong>Apply row filters and column masks to tables</strong>Fine-grained controls let different users query the same table while seeing only the data they are allowed to see.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🏛️ The Four-Level Unity Catalog Hierarchy</div><p>Picture a big office with a filing cabinet. Without drawers and folders, finding one invoice would be miserable. Unity Catalog avoids that mess by keeping every data asset in a strict four-level tree: Metastore, Catalog, Schema, Object.</p><p>As a data engineer, you use this tree every day. It tells you where something lives, and later it tells you who may touch it.</p>
+
+<ul class="wl-points"><li><strong>Metastore</strong> sits at the very top. You get one per cloud region, and it holds all the metadata for your Databricks account.</li><li><strong>Catalog</strong> is the first grouping under it. Teams often make one per environment (dev, staging, prod) or one per business domain.</li><li><strong>Schema</strong> works like a database namespace. It collects related tables, views, and functions in one place.</li><li><strong>Objects</strong> are the real things you work with: tables, views, volumes, functions, and ML models.</li><li><strong>Three-part naming</strong> is how you point at exactly one object. Write the catalog, then the schema, then the object, as in <code>prod.sales.orders</code>.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Level</th><th>Analogy</th><th>Example name</th></tr><tr><td>Metastore</td><td>Filing cabinet</td><td><code>my-region-metastore</code></td></tr><tr><td>Catalog</td><td>Drawer</td><td><code>prod</code></td></tr><tr><td>Schema</td><td>Folder inside drawer</td><td><code>sales</code></td></tr><tr><td>Object</td><td>Individual document</td><td><code>orders</code></td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a filing cabinet. The metastore is the cabinet, catalogs are drawers, schemas are folders, and objects are the documents. The analogy stops working at locks. A real cabinet only has a key if you buy one, but Unity Catalog automatically enforces who can open each drawer.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔑 Grants, Inheritance, and Least Privilege</div><p>Think of a building with key cards. If security programs your card for "floor 3", it opens every office on floor 3, including offices built next year. You still need the front-door badge to get into the building at all.</p><p>Unity Catalog works the same way. You set permissions with SQL <code>GRANT</code> statements, and a grant made high up flows down to everything inside it. That reach is exactly why a good data engineer hands out only what each team really needs.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Grant a permission to a group at a specific level
+GRANT permission_type
+ON object_type object_name
+TO group_name;
+
+-- Example: read-only access on one table
+GRANT SELECT
+ON TABLE prod.sales.orders
+TO analysts_group;</pre></div>
+<ul class="wl-points"><li><strong>Downward inheritance.</strong> A grant on a catalog flows into every schema and object inside it, including ones created later. A grant on a schema covers all of its tables and views.</li><li><strong>USE CATALOG / USE SCHEMA</strong> are the doors you must be allowed through first. Without them, no lower-level permission does anything.</li><li><strong>SELECT</strong> lets you read rows from a table or view. <strong>MODIFY</strong> goes further and lets you insert, update, or delete rows.</li><li><strong>CREATE</strong> lets someone build new objects inside a schema or catalog.</li><li><strong>ALL PRIVILEGES</strong> hands over every permission in one go. It is convenient, so use it sparingly.</li><li><strong>Least privilege</strong> means giving a team only what it needs, at the most specific level you can. For example, read access on one table is better than broad access to a whole catalog.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Permission</th><th>What it allows</th><th>Typical level</th></tr><tr><td><code>USE CATALOG</code></td><td>Enter a catalog to use anything inside it</td><td>Catalog</td></tr><tr><td><code>USE SCHEMA</code></td><td>Enter a schema to use anything inside it</td><td>Schema</td></tr><tr><td><code>SELECT</code></td><td>Read rows from a table or view</td><td>Table</td></tr><tr><td><code>MODIFY</code></td><td>Insert, update, or delete rows</td><td>Table</td></tr><tr><td><code>CREATE</code></td><td>Create new objects inside a container</td><td>Schema / Catalog</td></tr><tr><td><code>ALL PRIVILEGES</code></td><td>Every permission at once</td><td>Any level</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Grant permissions to account groups, not to individual people. When someone leaves the team, you remove them from the group and all their access disappears everywhere at once.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗄️ External Locations and Storage Credentials</div><p>Your data files often sit in cloud storage such as S3, ADLS, or GCS, outside Unity Catalog. Imagine a warehouse with a back door that anyone can walk through unnoticed. You would want a front desk with a guest book.</p><p>External locations are that front desk. They build a governed bridge between Unity Catalog and your cloud object storage, so access is controlled and recorded.</p><ol class="wl-steps"><li>Create a storage credential. It wraps the cloud identity (a managed identity or a service principal) that is allowed into the storage.</li><li>Create an external location. It ties a storage URL to that credential, so you get one governed entry point.</li><li>Grant access to a group, using permissions such as <code>READ FILES</code> on the external location.</li></ol>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Step 1: create a storage credential (wraps a cloud identity)
+CREATE STORAGE CREDENTIAL credential_name
+WITH (managed_identity_id = 'identity_id'); -- or service principal
+
+-- Step 2: create an external location pointing at a storage path
+CREATE EXTERNAL LOCATION location_name
+URL 'storage_url'                -- e.g. abfss://container@account.dfs.core.windows.net/path
+WITH (STORAGE CREDENTIAL credential_name);
+
+-- Step 3: grant access to a group
+GRANT READ FILES
+ON EXTERNAL LOCATION location_name
+TO analyst_group;</pre></div>
+<ul class="wl-points"><li><strong>Storage credential</strong> is a Unity Catalog object that holds the cloud identity allowed to reach a bucket.</li><li><strong>External location</strong> pairs a storage URL with a credential. That gives you a single governed access point.</li><li><strong>Without external locations</strong>, teams reach into cloud storage directly. That bypasses all auditing.</li><li><strong>READ FILES / WRITE FILES</strong> are the permissions you grant on an external location to control who can read and who can write.</li><li><strong>Credential isolation</strong> means a credential attached to one location cannot be used to reach a different location.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not reuse one storage credential across several external locations. Keeping each storage path isolated is the main security guarantee, and sharing a credential throws it away.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🎭 Row Filters and Column Masks</div><p>Imagine a shared spreadsheet where each regional manager sees only their own region, and phone numbers show up partly hidden. Nobody keeps separate copies. The sheet simply shows each person what they are allowed to see.</p><p>Row filters and column masks do this for tables. Different users query the same table but see only the data they are allowed to see.</p><ol class="wl-steps"><li>Write a SQL function. For a row filter it returns a boolean. For a column mask it returns the transformed value.</li><li>Attach it to the table with <code>ALTER TABLE</code>, using <code>SET ROW FILTER</code> for rows or <code>SET MASK</code> for a column.</li><li>Users run their normal queries, and Unity Catalog applies the rule behind the scenes.</li></ol>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Define a row filter function (returns boolean)
+CREATE FUNCTION filter_by_region(region_col STRING)
+RETURNS BOOLEAN
+RETURN region_col = (SELECT region FROM user_regions WHERE user = current_user());
+
+-- Attach the row filter to a table
+ALTER TABLE prod.sales.orders
+SET ROW FILTER filter_by_region ON (region);
+
+-- Define a column mask function
+CREATE FUNCTION mask_email(email STRING)
+RETURNS STRING
+RETURN IF(is_account_group_member('admins'), email, '****@****.com');
+
+-- Attach the column mask
+ALTER TABLE prod.sales.customers
+ALTER COLUMN email SET MASK mask_email;</pre></div>
+<ul class="wl-points"><li><strong>Row filters</strong> are boolean-returning SQL functions. Unity Catalog adds them to every query as a WHERE clause, so unwanted rows vanish.</li><li><strong>Column masks</strong> are SQL functions that change a column's value depending on who is asking, at query time.</li><li><strong>Transparency</strong> means users write a plain SELECT. The filter or mask is applied without them doing anything.</li><li><strong>current_user()</strong> and <strong>is_account_group_member()</strong> let your functions check the caller's identity on the fly. That is how a mask can show a real email to admins and a redacted one to everyone else.</li><li><strong>No application changes</strong> are needed. The rule lives in the table definition, not in client code.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Mechanism</th><th>Attached to</th><th>Effect</th></tr><tr><td>Row filter</td><td>Table (via <code>SET ROW FILTER</code>)</td><td>Hides entire rows the caller should not see</td></tr><tr><td>Column mask</td><td>Column (via <code>SET MASK</code>)</td><td>Transforms a column value, e.g. redacts an email</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Row filters and column masks are both just ordinary SQL functions. You attach or detach them with <code>ALTER TABLE</code>, and no application or downstream query has to change.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📋 Audit Logs and Governance Monitoring</div><p>Think of a shop's security camera and visitor log. When something goes missing, you rewind and see who walked in and when.</p><p>Unity Catalog keeps a log like that. Every action, whether a SELECT, a GRANT, or a file read, is recorded in audit logs that you can query as Delta tables.</p>
+
+<ul class="wl-points"><li><strong>Audit logs</strong> are delivered to cloud storage. They capture who accessed what, when, and from where.</li><li><strong>GDPR compliance</strong> is one use case. You can prove that only authorised users accessed personal data.</li><li><strong>Incident investigation</strong> is another. If data was exposed by accident, you can trace it back to its exact source.</li><li><strong>Access reviews</strong> are a third. You can spot groups or users who hold permissions they no longer need.</li><li><strong>Tags</strong> are key-value labels such as <code>pii=true</code> or <code>domain=finance</code>. You can attach them to catalogs, schemas, tables, or columns.</li><li><strong>Metadata-driven policies</strong> become possible when you search tags across the whole metastore. That way you can find every sensitive asset quickly.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Use case</th><th>What you look for in logs</th></tr><tr><td>GDPR compliance</td><td>SELECT events on tables tagged <code>pii=true</code></td></tr><tr><td>Incident investigation</td><td>File-read events from an unexpected user or IP</td></tr><tr><td>Access review</td><td>GRANT events that have not been used recently</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Audit logs are Delta tables, so you query them with standard SQL. You can join them with your tag metadata and build automated compliance reports without extra tooling.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Metastore</dt><dd>The top-level Unity Catalog container for one cloud region; stores all metadata for a Databricks account.</dd><dt>Catalog</dt><dd>A logical grouping of schemas inside a metastore, typically representing an environment or business domain.</dd><dt>Schema</dt><dd>A namespace inside a catalog that groups related tables, views, volumes, and functions.</dd><dt>Storage Credential</dt><dd>A Unity Catalog object that holds a cloud identity used to authenticate access to external object storage.</dd><dt>External Location</dt><dd>A Unity Catalog object that maps a governed access path to a cloud storage URL using a storage credential.</dd><dt>Row Filter</dt><dd>A SQL function attached to a table that automatically restricts which rows a user can see at query time.</dd><dt>Column Mask</dt><dd>A SQL function attached to a column that transforms its value based on the querying user's identity.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg7165d8t dg7165d8d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg7165d8t">Unity Catalog Access Control Flow</title><desc id="dg7165d8d">A permission granted at the catalog level flows down through schemas to every table, while row filters and column masks add fine-grained control at the object level.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Metastore</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">One per region, top</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">container</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Catalog/Schema</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">GRANT flows downward</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Table/View</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Row filter + col</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">mask</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Audit Log</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Every access</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">recorded</text></g></svg><figcaption><strong>Unity Catalog Access Control Flow.</strong> A permission granted at the catalog level flows down through schemas to every table, while row filters and column masks add fine-grained control at the object level.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre>
++------------------------------------------------------------------+
+|                 UNITY CATALOG HIERARCHY                            |
++------------------------------------------------------------------+
+|                                                                   |
+|  +------------------+                                             |
+|  |    Metastore     |  (one per region, top-level container)      |
+|  +--------+---------+                                             |
+|           |                                                       |
+|   +-------+-------+-------+                                      |
+|   |               |       |                                      |
+|   v               v       v                                      |
+| +---------+  +---------+  +---------+                            |
+| | Catalog |  | Catalog |  | Catalog |  (logical groupings)       |
+| +----+----+  +---------+  +---------+                            |
+|      |                                                           |
+|  +---+---+---+                                                   |
+|  |       |   |                                                   |
+|  v       v   v                                                   |
+| +------+ +------+ +------+                                      |
+| |Schema| |Schema| |Schema|  (databases/namespaces)               |
+| +--+---+ +------+ +------+                                      |
+|    |                                                             |
+|  +-+--+--+--+--+                                                 |
+|  |  |  |  |  |                                                   |
+|  v  v  v  v  v                                                   |
+| [Tables][Views][Volumes][Functions][Models]                       |
+|                                                                   |
+|  ACCESS CONTROL:                                                  |
+|  Metastore &gt; Catalog &gt; Schema &gt; Object (inheritance)             |
++------------------------------------------------------------------+
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">You grant SELECT on the catalog prod to the group analysts. Do they automatically have SELECT on prod.sales.orders?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Yes. Permissions in Unity Catalog inherit downward through the hierarchy, so a SELECT grant on a catalog automatically applies to every schema and table inside it. You still need to grant USE CATALOG and USE SCHEMA for the grant to take effect.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div><div class="card"><div class="code-header"><span>Unity Catalog Setup &amp; Permissions (SQL)</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.parentElement.nextElementSibling.textContent)">Copy</button></div><pre><code class="language-sql">-- Create a 3-level namespace
+CREATE CATALOG IF NOT EXISTS analytics;
+CREATE SCHEMA IF NOT EXISTS analytics.production;
+
+-- Grant catalog-level access
+GRANT USE CATALOG ON CATALOG analytics TO `data_engineers`;
+GRANT USE SCHEMA ON SCHEMA analytics.production TO `data_engineers`;
+GRANT SELECT ON SCHEMA analytics.production TO `data_analysts`;
+
+-- Create managed table with governance tags
+CREATE TABLE analytics.production.customers (
+  customer_id BIGINT,
+  email STRING COMMENT 'PII - customer email',
+  segment STRING,
+  created_at TIMESTAMP
+) COMMENT 'Customer master table with PII';
+
+ALTER TABLE analytics.production.customers
+SET TAGS ('pii' = 'true', 'owner' = 'customer_team');
+
+-- Row-level security with row filters
+CREATE FUNCTION analytics.production.region_filter(region STRING)
+RETURN IF(IS_ACCOUNT_GROUP_MEMBER('all_regions'), true, region = current_user_region());
+
+ALTER TABLE analytics.production.customers
+SET ROW FILTER analytics.production.region_filter ON (segment);</code></pre></div><div class="card"><div class="code-header"><span>Column Masking &amp; External Locations (SQL)</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.parentElement.nextElementSibling.textContent)">Copy</button></div><pre><code class="language-sql">-- Column masking function
+CREATE FUNCTION analytics.production.mask_email(email STRING)
+RETURN CASE
+  WHEN IS_ACCOUNT_GROUP_MEMBER('pii_viewers') THEN email
+  ELSE CONCAT(LEFT(email, 2), '***@', SPLIT(email, '@')[1])
+END;
+
+ALTER TABLE analytics.production.customers
+ALTER COLUMN email SET MASK analytics.production.mask_email;
+
+-- External location for raw data
+CREATE EXTERNAL LOCATION raw_landing
+URL 'abfss://raw@storage.dfs.core.windows.net/landing'
+WITH (STORAGE CREDENTIAL azure_cred);
+
+GRANT READ FILES ON EXTERNAL LOCATION raw_landing TO `data_engineers`;</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Unity Catalog Access Policies</h3><p>This simulation uses SQLite to model Unity Catalog's permission inheritance, row filters, and column masking. Change the 'current_user' variable to 'alice' (admin) or 'bob' (analyst) to see how the same query returns different results for different identities.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Unity Catalog permission inheritance, row filters, and column masks
+# Uses sqlite3 to model the core governance ideas. Not real Databricks code.
+
+import sqlite3, hashlib
+
+# --- Setup in-memory database ---
+conn = sqlite3.connect(':memory:')
+cur = conn.cursor()
+
+# Simulate a 'customers' table (prod.sales.customers)
+cur.execute('''
+    CREATE TABLE customers (
+        id INTEGER, name TEXT, email TEXT, region TEXT, revenue REAL
+    )
+''')
+cur.executemany('INSERT INTO customers VALUES (?,?,?,?,?)', [
+    (1, 'Alice Corp',  'alice@example.com',  'EMEA', 12000.0),
+    (2, 'Bob Ltd',    'bob@example.com',    'APAC', 8500.0),
+    (3, 'Carol Inc',  'carol@example.com',  'EMEA', 31000.0),
+    (4, 'Dave GmbH',  'dave@example.com',   'APAC', 4200.0),
+])
+conn.commit()
+
+# --- Simulate group membership ---
+user_groups = {
+    'alice': ['admins', 'analysts'],
+    'bob':   ['analysts'],          # bob is EMEA-only analyst
+}
+
+def is_admin(user):
+    return 'admins' in user_groups.get(user, [])
+
+# --- Column mask: hash email for non-admins ---
+def mask_email(email, user):
+    if is_admin(user):
+        return email
+    return hashlib.md5(email.encode()).hexdigest()[:8] + '@masked.com'
+
+# --- Row filter: analysts only see EMEA rows ---
+def row_filter(region, user):
+    if is_admin(user):
+        return True          # admins see all regions
+    return region == 'EMEA' # analysts restricted to EMEA
+
+# --- Simulate a governed SELECT ---
+def governed_select(current_user):
+    print(f"\n--- Query as: {current_user} (groups: {user_groups[current_user]}) ---")
+    rows = cur.execute('SELECT id, name, email, region, revenue FROM customers').fetchall()
+    visible = [r for r in rows if row_filter(r[3], current_user)]
+    print(f"{'ID':&lt;4} {'Name':&lt;12} {'Email (masked)':&lt;30} {'Region':&lt;6} {'Revenue'}")
+    print('-' * 65)
+    for r in visible:
+        masked = mask_email(r[2], current_user)
+        print(f"{r[0]:&lt;4} {r[1]:&lt;12} {masked:&lt;30} {r[3]:&lt;6} {r[4]}")
+    print(f"Rows visible: {len(visible)} of {len(rows)}")
+
+for user in ['alice', 'bob']:
+    governed_select(user)
+
+conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add 'carol' as an APAC-only analyst and observe she sees only APAC rows.</li><li>Remove 'admins' from alice's groups and watch her email column become masked.</li><li>Add a revenue threshold filter so analysts only see customers with revenue above 10000.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div><div class="card"><div class="card-title">Exercise 1: Build a Catalog Hierarchy</div><p>Design a 3-catalog structure (dev/staging/prod) with schemas for raw, cleansed, and curated data. Implement proper GRANT statements following least-privilege principle.</p></div><div class="card"><div class="card-title">Exercise 2: Implement Column Masking</div><p>Create masking functions for email, phone, and SSN columns. Test that privileged users see full data while others see masked values.</p></div><div class="card"><div class="card-title">Exercise 3: Set Up Row-Level Security</div><p>Create a row filter function that restricts data access by department. Verify that users in the "sales" group only see sales-related records.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card"><div class="card-title">Exercise 4: External Location Management</div><p>Configure an external location with a storage credential. Grant appropriate READ/WRITE FILES permissions to different teams.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Assignment 1: Multi-Environment Catalog Design</div><p>Design a complete Unity Catalog structure for a data platform with dev/test/prod environments, 4 business domains, and proper permission inheritance. Document the GRANT hierarchy.</p></div><div class="card"><div class="card-title">Assignment 2: Data Security Implementation</div><p>Implement end-to-end column masking and row filtering for a customer table containing PII. Include audit queries to verify access controls are working correctly.</p></div><div class="card"><div class="card-title">Assignment 3: Migration Plan</div><p>Create a migration plan for moving from Hive Metastore to Unity Catalog, including permission mapping, table upgrade steps, and rollback procedures.</p></div></details></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Unity Catalog namespace:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Flat</div><div class="quiz-opt" data-correct="true">B) Metastore → Catalog → Schema → Table (three-level)</div><div class="quiz-opt" data-correct="false">C) Two levels</div><div class="quiz-opt" data-correct="false">D) No structure</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Permission inheritance:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) No inheritance</div><div class="quiz-opt" data-correct="true">B) Grants at catalog level automatically apply to schemas and tables within</div><div class="quiz-opt" data-correct="false">C) Reverse only</div><div class="quiz-opt" data-correct="false">D) Manual copy</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">External locations:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Bypass governance</div><div class="quiz-opt" data-correct="true">B) Map governed UC access to cloud storage with credential isolation</div><div class="quiz-opt" data-correct="false">C) Are internal</div><div class="quiz-opt" data-correct="false">D) Replace catalogs</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Row filters:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Delete rows</div><div class="quiz-opt" data-correct="true">B) Apply SQL predicates per user at query time (transparent filtering)</div><div class="quiz-opt" data-correct="false">C) Add rows</div><div class="quiz-opt" data-correct="false">D) Change schema</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Column masks:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Remove columns</div><div class="quiz-opt" data-correct="true">B) Transform values based on user identity (e.g., hash PII for non-admin)</div><div class="quiz-opt" data-correct="false">C) Add columns</div><div class="quiz-opt" data-correct="false">D) Delete data</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: Unity Catalog namespace:</div><div class="answer-correct">✅ B) Metastore → Catalog → Schema → Table (three-level)</div><div class="answer-explain">Unity Catalog uses a three-level namespace — Catalog, Schema, and Table — sitting beneath the account-level Metastore, so option B is correct. A flat structure (option A) would make it impossible to separate environments or apply inheritance-based permissions.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Permission inheritance:</div><div class="answer-correct">✅ B) Grants at catalog level automatically apply to schemas and tables within</div><div class="answer-explain">Option B is correct because Unity Catalog is designed with downward inheritance: a GRANT at the catalog level automatically covers every schema and table inside that catalog. Option A is wrong because inheritance is a core feature, not an optional one.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: External locations:</div><div class="answer-correct">✅ B) Map governed UC access to cloud storage with credential isolation</div><div class="answer-explain">Option B is correct: external locations map a governed, credential-isolated path in Unity Catalog to a cloud storage URL, keeping all access inside the audit trail. Option A is the opposite of the truth — external locations add governance rather than bypass it.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Row filters:</div><div class="answer-correct">✅ B) Apply SQL predicates per user at query time (transparent filtering)</div><div class="answer-explain">Row filters work by attaching a SQL predicate function to a table so that Unity Catalog appends it as a WHERE clause on every query, making the filtering transparent to the caller. Option A (delete rows) is wrong because the rows still exist; they are simply hidden from certain users at query time.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Column masks:</div><div class="answer-correct">✅ B) Transform values based on user identity (e.g., hash PII for non-admin)</div><div class="answer-explain">Column masks transform the value a user sees based on their identity — for example, hashing a PII field for non-admins — without changing the underlying data. Option A (remove columns) is wrong because the column still appears in the result set; only its value is altered.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Can you describe the Unity Catalog hierarchy and how you would name a table inside it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Unity Catalog uses a four-level structure: <strong>Metastore → Catalog → Schema → Object</strong>. You reference a table with a three-part name such as <code>prod.sales.orders</code>, where <code>prod</code> is the catalog, <code>sales</code> is the schema, and <code>orders</code> is the table. There is one metastore per cloud region, and it acts as the top-level container for all metadata in a Databricks account.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A new data analyst joins the EMEA team and needs read access to the prod.finance schema. How would you grant this correctly?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Following the <strong>principle of least privilege</strong>, I would add the analyst to an account group such as <code>emea_analysts</code> rather than granting access to the individual. I would then run <code>GRANT USE CATALOG ON CATALOG prod TO emea_analysts</code>, <code>GRANT USE SCHEMA ON SCHEMA prod.finance TO emea_analysts</code>, and <code>GRANT SELECT ON ALL TABLES IN SCHEMA prod.finance TO emea_analysts</code>. Using a group means that when the analyst leaves, removing them from the group instantly revokes all access without touching any GRANT statements.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How do row filters and column masks differ, and when would you use each in a production data platform?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Row filters</strong> attach a SQL boolean function to a table so that Unity Catalog appends it as a <code>WHERE</code> clause, restricting which rows a user can see — for example, limiting a regional analyst to rows where <code>region = 'EMEA'</code>. <strong>Column masks</strong> attach a SQL transformation function to a specific column, altering the value returned — for example, hashing an <code>email</code> field for non-admin users. Use row filters when entire records must be hidden from certain users, and column masks when all users need the column but only privileged users should see the real value. Both are applied transparently at query time with no application code changes required.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Overly Broad Grants</div><p>Granting ALL PRIVILEGES at the catalog level instead of using least-privilege. Always grant at the most specific level needed (schema or object).</p></div><div class="card mb-12"><div class="card-title">🚫 Ignoring Permission Inheritance</div><p>Forgetting that a grant on a catalog or schema is inherited by every current and future object inside it. Unity Catalog has no DENY statement, so you narrow access by granting at a lower level instead. Map out the full inheritance chain before setting permissions.</p></div><div class="card mb-12"><div class="card-title">🚫 Hardcoding User References</div><p>Granting permissions to individual users instead of groups. Use account groups for all access control to simplify management and offboarding.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Skipping Storage Credentials</div><p>Accessing cloud storage directly without external locations. This bypasses Unity Catalog auditing and makes permissions unmanageable.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Unity Catalog provides a 3-level namespace (Catalog &gt; Schema &gt; Object) with centralized governance</li><li class="obj-item">Permissions cascade through the hierarchy with GRANT/DENY inheritance</li><li class="obj-item">Column masking and row filters enable fine-grained data access control</li><li class="obj-item">External locations and storage credentials govern cloud storage access</li><li class="obj-item">Tags enable metadata-driven governance policies across all objects</li><li class="obj-item">Always use groups (not individual users) for permission management</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Concept</th><th>Description</th></tr><tr><td>Metastore</td><td>Top-level container for all Unity Catalog objects in a region</td></tr><tr><td>Catalog</td><td>First level of namespace, groups related schemas (e.g., prod, dev)</td></tr><tr><td>Schema</td><td>Second level, contains tables/views/functions (like a database)</td></tr><tr><td>GRANT</td><td>Give permission: GRANT SELECT ON TABLE t TO group</td></tr><tr><td>Column Mask</td><td>Function that transforms column values based on user identity</td></tr><tr><td>Row Filter</td><td>Function that filters rows based on user attributes</td></tr><tr><td>External Location</td><td>Registered cloud storage path governed by Unity Catalog</td></tr><tr><td>Storage Credential</td><td>Authentication config (service principal/managed identity) for cloud access</td></tr><tr><td>Tags</td><td>Key-value metadata on any UC object for classification and policy</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div><div class="fc-data" style="display:none"><div class="fc-item" data-back="Databricks unified governance solution for data, analytics, and AI assets across clouds and platforms" data-front="What is Unity Catalog?"></div><div class="fc-item" data-back="Catalog &gt; Schema &gt; Object (Table/View/Volume/Function/Model)" data-front="3-level namespace structure?"></div><div class="fc-item" data-back="Allows a principal to access the catalog and see its schemas (prerequisite for any deeper access)" data-front="What does USE CATALOG grant?"></div><div class="fc-item" data-back="Masking: transforms column values per-user. Row filter: hides entire rows per-user. Both use SQL functions." data-front="Column masking vs Row filtering?"></div><div class="fc-item" data-back="A securable that stores cloud authentication (service principal, managed identity) for accessing external storage" data-front="What is a Storage Credential?"></div><div class="fc-item" data-back="Maps a cloud storage URL to Unity Catalog governance, enabling fine-grained file access control" data-front="External Location purpose?"></div><div class="fc-item" data-back="Top-down: permissions at catalog level cascade to schemas and objects within; DENY overrides at any level" data-front="GRANT inheritance direction?"></div><div class="fc-item" data-back="Simplifies management, enables role-based access, makes offboarding instant (remove from group = revoke all)" data-front="Why use groups over individual users?"></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-01.html">← Day 1</a><a class="btn btn-primary next-btn" href="day-03.html">Day 3 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "UC namespace?", "a": "catalog.schema.table — three-level. Metastore is above catalog (account level)"}, {"q": "GRANT syntax?", "a": "GRANT SELECT ON catalog.schema.table TO `group_name`"}, {"q": "Storage credential?", "a": "Cloud credential (IAM role/service principal) UC uses to access external storage"}, {"q": "External location?", "a": "Maps storage URL to UC — governs who can CREATE EXTERNAL TABLE there"}, {"q": "Row filter?", "a": "SQL UDF returning boolean per user: RETURN region = current_user_region()"}, {"q": "Column mask?", "a": "SQL UDF transforming value: CASE WHEN is_admin() THEN ssn ELSE 'XXX' END"}, {"q": "Privilege hierarchy?", "a": "ALL PRIVILEGES > CREATE + USE + SELECT + MODIFY — inherit down namespace"}, {"q": "Audit log?", "a": "system.access.audit — who accessed what, when, from where"}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-25';</script>
+</body></html>

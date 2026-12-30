@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 26 Day 9 — Cloud Functions, Cloud Run &amp; Workflows | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=3" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 26 — GCP for Data Engineers</a><span class="sep">›</span><span class="current">Day 9</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-09" data-phase="cde-gcp" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 9 of 11</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 9 — Cloud Functions, Cloud Run &amp; Workflows</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Event-driven serverless processing with Eventarc, containerised jobs, and orchestrating APIs with Workflows</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A new orders file lands in your data lake every few minutes. You need code to load it into BigQuery automatically, without managing servers, and without loading the same file twice if the event fires more than once.</p><p class="wl-bigidea"><strong>Big idea:</strong> Event-driven serverless compute turns storage events into reliable pipeline steps.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🧩</span><div class="obj-text"><strong>Choose the right Cloud Run compute option</strong>Picking the wrong option wastes money or causes timeouts on heavy work.</div></div>
+<div class="obj-item"><span class="obj-icon">⚡</span><div class="obj-text"><strong>Trigger code from GCS and Pub/Sub events</strong>Eventarc lets storage events start your loader automatically with no polling loop.</div></div>
+<div class="obj-item"><span class="obj-icon">🔁</span><div class="obj-text"><strong>Write idempotent event handlers safely</strong>Events can arrive more than once, so your handler must produce the same result each time.</div></div>
+<div class="obj-item"><span class="obj-icon">🔗</span><div class="obj-text"><strong>Orchestrate API steps with Workflows</strong>Workflows chains transform, quality-check, and notify steps without a full Composer cluster.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🧩 Three Serverless Compute Options</div>
+<p>GCP offers three serverless ways to run code; picking the right one depends on how your code is triggered and how long it runs.</p>
+<ul class="wl-points"><li><strong>Cloud Run functions</strong> (formerly Cloud Functions): one Python or Node function triggered by HTTP or an event; best for short, focused tasks like loading one file.</li><li><strong>Cloud Run services</strong>: any container that listens for HTTP requests and scales to zero when idle; best for APIs or microservices needing custom dependencies.</li><li><strong>Cloud Run jobs</strong>: containers that run to completion, support parallel tasks, and can run up to 24 hours; best for batch compaction, exports, or heavy transforms.</li><li><strong>All three run in containers</strong> — the difference is how they are triggered and how long they are allowed to run.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Option</th><th>Triggered by</th><th>Max runtime</th><th>Best for</th></tr><tr><td><code>Cloud Run function</code></td><td>HTTP request or event</td><td>60 min (default 1 min)</td><td>Single focused task</td></tr><tr><td><code>Cloud Run service</code></td><td>HTTP request</td><td>Indefinite (scales to zero)</td><td>APIs, microservices</td></tr><tr><td><code>Cloud Run job</code></td><td>Manual, scheduler, or Workflows</td><td>24 hours</td><td>Batch transforms, exports</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a function as a light switch (one action, done), a service as a shop (open and waiting for customers), and a job as a delivery run (starts, finishes, goes home). The analogy stops working because all three actually run in containers.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚡ Eventarc: Routing Events to Code</div>
+<p>Eventarc is a managed routing layer that listens to GCP event sources and delivers events to your Cloud Run function or service using the open CloudEvents standard.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">text · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Typical file-arrival pattern
+1. Producer writes orders/dt=2024-06-01/file.json to GCS bucket
+2. GCS emits google.cloud.storage.object.v1.finalized event
+3. Eventarc matches event against trigger filter (bucket_name + event_type)
+4. Eventarc calls cloud_run_function with event payload (file metadata)</pre></div>
+<ul class="wl-points"><li><strong>Event sources</strong> include GCS buckets, Pub/Sub topics, BigQuery audit logs, and over 100 other GCP services.</li><li><strong>CloudEvents</strong> is an open standard format; Eventarc uses it so event payloads are consistent across sources.</li><li><strong>No polling needed</strong> — you do not run a scheduler; the event itself triggers your function immediately.</li><li><strong>Trigger filter</strong> matches on bucket name and event type, so only relevant events invoke your code.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>The key event type for file arrivals is <code>google.cloud.storage.object.v1.finalized</code>. Eventarc delivers the file's metadata — including its path and generation number — directly to your function.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔁 Idempotency and Reliable Delivery</div>
+<p>Eventarc guarantees at-least-once delivery, meaning your function may be called more than once for the same event, so your handler must be idempotent.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Use a stable, deterministic job ID to prevent duplicate loads
+import hashlib
+
+def make_job_id(bucket_name, object_name, generation):
+    # generation is unique per object version — safe dedup key
+    raw = f"{bucket_name}/{object_name}/{generation}"
+    return "load_" + hashlib.md5(raw.encode()).hexdigest()
+
+# Pass job_id to BigQuery load job
+# A second call with the same generation finds the job already exists and skips it</pre></div>
+<ul class="wl-points"><li><strong>At-least-once delivery</strong> means a network retry can cause your function to run twice for the same file.</li><li><strong>Idempotent handler</strong>: running it twice produces the same result as running it once — no duplicate rows.</li><li><strong>Generation number</strong>: every GCS object version gets a unique generation; use it as a dedup key in your BigQuery job ID prefix.</li><li><strong>Timeout</strong>: always set a timeout on every function; move anything over a few minutes to a Cloud Run job or Dataflow.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never use the current timestamp or a random UUID as a job ID. Those values change on every call, so retries create duplicate load jobs. Always use a stable, deterministic key derived from the event itself.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔗 Workflows: Lightweight API Orchestration</div>
+<p>Workflows is a serverless orchestrator defined in YAML where each step calls a Google API or HTTP endpoint, with built-in retries, branching, and parallel steps.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Minimal Workflows definition
+main:
+  steps:
+    - run_transform:          # step name
+        call: http.post
+        args:
+          url: ${bigquery_endpoint}   # Google API or HTTP URL
+          auth:
+            type: OIDC              # secure token — no hardcoded credentials
+        result: transform_response
+    - check_quality:
+        call: http.get
+        args:
+          url: ${quality_check_service_url}
+        result: quality_result
+    - decide:
+        switch:
+          - condition: ${quality_result.body.passed == true}
+            next: notify_success
+          - condition: true
+            next: raise_error</pre></div>
+<ul class="wl-points"><li><strong>YAML or JSON</strong> definition: each step is a named API call or HTTP request, making pipelines easy to read.</li><li><strong>Built-in features</strong> include retries, conditional branching, parallel steps, and waiting for long-running operations.</li><li><strong>OIDC tokens</strong> authenticate each step automatically — no hardcoded credentials needed.</li><li><strong>Cheaper than Composer</strong>: Workflows has no always-on cluster; Cloud Composer runs a full managed cluster that costs money even when idle.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Tool</th><th>Best for</th><th>Cost model</th><th>Requires cluster?</th></tr><tr><td><code>Workflows</code></td><td>Sequence of API calls with branching logic</td><td>Pay per step execution</td><td>No</td></tr><tr><td><code>Cloud Composer</code></td><td>Complex Python operators, sensors, large Airflow DAG libraries</td><td>Always-on managed cluster</td><td>Yes</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Use Workflows when your pipeline is mostly API calls with branching logic. Switch to Cloud Composer when you need complex Python operators, sensors, or a large existing Airflow DAG library.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔐 Least-Privilege Service Accounts</div>
+<p>Every Cloud Run function and job runs as a service account — a non-human identity GCP uses to control what the code is allowed to do.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Create a dedicated service account for a loader function
+gcloud iam service-accounts create sa_name \
+  --display-name "display_name"
+
+# Grant only the roles the function actually needs
+gcloud projects add-iam-policy-binding project_id \
+  --member="serviceAccount:sa_name@project_id.iam.gserviceaccount.com" \
+  --role="roles/bigquery.dataEditor"   # write to target dataset
+
+gcloud projects add-iam-policy-binding project_id \
+  --member="serviceAccount:sa_name@project_id.iam.gserviceaccount.com" \
+  --role="roles/storage.objectViewer"  # read from source bucket
+
+# Attach the service account at deploy time
+gcloud run deploy function_name \
+  --service-account sa_name@project_id.iam.gserviceaccount.com</pre></div>
+<ul class="wl-points"><li><strong>Default service account</strong>: GCP may assign the Compute Engine default service account, which often has broad Editor rights — avoid this.</li><li><strong>Dedicated service account per function</strong>: create one per function and grant only the roles it needs.</li><li><strong>File-loader minimum roles</strong>: <code>roles/bigquery.dataEditor</code> on the target dataset and <code>roles/storage.objectViewer</code> on the source bucket.</li><li><strong>Blast radius</strong>: if the function is compromised or has a bug, damage is limited to only those two resources.</li><li><strong>Least privilege</strong>: the principle of granting only the minimum permissions required — nothing else.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Role</th><th>Grants access to</th><th>Needed for</th></tr><tr><td><code>roles/bigquery.dataEditor</code></td><td>Target BigQuery dataset</td><td>Writing loaded rows</td></tr><tr><td><code>roles/storage.objectViewer</code></td><td>Source GCS bucket</td><td>Reading the file</td></tr><tr><td><code>roles/editor</code> (avoid)</td><td>Most project resources</td><td>Far too broad for a loader</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never rely on the Compute Engine default service account. It typically has Editor rights across the whole project. Always create a dedicated service account and grant only the roles the function actually needs.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Cloud Run function</dt><dd>A single-purpose function triggered by HTTP or events, running serverlessly without managing infrastructure.</dd><dt>Cloud Run job</dt><dd>A container that runs to completion, supports parallel tasks, and is suited for batch work up to 24 hours.</dd><dt>Eventarc</dt><dd>A GCP service that routes events from GCS, Pub/Sub, and other sources to Cloud Run using the CloudEvents format.</dd><dt>CloudEvents</dt><dd>An open standard format for describing event data, used by Eventarc to deliver events consistently.</dd><dt>Idempotent</dt><dd>A handler is idempotent if running it multiple times with the same input produces the same result as running it once.</dd><dt>Generation number</dt><dd>A unique integer GCS assigns to each version of an object, useful as a stable dedup key in event handlers.</dd><dt>Workflows</dt><dd>A serverless GCP orchestrator defined in YAML that chains API calls with retries, conditions, and parallel steps.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgc90bfdt dgc90bfdd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgc90bfdt">Event-Driven File Load Pipeline</title><desc id="dgc90bfdd">A file landing in GCS triggers an Eventarc-routed function that loads data into BigQuery, then Workflows runs downstream steps.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">GCS Bucket</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">object.finalized</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">event fires</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Eventarc</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">routes event to</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">function</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Cloud Run fn</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">loads file into</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">BigQuery</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Workflows</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">transform → check →</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">notify</text></g></svg><figcaption><strong>Event-Driven File Load Pipeline.</strong> A file landing in GCS triggers an Eventarc-routed function that loads data into BigQuery, then Workflows runs downstream steps.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Event-driven load</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">gs://acme-lake-raw/orders/dt=.../file.json   (object finalized)
+        │ Eventarc trigger
+        ▼
+Cloud Run function load_file(event)
+        │ bigquery.load_table_from_uri(...)
+        ▼
+raw.orders_events ──► Workflows: transform → quality check → notify</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why must an Eventarc-triggered function be idempotent, and what makes the GCS generation number a good dedup key?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Eventarc delivers events at least once, so the same event can arrive twice. The generation number is a stable, unique identifier for a specific version of an object — it does not change on retries — so using it as a job ID prefix ensures a second call for the same file finds the job already exists and does nothing new.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This Cloud Run function shows the complete pattern for an event-driven BigQuery loader: it receives a GCS finalized event, builds the URI, and starts a load job using the object's generation as a traceable, idempotent job ID prefix.</p><ol class="wl-steps"><li>The &lt;code&gt;@functions_framework.cloud_event&lt;/code&gt; decorator marks this as a CloudEvents handler; Eventarc calls it with the event payload.</li><li>The function extracts the bucket and object name from &lt;code&gt;event.data&lt;/code&gt; and skips any file that is not a &lt;code&gt;.json&lt;/code&gt; file.</li><li>It calls &lt;code&gt;bq.load_table_from_uri&lt;/code&gt; with &lt;code&gt;job_id_prefix&lt;/code&gt; set to include the object's &lt;code&gt;generation&lt;/code&gt;, so re-running for the same file version reuses the same job ID and avoids duplicate loads.</li><li>Calling &lt;code&gt;job.result()&lt;/code&gt; blocks until the load job finishes, then prints the row count for observability.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · main.py (Cloud Run function)</span></div><pre><code>import functions_framework
+from google.cloud import bigquery
+
+bq = bigquery.Client()
+
+@functions_framework.cloud_event
+def load_file(event):
+    data = event.data
+    uri = f"gs://{data['bucket']}/{data['name']}"
+    if not data["name"].endswith(".json"):
+        return
+    job = bq.load_table_from_uri(uri, "acme-data-dev.raw.orders_events",
+        job_id_prefix=f"load-{data['generation']}-",          # traceable, one per object version
+        job_config=bigquery.LoadJobConfig(source_format="NEWLINE_DELIMITED_JSON",
+                                          write_disposition="WRITE_APPEND"))
+    job.result()
+    print(f"loaded {uri} rows={job.output_rows}")</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This deploy script shows how to wire the function to a real GCS event trigger and how to create a Cloud Run job for batch work, both with the correct flags for region, runtime, and service account.</p><ol class="wl-steps"><li>&lt;code&gt;gcloud functions deploy&lt;/code&gt; with &lt;code&gt;--gen2&lt;/code&gt; deploys a second-generation Cloud Run function; &lt;code&gt;--trigger-event-filters&lt;/code&gt; tells Eventarc which event type and bucket to watch.</li><li>The &lt;code&gt;--service-account&lt;/code&gt; flag assigns a dedicated least-privilege identity instead of the broad default account.</li><li>&lt;code&gt;gcloud run jobs create&lt;/code&gt; registers a container image as a Cloud Run job; &lt;code&gt;--tasks=10&lt;/code&gt; runs ten parallel task instances and &lt;code&gt;--max-retries=2&lt;/code&gt; retries failed tasks automatically.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash · deploy.sh</span></div><pre><code>gcloud functions deploy load-file --gen2 --runtime=python312 --region=europe-west2 \
+  --source=. --entry-point=load_file --service-account=sa-loader@acme-data-dev.iam.gserviceaccount.com \
+  --trigger-event-filters="type=google.cloud.storage.object.v1.finalized" \
+  --trigger-event-filters="bucket=acme-lake-raw"
+
+gcloud run jobs create compact-files --image=europe-west2-docker.pkg.dev/acme/jobs/compact:1 \
+  --tasks=10 --max-retries=2 --region=europe-west2</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This Workflows YAML shows how to chain a BigQuery transform, an HTTP quality-check call, and a conditional error raise into a single serverless orchestration without a Composer cluster.</p><ol class="wl-steps"><li>The &lt;code&gt;transform&lt;/code&gt; step calls the BigQuery Jobs API directly using &lt;code&gt;googleapis.bigquery.v2.jobs.insert&lt;/code&gt; to run a stored procedure.</li><li>The &lt;code&gt;check&lt;/code&gt; step calls an external Cloud Run service over HTTPS using OIDC authentication, storing the response in variable &lt;code&gt;q&lt;/code&gt;.</li><li>The &lt;code&gt;decide&lt;/code&gt; step reads &lt;code&gt;q.body.passed&lt;/code&gt;; if the quality check failed, it raises an error that stops the workflow and surfaces in logs.</li><li>If all steps pass, the &lt;code&gt;done&lt;/code&gt; step returns &lt;code&gt;"ok"&lt;/code&gt;, signalling success to any caller.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">yaml · workflow.yaml</span></div><pre><code>main:
+  params: [args]
+  steps:
+    - transform:
+        call: googleapis.bigquery.v2.jobs.insert
+        args:
+          projectId: acme-data-dev
+          body:
+            configuration:
+              query: {query: "CALL marts.build_fct_orders()", useLegacySql: false}
+    - check:
+        call: http.post
+        args: {url: https://quality-checks-xyz.run.app/run, auth: {type: OIDC}}
+        result: q
+    - decide:
+        switch:
+          - condition: ${q.body.passed == false}
+            raise: "quality checks failed"
+    - done:
+        return: "ok"</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Idempotent Event-Driven Loader</h3><p>This simulation models what happens when Eventarc delivers the same GCS event twice. It uses an in-memory SQLite table as a stand-in for BigQuery and the generation number as a dedup key. Change DELIVER_DUPLICATE to False to see a clean single load.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Idempotent event-driven file loader
+# Models Eventarc at-least-once delivery and generation-based dedup.
+# Uses sqlite3 in place of BigQuery. No network or third-party packages.
+
+import sqlite3
+import json
+import hashlib
+
+# --- Setup: in-memory database as stand-in for BigQuery ---
+conn = sqlite3.connect(":memory:")
+conn.execute("""
+    CREATE TABLE orders_events (
+        job_id TEXT PRIMARY KEY,
+        order_id TEXT,
+        amount REAL,
+        loaded_at TEXT
+    )
+""")
+conn.execute("CREATE TABLE load_jobs (job_id TEXT PRIMARY KEY, status TEXT)")
+conn.commit()
+
+# --- Simulated GCS event payload ---
+event = {
+    "bucket": "acme-lake-raw",
+    "name": "orders/dt=2024-06-01/file.json",
+    "generation": "1717200000123456",  # unique per object version
+    "rows": [
+        {"order_id": "ORD-001", "amount": 49.99},
+        {"order_id": "ORD-002", "amount": 120.00},
+    ]
+}
+
+# Set to True to simulate Eventarc delivering the same event twice
+DELIVER_DUPLICATE = True
+
+def handle_event(ev):
+    """Idempotent loader: uses generation as dedup key."""
+    if not ev["name"].endswith(".json"):
+        print("Skipped: not a JSON file.")
+        return
+
+    # Build a stable job ID from bucket + name + generation
+    raw_key = f"{ev['bucket']}/{ev['name']}/{ev['generation']}"
+    job_id = "load-" + hashlib.md5(raw_key.encode()).hexdigest()[:12]
+
+    # Check if this job already ran (idempotency guard)
+    existing = conn.execute(
+        "SELECT status FROM load_jobs WHERE job_id = ?", (job_id,)
+    ).fetchone()
+
+    if existing:
+        print(f"[SKIP] Job {job_id} already completed ({existing[0]}). No duplicate load.")
+        return
+
+    # Simulate loading rows
+    from datetime import datetime
+    loaded_at = "2024-06-01T10:00:00Z"
+    for row in ev["rows"]:
+        conn.execute(
+            "INSERT INTO orders_events VALUES (?, ?, ?, ?)",
+            (job_id + "-" + row["order_id"], row["order_id"], row["amount"], loaded_at)
+        )
+    conn.execute("INSERT INTO load_jobs VALUES (?, ?)", (job_id, "DONE"))
+    conn.commit()
+    print(f"[LOADED] Job {job_id}: {len(ev['rows'])} rows inserted.")
+
+# --- Deliver event once (or twice if duplicate enabled) ---
+print("=== Delivery 1 ===")
+handle_event(event)
+
+if DELIVER_DUPLICATE:
+    print("=== Delivery 2 (duplicate from Eventarc) ===")
+    handle_event(event)
+
+# --- Show final table state ---
+print("\n--- orders_events table ---")
+for r in conn.execute("SELECT job_id, order_id, amount FROM orders_events"):
+    print(r)
+print(f"Total rows: {conn.execute('SELECT COUNT(*) FROM orders_events').fetchone()[0]}")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change DELIVER_DUPLICATE to False and rerun; observe that Delivery 2 disappears entirely from the output.</li><li>Add a third row to the rows list, then rerun; watch the total row count increase to three.</li><li>Change the generation value to a new number and rerun; notice a brand-new job ID loads the rows again.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: GCS trigger</div><p>Deploy the load function and upload a JSON file; confirm rows land in BigQuery.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Idempotency</div><p>Upload the same object twice and design a dedup strategy using the generation number.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Cloud Run job</div><p>Containerise a small compaction script and run it as a Cloud Run job with 5 tasks.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Workflow</div><p>Deploy the workflow and run it with gcloud workflows run; inspect step logs.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Architecture</div><p>Design an event-driven ingestion for 20 partner feeds using Eventarc, Cloud Run and Workflows, including DLQs and alerting.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Orchestrator choice</div><p>Write a decision matrix for Workflows vs Composer vs Cloud Scheduler + Cloud Run.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Long work in a function</div><p>Functions have request timeouts. Use Cloud Run jobs, Dataflow or a BigQuery job for heavy work.</p></div><div class="card mb-12"><div class="card-title">Default compute service account</div><p>It often has broad Editor rights. Create a dedicated service account per function.</p></div><div class="card mb-12"><div class="card-title">Assuming exactly-once events</div><p>Eventarc delivers at least once; handle duplicates.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Best option for a container that runs to completion in parallel tasks:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Cloud Run service</div><div class="quiz-opt" data-correct="true">B) Cloud Run job</div><div class="quiz-opt" data-correct="false">C) Pub/Sub</div><div class="quiz-opt" data-correct="false">D) Workflows</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Eventarc is used to:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Store files</div><div class="quiz-opt" data-correct="true">B) Route events to Cloud Run or functions</div><div class="quiz-opt" data-correct="false">C) Run SQL</div><div class="quiz-opt" data-correct="false">D) Manage IAM</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Workflows definitions are written in:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Python</div><div class="quiz-opt" data-correct="true">B) YAML or JSON</div><div class="quiz-opt" data-correct="false">C) Java</div><div class="quiz-opt" data-correct="false">D) HCL</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">A good idempotency key for a GCS object event is:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Current time</div><div class="quiz-opt" data-correct="true">B) Bucket + name + generation</div><div class="quiz-opt" data-correct="false">C) Random UUID</div><div class="quiz-opt" data-correct="false">D) Function name</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Cheaper orchestrator for simple API flows than Composer:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Dataproc</div><div class="quiz-opt" data-correct="true">B) Workflows</div><div class="quiz-opt" data-correct="false">C) Bigtable</div><div class="quiz-opt" data-correct="false">D) Dataplex</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Best option for a container that runs to completion in parallel tasks:</div><div class="answer-correct">B) Cloud Run job</div><p>Jobs run tasks to completion.</p><div class="answer-explain">Cloud Run jobs are designed for containers that run to completion, support parallel tasks (via the --tasks flag), and can run for up to 24 hours — exactly the batch use case described. A Cloud Run service stays alive waiting for HTTP requests, which is the wrong model for a finite batch workload.</div></div><div class="answer-item"><div class="answer-q">Q2: Eventarc is used to:</div><div class="answer-correct">B) Route events to Cloud Run or functions</div><p>Eventarc delivers events as CloudEvents.</p><div class="answer-explain">Eventarc is specifically the routing layer that listens to event sources and delivers those events to Cloud Run functions or services. It does not store files, run SQL, or manage IAM — those are the jobs of GCS, BigQuery, and IAM respectively.</div></div><div class="answer-item"><div class="answer-q">Q3: Workflows definitions are written in:</div><div class="answer-correct">B) YAML or JSON</div><p>Workflows uses YAML/JSON syntax.</p><div class="answer-explain">Workflows definitions are written in YAML or JSON. Python is used to write Cloud Run functions, Java is another runtime option, and HCL is Terraform's language — none of these are the Workflows definition language.</div></div><div class="answer-item"><div class="answer-q">Q4: A good idempotency key for a GCS object event is:</div><div class="answer-correct">B) Bucket + name + generation</div><p>The generation identifies a specific object version.</p><div class="answer-explain">The GCS generation number is a stable, unique identifier for a specific version of an object that does not change between retries. The current time and a random UUID both change on every call, creating new job IDs on retries and causing duplicate loads. The function name is the same for every invocation and cannot distinguish between files.</div></div><div class="answer-item"><div class="answer-q">Q5: Cheaper orchestrator for simple API flows than Composer:</div><div class="answer-correct">B) Workflows</div><p>Workflows is serverless and billed per step.</p><div class="answer-explain">Workflows is a lightweight serverless orchestrator suited for API-centric flows, and it costs far less than Cloud Composer because it does not run a persistent cluster. Dataproc is a Spark/Hadoop cluster service, Bigtable is a NoSQL database, and Dataplex is a data governance product — none are orchestrators.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Cloud Run vs Cloud Functions?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Functions are single-purpose code deployed from source; Cloud Run runs any container. Both scale to zero; functions now run on Cloud Run infrastructure.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you build event-driven ingestion on GCP?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>GCS or Pub/Sub events via Eventarc trigger a Cloud Run function that starts load jobs or Dataflow templates, with idempotency keys, retries and dead-letter topics.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>When would you pick Workflows over Composer?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>For API-centric, low-frequency or event-triggered flows without Python operators or complex backfills; Workflows has no always-on environment cost.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Cloud Run functions for event handlers</li><li class="obj-item">Cloud Run services for HTTP containers; jobs for batch</li><li class="obj-item">Eventarc routes GCS, Pub/Sub and audit events</li><li class="obj-item">Workflows orchestrates APIs serverlessly</li><li class="obj-item">Events are at least once: be idempotent</li><li class="obj-item">Use dedicated service accounts and timeouts</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>gcloud functions deploy --gen2</code></td><td>Deploy function</td></tr><tr><td><code>--trigger-event-filters</code></td><td>Eventarc filter</td></tr><tr><td><code>gcloud run deploy</code></td><td>Deploy service</td></tr><tr><td><code>gcloud run jobs create / execute</code></td><td>Batch job</td></tr><tr><td><code>gcloud workflows deploy</code></td><td>Deploy workflow</td></tr><tr><td><code>gcloud workflows run</code></td><td>Execute workflow</td></tr><tr><td><code>gcloud scheduler jobs create http</code></td><td>Cron trigger</td></tr><tr><td><code>functions_framework.cloud_event</code></td><td>Event handler decorator</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-08.html">← Day 8</a><a class="btn btn-primary next-btn" href="day-10.html">Day 10 — Governance &amp; Security: Dataplex, Data Catalog, KMS &amp; VPC Service Controls →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Max Cloud Run job task duration?", "a": "Up to 24 hours."}, {"q": "Event format used by Eventarc?", "a": "CloudEvents."}, {"q": "GCS event type for new files?", "a": "google.cloud.storage.object.v1.finalized."}, {"q": "Scale to zero?", "a": "Yes for Cloud Run services and functions."}, {"q": "Workflows billing?", "a": "Per executed step."}, {"q": "How to schedule a workflow?", "a": "Cloud Scheduler."}, {"q": "Dedup key for objects?", "a": "Bucket, name and generation."}, {"q": "Identity best practice?", "a": "One least-privilege service account per service."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-gcp';</script>
+</body></html>

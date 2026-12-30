@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Phase 21 Day 5 — Amazon Redshift | CDE</title><link rel="stylesheet" href="../assets/css/main.css?v=10"></head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 21 — AWS for Data Engineers</a><span class="sep">›</span><span class="current">Day 5</span></div>
+    <div class="topbar-right"><button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-21" data-day="day-05">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+  </div>
+  <div class="page">
+    <div class="meta-bar"><div class="meta-item">📅 <span>Day 5 of 10</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Amazon Redshift</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Cluster architecture, COPY command, distribution/sort keys, Spectrum, and Serverless</p>
+    <div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Learning Objectives</h2><ul><li>Understand Redshift architecture: leader node, compute nodes, slices</li>
+        <li>Load data with COPY command from S3</li>
+        <li>Choose distribution styles: KEY, EVEN, ALL</li>
+        <li>Set sort keys for query performance</li>
+        <li>Use Redshift Spectrum for querying S3 directly</li>
+        <li>Compare Redshift Provisioned vs Serverless</li></ul></div></div>
+    <div class="tab-pane" id="theory"><div class="section-block"><div class="section-heading">📚 Core Concepts</div><div class="card mb-12"><div class="card-title">Redshift Architecture</div><p>Columnar, MPP (massively parallel). Leader node: parses SQL, coordinates. Compute nodes: store data in slices, execute in parallel. Based on PostgreSQL (with limitations).</p></div>
+      <div class="card mb-12"><div class="card-title">COPY Command</div><p>Fastest way to load data. <code>COPY table FROM 's3://bucket/path' IAM_ROLE 'arn:...'</code>. Parallel load from multiple files. Supports CSV, Parquet, JSON. Always prefer COPY over INSERT.</p></div>
+      <div class="card mb-12"><div class="card-title">Distribution &amp; Sort Keys</div><p><strong>KEY</strong>: rows with same key → same node (great for joins). <strong>EVEN</strong>: round-robin (default). <strong>ALL</strong>: full copy on every node (small dimension tables). Sort key: determines physical row order for range-restricted scans.</p></div>
+      <div class="card mb-12"><div class="card-title">Spectrum &amp; Serverless</div><p><strong>Spectrum</strong>: query S3 data from Redshift using external tables (no loading). <strong>Serverless</strong>: auto-scaled, pay-per-query Redshift — no cluster management. Best for variable workloads.</p></div></div></div>
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────────── Amazon Redshift Architecture ──────────────────────┐
+│                                                                 │
+│  ┌─── Redshift Cluster ─────────────────────────────────────┐  │
+│  │  Leader Node (query planning, result aggregation)         │  │
+│  │       │                                                    │  │
+│  │       ├── Compute Node 1 (slices → local SSD)             │  │
+│  │       ├── Compute Node 2 (slices → local SSD)             │  │
+│  │       └── Compute Node N (slices → local SSD)             │  │
+│  └───────────────────────────────────────────────────────────┘  │
+│                                                                 │
+│  ┌─── Redshift Serverless ───────────────────────────────────┐  │
+│  │  No cluster management — auto-scales on demand             │  │
+│  │  Pay per RPU-hour (Redshift Processing Units)              │  │
+│  └───────────────────────────────────────────────────────────┘  │
+│                                                                 │
+│  Data Loading:                                                  │
+│  S3 ──COPY──▶ Redshift  (fastest: Parquet, parallel)           │
+│  Redshift Spectrum: query S3 directly via external tables       │
+│                                                                 │
+│  Key Design: DISTKEY (join perf) + SORTKEY (range perf)        │
+└─────────────────────────────────────────────────────────────────┘
+</pre></div></div></div>
+    <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+      <div class="code-block"><div class="code-header"><span>Redshift DDL &amp; COPY</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>-- Create table with distribution and sort keys
+CREATE TABLE fct_orders (
+    order_id       BIGINT IDENTITY(1,1),
+    customer_id    INTEGER NOT NULL,
+    order_date     DATE NOT NULL,
+    amount         DECIMAL(12,2),
+    status         VARCHAR(20),
+    region         VARCHAR(50)
+)
+DISTSTYLE KEY
+DISTKEY (customer_id)
+SORTKEY (order_date);
+
+-- COPY from S3 (parallel bulk load)
+COPY fct_orders
+FROM 's3://my-data-lake/processed/orders/'
+IAM_ROLE 'arn:aws:iam::123456:role/RedshiftS3Access'
+FORMAT AS PARQUET;
+
+-- Redshift Spectrum: query S3 via Glue Catalog
+CREATE EXTERNAL SCHEMA lake_schema
+FROM DATA CATALOG DATABASE 'data_lake_db'
+IAM_ROLE 'arn:aws:iam::123456:role/SpectrumRole';
+
+-- Join internal + external tables
+SELECT r.customer_id, r.amount, s.name
+FROM fct_orders r
+JOIN lake_schema.dim_customers s
+  ON r.customer_id = s.id
+WHERE r.order_date &gt;= '2024-01-01';</code></pre></div>
+      <div class="code-block"><div class="code-header"><span>Python + Redshift Connector</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>import redshift_connector
+import pandas as pd
+
+conn = redshift_connector.connect(
+    host='workgroup.123.us-east-1.redshift-serverless.amazonaws.com',
+    port=5439,
+    database='analytics',
+    user='admin',
+    password='***'  # Use Secrets Manager in production
+)
+
+cursor = conn.cursor()
+cursor.execute("""
+    SELECT region, DATE_TRUNC('month', order_date) as month,
+           SUM(amount) as revenue, COUNT(*) as orders
+    FROM fct_orders
+    WHERE order_date &gt;= '2024-01-01'
+    GROUP BY 1, 2 ORDER BY 1, 2
+""")
+df = cursor.fetch_dataframe()
+print(df.head())
+
+# UNLOAD large results to S3
+cursor.execute("""
+    UNLOAD ('SELECT * FROM fct_orders')
+    TO 's3://exports/orders_2024_'
+    IAM_ROLE 'arn:aws:iam::123456:role/RedshiftS3Access'
+    FORMAT PARQUET PARALLEL ON;
+""")
+conn.close()</code></pre></div></div></div>
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+      <div class="card mb-12"><div class="card-title">Exercise 1: Create Redshift Serverless</div><p>Set up Redshift Serverless (free trial). Create a database and schema. Load sample data using COPY from S3. Run analytical queries and examine query execution plans.</p></div>
+      <div class="card mb-12"><div class="card-title">Exercise 2: Table Design</div><p>Create tables with different distribution styles (KEY, EVEN, ALL). Load identical data. Run joins and compare query plans. Identify when each distribution is optimal.</p></div>
+      <div class="card mb-12"><div class="card-title">Exercise 3: Spectrum Integration</div><p>Create an external schema from Glue Catalog. Query S3 data via Spectrum. Join external (S3) with internal (Redshift) tables. Measure performance difference.</p></div>
+      <div class="card mb-12"><div class="card-title">Exercise 4: Python Reporting</div><p>Connect from Python using redshift-connector. Execute analytical queries, load results into DataFrames. Build a simple automated report that runs queries and exports CSV/Excel.</p></div></div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Assignments</div>
+      <div class="card mb-12"><div class="card-title">Assignment 1: Star Schema Warehouse</div><p>Design a star schema (1 fact + 4 dimensions) in Redshift. Choose optimal DISTKEY/SORTKEY for each table. Load data from S3 via COPY. Validate with analytical queries joining all tables.</p></div>
+      <div class="card mb-12"><div class="card-title">Assignment 2: Redshift vs Athena Benchmark</div><p>Run 10 identical analytical queries on both services (same data). Compare: query time, cost, concurrency handling. Produce a decision guide on when to use each.</p></div></div></div>
+    <div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Redshift is:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Row-based OLTP</div><div class="quiz-opt" data-correct="true">B) Columnar MPP data warehouse</div><div class="quiz-opt" data-correct="false">C) Object storage</div><div class="quiz-opt" data-correct="false">D) NoSQL database</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">The COPY command:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Is slower than INSERT</div><div class="quiz-opt" data-correct="true">B) Loads data in parallel from S3 (fastest ingestion method)</div><div class="quiz-opt" data-correct="false">C) Creates tables</div><div class="quiz-opt" data-correct="false">D) Queries data</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">KEY distribution style:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Distributes randomly</div><div class="quiz-opt" data-correct="true">B) Places rows with the same key on the same node (collocates join partners)</div><div class="quiz-opt" data-correct="false">C) Copies to all nodes</div><div class="quiz-opt" data-correct="false">D) Sorts data</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Redshift Spectrum:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Loads data into Redshift</div><div class="quiz-opt" data-correct="true">B) Queries S3 data directly using external tables (no data movement)</div><div class="quiz-opt" data-correct="false">C) Creates backups</div><div class="quiz-opt" data-correct="false">D) Monitors clusters</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Redshift Serverless:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Requires cluster management</div><div class="quiz-opt" data-correct="true">B) Auto-scales with no cluster to manage (pay per query)</div><div class="quiz-opt" data-correct="false">C) Is free</div><div class="quiz-opt" data-correct="false">D) Only works with CSV</div></div></div>
+      <div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+      <div class="quiz-result" id="quizResult"></div></div>
+    <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>      <div class="answer-item"><div class="answer-q">Q1: Redshift is:</div><div class="answer-correct">✅ B) Columnar MPP data warehouse</div></div>
+      <div class="answer-item"><div class="answer-q">Q2: The COPY command:</div><div class="answer-correct">✅ B) Loads data in parallel from S3 (fastest ingestion method)</div></div>
+      <div class="answer-item"><div class="answer-q">Q3: KEY distribution style:</div><div class="answer-correct">✅ B) Places rows with the same key on the same node (collocates join partners)</div></div>
+      <div class="answer-item"><div class="answer-q">Q4: Redshift Spectrum:</div><div class="answer-correct">✅ B) Queries S3 data directly using external tables (no data movement)</div></div>
+      <div class="answer-item"><div class="answer-q">Q5: Redshift Serverless:</div><div class="answer-correct">✅ B) Auto-scales with no cluster to manage (pay per query)</div></div>
+</div>
+    <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Production use?<span class="iq-arrow">▶</span></div><div class="iq-body">Trade-offs and patterns.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases?<span class="iq-arrow">▶</span></div><div class="iq-body">Failure modes.</div></div></div>
+    <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Wrong distribution key choice</div><p>Poor DISTKEY causes data skew — one node holds 90% of rows. Choose the column used most in JOINs with high cardinality. Check SVV_TABLE_INFO for skew analysis.</p></div><div class="card mb-12"><div class="card-title">🚫 INSERT instead of COPY for bulk loads</div><p>Row-by-row INSERT is 100x slower than COPY from S3. COPY loads in parallel across all slices and handles compression. Always stage in S3 first, then COPY.</p></div><div class="card mb-12"><div class="card-title">🚫 Not running VACUUM and ANALYZE</div><p>After updates/deletes, dead rows accumulate (bloat). VACUUM reclaims space; ANALYZE updates statistics. Schedule both regularly or enable auto-maintenance.</p></div><div class="card mb-12"><div class="card-title">🚫 Over-provisioning cluster for small workloads</div><p>Large clusters for small data waste money. Start with Serverless or the smallest provisioned option. Monitor CloudWatch metrics. Scale only when queries are consistently slow.</p></div></div>
+    <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Redshift is a columnar MPP warehouse — optimized for complex analytics on structured data at petabyte scale</li><li class="obj-item">COPY from S3 is the fastest bulk-loading method — parallel, compressed, millions of rows in minutes</li><li class="obj-item">Table design matters: DISTKEY (join colocation), SORTKEY (range query speed), compression (storage savings)</li><li class="obj-item">Redshift Spectrum queries S3 without loading — combine hot Redshift data with cold S3 archive seamlessly</li><li class="obj-item">Serverless eliminates cluster management — auto-scales, pay per RPU-second, ideal for variable workloads</li></ul></div></div>
+    <div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / Concept</th><th>Description</th></tr><tr><td>COPY FROM s3://</td><td>Bulk load from S3 (fastest method)</td></tr><tr><td>UNLOAD TO s3://</td><td>Export results to S3 in parallel</td></tr><tr><td>DISTKEY (col)</td><td>Co-locate rows for join performance</td></tr><tr><td>SORTKEY (col)</td><td>Optimize range scans on column</td></tr><tr><td>DISTSTYLE ALL</td><td>Replicate small tables to all nodes</td></tr><tr><td>Spectrum</td><td>Query S3 via Glue Catalog externally</td></tr><tr><td>VACUUM</td><td>Reclaim space after deletes</td></tr><tr><td>ANALYZE</td><td>Update query planner statistics</td></tr><tr><td>Serverless (RPU)</td><td>Auto-scaling pay-per-use mode</td></tr><tr><td>WLM</td><td>Workload management / query queues</td></tr></table></div></div>
+    <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button></div></div>
+      <div class="fc-item" data-front="Redshift architecture?" data-back="MPP: Leader node plans queries, Compute nodes execute in parallel. Each node has slices. Data distributed via DISTKEY. Columnar storage with automatic compression."></div>
+      <div class="fc-item" data-front="DISTKEY vs SORTKEY?" data-back="DISTKEY: which node stores rows (optimize joins). SORTKEY: row order within slice (optimize range filters). Both critical for performance."></div>
+      <div class="fc-item" data-front="What is Redshift Spectrum?" data-back="Query S3 data directly using Glue Catalog schemas. No loading needed. Join S3 (cold) with Redshift (hot) data seamlessly."></div>
+      <div class="fc-item" data-front="COPY vs INSERT?" data-back="COPY: parallel bulk from S3, uses all slices, handles compression. 100-1000x faster. Always use COPY for bulk loads."></div>
+      <div class="fc-item" data-front="Provisioned vs Serverless?" data-back="Provisioned: fixed cluster, steady cost. Serverless: auto-scales, pay per RPU-second, no management. Both support same SQL."></div>
+      <div class="fc-item" data-front="What is VACUUM?" data-back="Reclaims space from deleted rows, re-sorts per SORTKEY. Essential after bulk updates/deletes. Auto-vacuum handles most cases now."></div></div>
+    
+    <div class="day-nav"><a href="day-04.html" class="btn btn-ghost prev-btn">← Day 4</a><a href="day-06.html" class="btn btn-primary next-btn">Day 6 →</a></div>
+  </div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Redshift architecture?", "a": "Leader node (SQL parsing) + compute nodes (parallel execution on slices), columnar MPP"}, {"q": "COPY vs INSERT?", "a": "COPY: parallel bulk load from S3 (fast). INSERT: row-by-row (very slow for bulk)"}, {"q": "Distribution KEY?", "a": "Rows with same key on same node — eliminates network shuffles for joins"}, {"q": "Sort key purpose?", "a": "Physical row ordering — enables range-restricted scans (WHERE date > X)"}, {"q": "Spectrum?", "a": "Query S3 from Redshift using external tables — no data loading required"}, {"q": "Redshift vs Athena?", "a": "Redshift: persistent warehouse, complex joins/aggregations. Athena: ad-hoc serverless"}, {"q": "Serverless benefit?", "a": "No cluster management, auto-scales, pay per query — ideal for variable workloads"}, {"q": "Vacuum and Analyze?", "a": "VACUUM: reclaims space after deletes. ANALYZE: updates statistics for query optimizer"}];</script>
+<script src="../assets/js/curricula.js?v=10"></script>
+<script src="../assets/js/app.js?v=10"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-21';</script>
+</body></html>

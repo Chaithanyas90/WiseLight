@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 21 Day 10 — Mini Project: Build an AWS Data Platform | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=3" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 21 — AWS for Data Engineers</a><span class="sep">›</span><span class="current">Day 10</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-10" data-phase="phase-21" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 10 of 10</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 10 — Mini Project: Build an AWS Data Platform</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">End-to-end: S3 lake + Glue ETL + Athena queries + Redshift warehouse + orchestration</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+<button class="tab-btn" data-tab="resources">📚 Resources</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">You have learned S3, Glue, Athena, Redshift, Lambda, and Step Functions as separate tools. Now you need to wire them into one working pipeline that takes raw files and delivers clean, queryable data to analysts.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect every AWS data service into a single end-to-end platform.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a three-zone S3 data lake</strong>Separating raw, processed, and curated zones gives you clear data lineage and quality checkpoints.</div></div>
+<div class="obj-item"><span class="obj-icon">⚙️</span><div class="obj-text"><strong>Build Glue ETL jobs for transformation</strong>Converting CSV files to partitioned Parquet makes downstream queries faster and cheaper.</div></div>
+<div class="obj-item"><span class="obj-icon">🔗</span><div class="obj-text"><strong>Orchestrate the pipeline with Step Functions</strong>Chaining Lambda, Glue, and Athena steps in one workflow removes manual hand-offs between services.</div></div>
+<div class="obj-item"><span class="obj-icon">🔒</span><div class="obj-text"><strong>Apply least-privilege IAM and governance</strong>Scoping each service role to only what it needs prevents accidental data exposure or deletion.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🗺️ Three-Zone Data Lake Architecture</div>
+<p>Every file travels through three S3 zones — raw, processed, and curated — each serving a distinct stage of data readiness.</p>
+<ul class="wl-points"><li><strong>Raw zone</strong> stores data exactly as it arrived — no changes, no deletions, ever.</li><li><strong>Processed zone</strong> holds cleaned, deduplicated, Parquet-formatted data partitioned by date.</li><li><strong>Curated zone</strong> contains aggregated, business-ready tables ready for Redshift or Athena views.</li><li><strong>Permanent record</strong> — data never leaves an earlier zone, so every stage is always recoverable.</li><li><strong>Reprocessing</strong> is always possible from raw if a transformation bug corrupts the processed zone.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Zone</th><th>Contents</th><th>Primary Consumer</th></tr><tr><td>Raw</td><td>Original files, untouched</td><td>Reprocessing pipelines</td></tr><tr><td>Processed</td><td>Parquet, deduplicated, partitioned by <code>year/month/day</code></td><td>Athena ad-hoc queries</td></tr><tr><td>Curated</td><td>Pre-aggregated business tables</td><td>Redshift, BI dashboards</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a hospital: patients arrive at reception (raw), are assessed and stabilised (processed), then moved to the right ward (curated). The analogy breaks down because data never leaves the earlier zone — every zone is a permanent record.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Ingestion and Processing Layer</div>
+<p>Data enters via batch S3 uploads or Kinesis Firehose streaming, and an S3 event notification triggers the processing pipeline automatically.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">text · syntax</span><button class="code-copy">📋 Copy</button></div><pre>1. File lands in s3://bucket_name/raw/
+2. S3 event triggers Lambda validator      # schema validation
+3. Lambda starts a Step Functions execution
+4. Step Functions runs the Glue ETL job    # dedup, cast, partition
+5. Parquet output written to s3://bucket_name/processed/</pre></div>
+<ul class="wl-points"><li><strong>S3 event notification</strong> fires the moment a new file lands, removing the need for polling.</li><li><strong>Lambda schema validation</strong> checks that required columns exist and data types match before any ETL runs.</li><li><strong>Glue ETL job</strong> reads raw CSV, removes duplicates, casts data types, and writes partitioned Parquet.</li><li><strong>Partitioning by year/month/day</strong> means Athena only scans the date ranges a query actually needs, cutting cost and time.</li><li><strong>Two ingestion paths</strong> — batch file upload and Kinesis Firehose streaming — both converge on the same S3 raw zone.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Skipping schema validation in Lambda means malformed files silently reach Glue, producing corrupt Parquet output that is hard to trace back to the original bad record.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📊 Serving Layer: Athena vs Redshift</div>
+<p>Athena queries Parquet directly on S3 for ad-hoc exploration, while Redshift stores pre-aggregated data on its own cluster for fast repeated dashboard queries.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Redshift: load curated data from S3
+COPY target_table
+FROM 's3://bucket_name/curated/table_name/'
+IAM_ROLE 'arn:aws:iam::account_id:role/role_name'
+FORMAT AS PARQUET;</pre></div>
+<ul class="wl-points"><li><strong>Athena</strong> reads Parquet directly from S3 — no cluster to manage, pay only per query scanned.</li><li><strong>Glue Crawler</strong> scans the processed zone and registers column names and types in the Glue Data Catalog for Athena.</li><li><strong>Redshift COPY command</strong> reads Parquet files from S3 in parallel, loading them into columnar storage on the cluster.</li><li><strong>Repeated dashboard queries</strong> are fast on Redshift because data is already loaded — no re-scanning S3 each time.</li><li><strong>Glue Data Catalog</strong> acts as the shared schema registry used by both Athena and Glue ETL jobs.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Service</th><th>Best For</th><th>Data Location</th><th>Cost Model</th></tr><tr><td>Athena</td><td>Ad-hoc SQL exploration</td><td>Parquet on S3</td><td>Per TB scanned</td></tr><tr><td>Redshift</td><td>Production BI dashboards</td><td>Columnar cluster storage</td><td>Per cluster-hour</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Use Athena for exploration and Redshift for production dashboards. Running heavy BI queries directly on Athena can become expensive if analysts run them hundreds of times per day.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🎻 Orchestration with Step Functions</div>
+<p>Step Functions chains AWS service calls — validate, crawl, transform, load — into a reliable sequence defined as a JSON state machine.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">json · syntax</span><button class="code-copy">📋 Copy</button></div><pre>{
+  "Comment": "ETL pipeline state machine",
+  "StartAt": "ValidateSchema",
+  "States": {
+    "ValidateSchema": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:region:account_id:function:function_name",
+      "Next": "RunGlueJob"
+    },
+    "RunGlueJob": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": { "JobName": "glue_job_name" },
+      "End": true
+    }
+  }
+}</pre></div>
+<ul class="wl-points"><li><strong>State machine</strong> is a JSON document that defines each pipeline step and the transitions between them.</li><li><strong>Automatic retries</strong> — if one step fails, Step Functions retries it and records exactly where the failure occurred.</li><li><strong>No manual polling</strong> — Step Functions handles waiting for Glue to finish before starting the next step.</li><li><strong>Supported integrations</strong> include Lambda, Glue jobs, Athena queries, and SNS notifications, all in one workflow.</li><li><strong>Failure visibility</strong> is immediate in the Step Functions console, unlike loose scripts where errors go unnoticed.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>A pipeline without orchestration is a collection of scripts, not a platform. Silent failures go unnoticed until an analyst reports missing data — sometimes days later.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🛡️ Governance, Security, and Cost Control</div>
+<p>IAM least privilege, Lake Formation access control, and budget alerts must be designed in from the start, not added after the platform is built.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Terraform: AWS Budget alert
+resource "aws_budgets_budget" "cost_alert" {
+  name         = "budget_name"
+  budget_type  = "COST"
+  limit_amount = "25"          # alert threshold in USD
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+}</pre></div>
+<ul class="wl-points"><li><strong>IAM least privilege</strong> — each service gets its own role with only the permissions it needs, nothing more.</li><li><strong>Glue role</strong> can read raw S3 and write processed S3, but cannot touch Redshift.</li><li><strong>Lambda role</strong> can write to S3 and start Step Functions, but nothing else.</li><li><strong>Lake Formation</strong> adds column-level and row-level access control on top of S3 and the Glue Catalog for specific teams.</li><li><strong>Budget alerts</strong> should be set at $25, $50, and $100 thresholds before creating any resource.</li><li><strong>Infrastructure as code</strong> via Terraform or CloudFormation makes every environment reproducible with a full version history.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Concern</th><th>Tool</th><th>What It Controls</th></tr><tr><td>Identity</td><td>IAM roles</td><td>Which service can call which API</td></tr><tr><td>Data access</td><td>Lake Formation</td><td>Column-level and row-level permissions on catalog tables</td></tr><tr><td>Spend</td><td>AWS Budgets</td><td>Alerts at <code>$25</code>, <code>$50</code>, <code>$100</code> monthly thresholds</td></tr><tr><td>Reproducibility</td><td>Terraform / CloudFormation</td><td>All infrastructure defined and versioned as code</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>A forgotten EMR cluster or Kinesis stream can accumulate charges overnight. Always set budget alerts before you create any resource, not after you notice an unexpected bill.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Raw zone</dt><dd>The S3 prefix that stores data exactly as it arrived, with no modifications, as a permanent source of truth.</dd><dt>Processed zone</dt><dd>The S3 prefix holding cleaned, deduplicated, Parquet-formatted data partitioned by date for efficient querying.</dd><dt>Curated zone</dt><dd>The S3 prefix containing pre-aggregated, business-ready tables loaded into Redshift or exposed via Athena views.</dd><dt>State machine</dt><dd>A Step Functions JSON definition that describes each pipeline step, its order, retry rules, and failure handling.</dd><dt>Glue Crawler</dt><dd>An AWS Glue process that scans S3 files, infers column names and types, and registers the schema in the Data Catalog.</dd><dt>Least privilege</dt><dd>An IAM principle where each role is granted only the minimum permissions required to perform its specific task.</dd><dt>Lake Formation</dt><dd>An AWS service that adds fine-grained access control on top of S3 and the Glue Catalog, down to column level.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgf30f0at dgf30f0ad" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgf30f0at">AWS Data Platform Data Flow</title><desc id="dgf30f0ad">Data moves left to right through ingestion, processing, and serving layers, with governance applied across all zones.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">S3 Raw Zone</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Original files, no</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">changes</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Glue ETL</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Clean, dedup,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">Parquet</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">S3 Processed</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Partitioned Parquet</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">files</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Athena/Redshift</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">Ad-hoc SQL and BI</text></g></svg><figcaption><strong>AWS Data Platform Data Flow.</strong> Data moves left to right through ingestion, processing, and serving layers, with governance applied across all zones.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────────── Mini Project: AWS Data Platform Architecture ──────┐
+│                                                                 │
+│  ┌─── Ingestion Layer ───────────────────────────────────────┐ │
+│  │  API/Files → S3 raw/    │  Kinesis → Firehose → S3 raw/  │ │
+│  └─────────────────────────┴─────────────────────────────────┘ │
+│                        │                                        │
+│                        ▼                                        │
+│  ┌─── Processing Layer ──────────────────────────────────────┐ │
+│  │  S3 Event → Lambda (validate)                              │ │
+│  │  Step Functions → Glue ETL (clean, transform, partition)   │ │
+│  │  Output: S3 processed/ (Parquet, partitioned)              │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│                        │                                        │
+│                        ▼                                        │
+│  ┌─── Serving Layer ─────────────────────────────────────────┐ │
+│  │  Athena (ad-hoc SQL) │ Redshift (dashboards, BI)          │ │
+│  │  QuickSight (visualizations) │ API Gateway (data APIs)     │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│                                                                 │
+│  Cross-cutting: IAM │ Lake Formation │ CloudWatch │ CloudTrail  │
+└─────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does the raw zone store data without any transformation, even if the data contains errors?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>The raw zone is your permanent source of truth. If a transformation bug corrupts the processed zone, you can reprocess from raw without going back to the original source system. Changing raw data would destroy that safety net.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This Terraform file provisions the core infrastructure — S3 bucket, lifecycle rules, Glue catalog, crawler, and Lambda — as code rather than manual console clicks, making the platform reproducible across environments.</p><ol class="wl-steps"><li>The S3 bucket is created with an environment-specific name, and a lifecycle rule automatically moves raw files to cheaper storage classes after 30 and 90 days.</li><li>The Glue catalog database and crawler are declared together; the crawler points at the processed S3 prefix and runs on a daily schedule to keep table schemas up to date.</li><li>The Lambda function is defined with its runtime, memory, timeout, and the S3 location of its deployment package, so the validator is deployed consistently every time.</li></ol></div><div class="code-block"><div class="code-header"><span>Terraform: AWS Data Platform Infrastructure</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># main.tf — Data Platform Infrastructure
+provider "aws" { region = "us-east-1" }
+
+# S3 Data Lake with zones
+resource "aws_s3_bucket" "data_lake" {
+  bucket = "company-data-lake-${var.environment}"
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "lifecycle" {
+  bucket = aws_s3_bucket.data_lake.id
+  rule {
+    id     = "archive-raw"
+    status = "Enabled"
+    filter { prefix = "raw/" }
+    transition { days = 30; storage_class = "STANDARD_IA" }
+    transition { days = 90; storage_class = "GLACIER" }
+  }
+}
+
+# Glue Catalog Database
+resource "aws_glue_catalog_database" "lake_db" {
+  name = "data_lake_${var.environment}"
+}
+
+# Glue Crawler
+resource "aws_glue_crawler" "raw_crawler" {
+  name          = "raw-data-crawler"
+  role          = aws_iam_role.glue_role.arn
+  database_name = aws_glue_catalog_database.lake_db.name
+  s3_target { path = "s3://${aws_s3_bucket.data_lake.id}/processed/" }
+  schedule      = "cron(0 6 * * ? *)"
+}
+
+# Lambda for validation
+resource "aws_lambda_function" "validator" {
+  function_name = "data-validator"
+  runtime       = "python3.11"
+  handler       = "handler.lambda_handler"
+  role          = aws_iam_role.lambda_role.arn
+  s3_bucket     = aws_s3_bucket.data_lake.id
+  s3_key        = "code/validator.zip"
+  timeout       = 300
+  memory_size   = 512
+}</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This Python class wraps the three core pipeline actions — ingest, process, and query — into a single reusable object, showing how boto3 calls chain together in a real orchestration script.</p><ol class="wl-steps"><li>The constructor creates boto3 clients for S3, Glue, and Athena once, and stores the bucket name so every method uses the same target.</li><li>The ingest method builds a Hive-style partition key from the current UTC timestamp and uploads the file to the correct raw prefix automatically.</li><li>The process method starts a named Glue job run and returns the run ID so the caller can poll for completion or pass it to Step Functions.</li><li>The query method submits a SQL string to Athena with an output location for results and returns the execution ID for later retrieval.</li></ol></div><div class="code-block"><div class="code-header"><span>Pipeline Orchestration Script</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>import boto3, json
+from datetime import datetime
+
+class DataPlatform:
+    """Orchestrate the full data platform pipeline."""
+
+    def __init__(self, env='dev'):
+        self.s3 = boto3.client('s3')
+        self.glue = boto3.client('glue')
+        self.athena = boto3.client('athena')
+        self.bucket = f'company-data-lake-{env}'
+
+    def ingest(self, source_file, source_name):
+        """Upload raw data with time partitioning."""
+        now = datetime.utcnow()
+        key = f"raw/{source_name}/year={now.year}/month={now.month:02d}/day={now.day:02d}/{source_file.split('/')[-1]}"
+        self.s3.upload_file(source_file, self.bucket, key)
+        return f"s3://{self.bucket}/{key}"
+
+    def process(self, job_name):
+        """Trigger Glue ETL job."""
+        run = self.glue.start_job_run(JobName=job_name)
+        return run['JobRunId']
+
+    def query(self, sql, database='data_lake_dev'):
+        """Run Athena query and return results."""
+        response = self.athena.start_query_execution(
+            QueryString=sql,
+            QueryExecutionContext={'Database': database},
+            ResultConfiguration={
+                'OutputLocation': f's3://{self.bucket}/query-results/'
+            }
+        )
+        return response['QueryExecutionId']
+
+# Usage
+platform = DataPlatform('dev')
+platform.ingest('/data/sales.csv', 'sales')
+platform.process('sales-etl-job')
+qid = platform.query("SELECT count(*) FROM processed_sales")</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate a Three-Zone Data Pipeline</h3><p>This simulation runs entirely in memory using sqlite3 and Python's standard library. It models the raw-to-processed-to-curated flow, including schema validation, deduplication, Parquet-style partitioning metadata, and a final aggregation load. Change the DUPLICATE_RATE or add extra rows to the RAW_DATA list to see how the pipeline handles different inputs.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Three-zone AWS data pipeline (no cloud services required)
+# Demonstrates: ingestion, validation, deduplication, partitioning, aggregation
+
+import sqlite3, csv, io, json, hashlib
+from datetime import datetime
+from collections import defaultdict
+
+# --- Seed data: raw sales records (some duplicates) ---
+RAW_DATA = [
+    {"id": "1", "order_id": "O001", "product": "Widget", "amount": "120.00", "date": "2024-03-15"},
+    {"id": "2", "order_id": "O002", "product": "Gadget", "amount": "85.50",  "date": "2024-03-15"},
+    {"id": "3", "order_id": "O001", "product": "Widget", "amount": "120.00", "date": "2024-03-15"},  # duplicate
+    {"id": "4", "order_id": "O003", "product": "Widget", "amount": "200.00", "date": "2024-03-16"},
+    {"id": "5", "order_id": "O004", "product": "Gadget", "amount": "bad",    "date": "2024-03-16"},  # bad amount
+    {"id": "6", "order_id": "O005", "product": "Gadget", "amount": "95.00",  "date": "2024-03-16"},
+]
+
+REQUIRED_COLUMNS = {"order_id", "product", "amount", "date"}
+
+# --- Zone 1: Raw (store as-is) ---
+print("=== ZONE 1: RAW INGESTION ===")
+raw_zone = list(RAW_DATA)  # no changes
+print(f"  Files landed in raw/: {len(raw_zone)} records")
+
+# --- Zone 2: Processed (validate, deduplicate, type-cast, partition) ---
+print("\n=== ZONE 2: PROCESSING (Glue ETL simulation) ===")
+
+processed = []
+rejected = []
+seen_hashes = set()
+
+for row in raw_zone:
+    # Schema validation (Lambda step)
+    if not REQUIRED_COLUMNS.issubset(row.keys()):
+        rejected.append({**row, "reason": "missing columns"})
+        continue
+    # Type validation
+    try:
+        amount = float(row["amount"])
+    except ValueError:
+        rejected.append({**row, "reason": "invalid amount"})
+        continue
+    # Deduplication by order_id fingerprint
+    fingerprint = hashlib.md5(row["order_id"].encode()).hexdigest()
+    if fingerprint in seen_hashes:
+        rejected.append({**row, "reason": "duplicate order_id"})
+        continue
+    seen_hashes.add(fingerprint)
+    # Partition metadata (Hive-style)
+    d = datetime.strptime(row["date"], "%Y-%m-%d")
+    processed.append({
+        "order_id": row["order_id"],
+        "product": row["product"],
+        "amount": amount,
+        "year": d.year, "month": d.month, "day": d.day
+    })
+
+print(f"  Accepted: {len(processed)} records")
+print(f"  Rejected: {len(rejected)} records")
+for r in rejected:
+    print(f"    - order {r.get('order_id','?')}: {r['reason']}")
+
+# --- Zone 3: Curated (aggregate into Redshift-style table via sqlite3) ---
+print("\n=== ZONE 3: CURATED (Redshift COPY simulation) ===")
+
+con = sqlite3.connect(":memory:")
+con.execute("CREATE TABLE processed_sales (order_id TEXT, product TEXT, amount REAL, year INT, month INT, day INT)")
+con.execute("CREATE TABLE daily_product_sales (date TEXT, product TEXT, total_amount REAL, order_count INT)")
+
+for row in processed:
+    con.execute("INSERT INTO processed_sales VALUES (?,?,?,?,?,?)",
+                (row["order_id"], row["product"], row["amount"], row["year"], row["month"], row["day"]))
+
+# Aggregation query (Athena view equivalent)
+con.execute("""
+    INSERT INTO daily_product_sales
+    SELECT printf('%04d-%02d-%02d', year, month, day) AS date,
+           product,
+           SUM(amount) AS total_amount,
+           COUNT(*) AS order_count
+    FROM processed_sales
+    GROUP BY date, product
+""")
+con.commit()
+
+print("  Daily product sales loaded into curated table:")
+for row in con.execute("SELECT * FROM daily_product_sales ORDER BY date, product"):
+    print(f"    {row[0]} | {row[1]:&lt;8} | total=${row[2]:.2f} | orders={row[3]}")
+
+print("\n=== PIPELINE COMPLETE ===")
+print(f"  Raw records   : {len(raw_zone)}")
+print(f"  Processed     : {len(processed)}")
+print(f"  Curated rows  : {con.execute('SELECT COUNT(*) FROM daily_product_sales').fetchone()[0]}")
+con.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a row with a missing 'product' key to RAW_DATA and watch the schema validator reject it.</li><li>Change one amount value to '0' or '-50.00' to see how the pipeline handles edge-case numbers.</li><li>Add a third product name to RAW_DATA and observe a new row appear in the curated sales table.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Set Up Data Lake Structure</div><p>Create S3 bucket with raw/processed/curated prefixes. Enable versioning and encryption. Set lifecycle rules. Upload sample datasets (CSV/JSON) with Hive partitioning.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Build the Processing Layer</div><p>Create Lambda validator (schema check) + Glue ETL job (CSV→Parquet, dedup, partition). Wire with Step Functions. Test end-to-end: upload file → processed output appears.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Serving Layer</div><p>Run Crawler on processed data. Query with Athena. Create views for common aggregations. Set up a Redshift Serverless endpoint and load curated data via Spectrum or COPY.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Governance &amp; Monitoring</div><p>Set up Lake Formation permissions, CloudWatch alarms for pipeline failures, CloudTrail for audit. Create a dashboard showing: files ingested, jobs run, query costs, error rate.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Full Platform Build</div><p>Build the complete platform: S3 (3 zones) + Lambda (validate) + Glue (ETL) + Athena (query) + Lake Formation (governance). Deploy with Terraform. Document architecture with diagrams.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Cost &amp; Performance Report</div><p>Run the platform for a week with sample data. Track all costs (S3, Lambda, Glue, Athena). Identify optimization opportunities. Present a cost breakdown with recommendations.</p></div><div class="card mb-12"><div class="card-title">Assignment 3: Platform Presentation</div><p>Prepare a 10-minute presentation of your AWS data platform: architecture decisions, service choices, cost model, security model, and scalability plan. Practice explaining trade-offs.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">The landing zone should store data in:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Redshift</div><div class="quiz-opt" data-correct="true">B) S3 raw bucket (original format, no transformation)</div><div class="quiz-opt" data-correct="false">C) Glue</div><div class="quiz-opt" data-correct="false">D) Lambda</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Glue ETL output format should be:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) CSV</div><div class="quiz-opt" data-correct="true">B) Parquet (columnar, compressed, schema embedded)</div><div class="quiz-opt" data-correct="false">C) JSON</div><div class="quiz-opt" data-correct="false">D) XML</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Step Functions orchestrate:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Only Lambda</div><div class="quiz-opt" data-correct="true">B) Multiple services: Glue jobs, Lambda, Athena queries, and more</div><div class="quiz-opt" data-correct="false">C) Only Glue</div><div class="quiz-opt" data-correct="false">D) Only S3</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Redshift COPY sources from:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) API only</div><div class="quiz-opt" data-correct="true">B) S3 curated bucket (Parquet or CSV files)</div><div class="quiz-opt" data-correct="false">C) DynamoDB only</div><div class="quiz-opt" data-correct="false">D) Lambda</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">IAM for this project should use:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Admin access</div><div class="quiz-opt" data-correct="true">B) Least-privilege roles for each service (Glue, Lambda, Redshift)</div><div class="quiz-opt" data-correct="false">C) No IAM</div><div class="quiz-opt" data-correct="false">D) Root user</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: The landing zone should store data in:</div><div class="answer-correct">✅ B) S3 raw bucket (original format, no transformation)</div><div class="answer-explain">The raw S3 bucket stores data in its original format with no transformation because it acts as the permanent source of truth — if any downstream processing step introduces errors, you can always reprocess from raw. Redshift and Glue are processing or serving tools, not landing zones.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Glue ETL output format should be:</div><div class="answer-correct">✅ B) Parquet (columnar, compressed, schema embedded)</div><div class="answer-explain">Parquet is the correct output format because it is columnar and compressed, which means Athena and Redshift only read the columns a query needs rather than scanning entire rows, reducing both query time and cost. CSV and JSON are row-based formats that are slower and more expensive to query at scale.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Step Functions orchestrate:</div><div class="answer-correct">✅ B) Multiple services: Glue jobs, Lambda, Athena queries, and more</div><div class="answer-explain">Step Functions can orchestrate multiple AWS services — including Glue jobs, Lambda functions, Athena queries, and SNS notifications — in a single state machine with built-in retry logic. It is not limited to Lambda or Glue alone; that is precisely its value as a workflow coordinator.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Redshift COPY sources from:</div><div class="answer-correct">✅ B) S3 curated bucket (Parquet or CSV files)</div><div class="answer-explain">The Redshift COPY command reads data from an S3 bucket, specifically the curated zone containing Parquet or CSV files, and loads it in parallel into Redshift tables. It does not read from APIs or Lambda directly; S3 is the standard staging area for bulk loads into Redshift.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: IAM for this project should use:</div><div class="answer-correct">✅ B) Least-privilege roles for each service (Glue, Lambda, Redshift)</div><div class="answer-explain">Least-privilege IAM means each service — Glue, Lambda, Redshift — gets its own role with only the permissions it needs for its specific task. Using admin access or the root user violates the principle of least privilege and creates serious security risk if any service is compromised.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Why do data engineers use three separate S3 zones instead of one bucket for everything?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Three zones — <strong>raw, processed, and curated</strong> — give you clear data lineage and quality checkpoints. The raw zone is an immutable record of what arrived; if a transformation bug corrupts the processed zone, you can reprocess from raw without re-ingesting from the source. Mixing all data in one prefix makes it impossible to tell which files are trusted and which are still being cleaned.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How does Step Functions improve reliability compared to running Glue jobs and Lambda functions independently?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Step Functions defines the entire pipeline as a <strong>state machine</strong> with explicit ordering, retry policies, and failure handling. Without it, each service would need to poll the previous one manually, and a silent failure in Glue would leave Lambda waiting indefinitely. Step Functions records exactly which step failed, retries it automatically, and can send an SNS alert — so the team knows about failures before analysts notice missing data.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A data lake has grown to hundreds of tables and multiple teams. How would you enforce column-level access control without changing S3 bucket policies for every new team?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>AWS Lake Formation</strong> adds a permission layer on top of S3 and the Glue Data Catalog that lets you grant access at the database, table, or column level to specific IAM principals. Instead of editing bucket policies — which apply to entire prefixes — you grant Lake Formation permissions per table, so the analytics team can query <code>orders.amount</code> but not <code>orders.customer_email</code>. This centralises governance and scales without touching the underlying S3 permissions for each new team or dataset.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Building without a cost budget</div><p>AWS charges accumulate fast. Without budget alerts, a forgotten EMR cluster or Kinesis stream can cost hundreds. Always set budget alarms at $25/$50/$100 thresholds before building.</p></div><div class="card mb-12"><div class="card-title">🚫 No monitoring or alerting</div><p>Pipelines fail silently without CloudWatch alarms. Set alerts for: Glue job failures, Lambda errors, Athena query failures, and S3 event processing lag. Use SNS for notifications.</p></div><div class="card mb-12"><div class="card-title">🚫 Skipping the governance layer</div><p>Building a data lake without governance leads to a "data swamp." Add Lake Formation permissions, data cataloging, and audit logging from Day 1 — not as an afterthought.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Manual deployments instead of IaC</div><p>Clicking through the console creates unreproducible infrastructure. Use Terraform or CloudFormation from the start. Infrastructure-as-code enables: version control, environments, disaster recovery.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">A production AWS data platform combines: S3 (storage), Glue/Lambda (processing), Athena/Redshift (serving), Lake Formation (governance)</li><li class="obj-item">Three-zone architecture (raw/processed/curated) provides clear data lineage and quality progression</li><li class="obj-item">Event-driven pipelines (S3→Lambda→Step Functions→Glue) process data automatically on arrival</li><li class="obj-item">Infrastructure-as-Code (Terraform) makes the platform reproducible, version-controlled, and environment-aware</li><li class="obj-item">Cross-cutting concerns (security, monitoring, cost management) must be designed in from Day 1, not bolted on later</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Layer</th><th>Services</th></tr><tr><td>Storage</td><td>S3 (raw/processed/curated zones)</td></tr><tr><td>Ingestion</td><td>Kinesis, Firehose, S3 direct upload</td></tr><tr><td>Cataloging</td><td>Glue Data Catalog, Crawlers</td></tr><tr><td>Processing</td><td>Lambda, Glue ETL, EMR, Step Functions</td></tr><tr><td>Serving</td><td>Athena, Redshift, QuickSight</td></tr><tr><td>Governance</td><td>Lake Formation, IAM, CloudTrail</td></tr><tr><td>Monitoring</td><td>CloudWatch, EventBridge, SNS</td></tr><tr><td>IaC</td><td>Terraform / CloudFormation</td></tr><tr><td>Cost Control</td><td>Budgets, Cost Explorer, lifecycle rules</td></tr><tr><td>Security</td><td>Encryption, VPC endpoints, KMS</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Raw (landing, immutable originals), Processed (cleaned, typed, deduped), Curated (business-ready aggregates, star schema). Data quality improves at each stage." data-front="What are the three data lake zones?"></div>
+<div class="fc-item" data-back="Lambda: lightweight validation, file routing, notifications (&lt;15min). Glue: heavy ETL transforms, joins, aggregations (Spark-based, hours possible). Use both: Lambda triggers Glue." data-front="Lambda vs Glue in a data platform?"></div>
+<div class="fc-item" data-back="Visual workflow, built-in retry/error handling, parallel execution, state management. Simpler than Airflow for AWS-native pipelines. Map state for fan-out file processing." data-front="Why use Step Functions for orchestration?"></div>
+<div class="fc-item" data-back="Athena: ad-hoc queries, no infra, $5/TB. Redshift: sub-second dashboards, high concurrency, provisioned. Use Athena for exploration, Redshift for production BI." data-front="Athena vs Redshift in the serving layer?"></div>
+<div class="fc-item" data-back="1) S3 lifecycle rules. 2) Athena: Parquet+partitions. 3) Glue: right-size DPUs. 4) Lambda: optimize memory. 5) Budget alerts. 6) Auto-terminate clusters. 7) Reserved instances." data-front="How to control AWS data platform costs?"></div>
+<div class="fc-item" data-back="Reproducible environments (dev/staging/prod), version-controlled changes, disaster recovery, code review for infra changes, automated testing of infrastructure." data-front="Why Infrastructure-as-Code for data platforms?"></div></div>
+<!-- PHASE RESOURCES (all days of this phase) -->
+<div class="tab-pane" id="resources">
+<div class="section-heading">Phase resources</div>
+<p class="text-muted">Reference material for all 10 days of this phase, collected in one place.</p>
+<div class="grid-2">
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-book"></i> Official documentation</div>
+<ul class="res-list">
+<li><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/" target="_blank">IAM User Guide</a></li><li><a href="https://docs.aws.amazon.com/cli/latest/userguide/" target="_blank">AWS CLI Guide</a></li><li><a href="https://boto3.amazonaws.com/v1/documentation/api/latest/index.html" target="_blank">Boto3 Documentation</a></li><li><a href="https://docs.aws.amazon.com/s3/latest/userguide/" target="_blank">S3 User Guide</a></li><li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-class-intro.html" target="_blank">Storage Classes</a></li><li><a href="https://docs.aws.amazon.com/prescriptive-guidance/latest/defining-bucket-names-data-lakes/" target="_blank">Data Lake Naming Guide</a></li><li><a href="https://docs.aws.amazon.com/glue/latest/dg/" target="_blank">AWS Glue Developer Guide</a></li><li><a href="https://docs.aws.amazon.com/glue/latest/dg/aws-glue-api-catalog.html" target="_blank">Data Catalog API</a></li><li><a href="https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-python.html" target="_blank">Glue PySpark Reference</a></li><li><a href="https://docs.aws.amazon.com/athena/latest/ug/" target="_blank">Athena User Guide</a></li><li><a href="https://docs.aws.amazon.com/athena/latest/ug/performance-tuning.html" target="_blank">Performance Tuning</a></li><li><a href="https://docs.aws.amazon.com/athena/latest/ug/ctas.html" target="_blank">CTAS Reference</a></li><li><a href="https://docs.aws.amazon.com/redshift/latest/dg/" target="_blank">Redshift Developer Guide</a></li><li><a href="https://docs.aws.amazon.com/redshift/latest/dg/c_best-practices-best-dist-key.html" target="_blank">Distribution Best Practices</a></li><li><a href="https://docs.aws.amazon.com/redshift/latest/dg/c-spectrum-external-tables.html" target="_blank">Spectrum External Tables</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/" target="_blank">Lambda Developer Guide</a></li><li><a href="https://docs.aws.amazon.com/step-functions/latest/dg/" target="_blank">Step Functions Guide</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/configuration-layers.html" target="_blank">Lambda Layers</a></li><li><a href="https://docs.aws.amazon.com/emr/latest/ManagementGuide/" target="_blank">EMR Management Guide</a></li><li><a href="https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark.html" target="_blank">Spark on EMR</a></li><li><a href="https://docs.aws.amazon.com/emr-serverless/latest/userguide/" target="_blank">EMR Serverless Guide</a></li><li><a href="https://docs.aws.amazon.com/streams/latest/dev/" target="_blank">Kinesis Streams Guide</a></li><li><a href="https://docs.aws.amazon.com/firehose/latest/dev/" target="_blank">Kinesis Firehose Guide</a></li><li><a href="https://docs.aws.amazon.com/kinesisanalytics/latest/dev/" target="_blank">Kinesis Analytics</a></li><li><a href="https://docs.aws.amazon.com/lake-formation/latest/dg/" target="_blank">Lake Formation Guide</a></li><li><a href="https://docs.aws.amazon.com/lake-formation/latest/dg/lf-tags.html" target="_blank">LF-Tags Reference</a></li><li><a href="https://docs.aws.amazon.com/lake-formation/latest/dg/data-filters-about.html" target="_blank">Data Filters</a></li><li><a href="https://docs.aws.amazon.com/whitepapers/latest/building-data-lakes/building-data-lake-aws.html" target="_blank">Building Data Lakes on AWS</a></li><li><a href="https://docs.aws.amazon.com/prescriptive-guidance/latest/modern-data-architecture/" target="_blank">Modern Data Architecture</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-video"></i> Videos</div>
+<ul class="res-list">
+<li><a href="https://www.youtube.com/watch?v=k1RI5locZE4" target="_blank">AWS in 10 Minutes</a></li><li><a href="https://www.youtube.com/watch?v=SFaSB6vgp8k" target="_blank">IAM Deep Dive (re:Invent)</a></li><li><a href="https://www.youtube.com/watch?v=Ia-UEYYR44s" target="_blank">AWS for Data Engineers</a></li><li><a href="https://www.youtube.com/watch?v=_I14_sXHO8U" target="_blank">S3 Deep Dive (re:Invent)</a></li><li><a href="https://www.youtube.com/watch?v=N_3IaOVcIO0" target="_blank">S3 for Data Engineers</a></li><li><a href="https://www.youtube.com/watch?v=qNojanBn1NY" target="_blank">Glue Deep Dive (re:Invent)</a></li><li><a href="https://www.youtube.com/watch?v=tzoXRRCVmIQ" target="_blank">Athena Deep Dive (re:Invent)</a></li><li><a href="https://www.youtube.com/watch?v=lj8oaSpCFTc" target="_blank">Redshift Deep Dive (re:Invent)</a></li><li><a href="https://www.youtube.com/watch?v=eOBq__h4OJ4" target="_blank">Lambda Deep Dive (re:Invent)</a></li><li><a href="https://www.youtube.com/watch?v=9wKITVJyIKQ" target="_blank">Step Functions Tutorial</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-newspaper"></i> Articles</div>
+<ul class="res-list">
+<li><a href="https://www.datacamp.com/tutorial/aws-data-engineer" target="_blank">AWS for Data Engineers</a></li><li><a href="https://spacelift.io/blog/aws-iam" target="_blank">IAM Best Practices (Spacelift)</a></li><li><a href="https://aws.amazon.com/architecture/well-architected/" target="_blank">Well-Architected Framework</a></li><li><a href="https://www.startdataengineering.com/post/data-lake-s3/" target="_blank">Building a Data Lake on S3</a></li><li><a href="https://spacelift.io/blog/aws-s3" target="_blank">S3 Complete Guide</a></li><li><a href="https://aws.amazon.com/blogs/big-data/build-a-lake-house-architecture-on-aws/" target="_blank">Lake House Architecture</a></li><li><a href="https://www.startdataengineering.com/post/aws-glue-etl/" target="_blank">Glue ETL Guide</a></li><li><a href="https://spacelift.io/blog/aws-glue" target="_blank">Glue Complete Guide (Spacelift)</a></li><li><a href="https://aws.amazon.com/blogs/big-data/build-a-serverless-data-pipeline/" target="_blank">Serverless Data Pipeline</a></li><li><a href="https://www.startdataengineering.com/post/athena-tutorial/" target="_blank">Athena Tutorial</a></li><li><a href="https://spacelift.io/blog/amazon-athena" target="_blank">Athena Guide (Spacelift)</a></li><li><a href="https://aws.amazon.com/blogs/big-data/top-10-performance-tuning-tips-for-amazon-athena/" target="_blank">Top 10 Athena Tips</a></li><li><a href="https://www.startdataengineering.com/post/redshift-tutorial/" target="_blank">Redshift Tutorial</a></li><li><a href="https://spacelift.io/blog/amazon-redshift" target="_blank">Redshift Guide (Spacelift)</a></li><li><a href="https://aws.amazon.com/blogs/big-data/amazon-redshift-best-practices/" target="_blank">Redshift Best Practices</a></li><li><a href="https://www.startdataengineering.com/post/serverless-pipeline/" target="_blank">Serverless Pipeline Guide</a></li><li><a href="https://spacelift.io/blog/aws-lambda" target="_blank">Lambda Guide (Spacelift)</a></li><li><a href="https://aws.amazon.com/blogs/compute/operating-lambda-performance-optimization/" target="_blank">Lambda Performance Tips</a></li><li><a href="https://www.startdataengineering.com/post/emr-spark/" target="_blank">EMR Spark Tutorial</a></li><li><a href="https://spacelift.io/blog/amazon-emr" target="_blank">EMR Guide (Spacelift)</a></li><li><a href="https://aws.amazon.com/blogs/big-data/best-practices-for-running-apache-spark-on-amazon-emr/" target="_blank">Spark on EMR Best Practices</a></li><li><a href="https://www.startdataengineering.com/post/kinesis-streaming/" target="_blank">Kinesis Streaming Guide</a></li><li><a href="https://spacelift.io/blog/amazon-kinesis" target="_blank">Kinesis Guide (Spacelift)</a></li><li><a href="https://aws.amazon.com/blogs/big-data/real-time-analytics-with-amazon-kinesis/" target="_blank">Real-Time Analytics Blog</a></li><li><a href="https://www.startdataengineering.com/post/lake-formation/" target="_blank">Lake Formation Tutorial</a></li><li><a href="https://spacelift.io/blog/aws-lake-formation" target="_blank">LF Guide (Spacelift)</a></li><li><a href="https://aws.amazon.com/blogs/big-data/aws-lake-formation-best-practices/" target="_blank">LF Best Practices Blog</a></li><li><a href="https://www.startdataengineering.com/post/data-engineering-project-to-impress-hiring-managers/" target="_blank">DE Project Guide</a></li><li><a href="https://spacelift.io/blog/aws-data-lake" target="_blank">AWS Data Lake Guide</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-screwdriver-wrench"></i> Tools</div>
+<ul class="res-list">
+<li><a href="https://aws.amazon.com/free/" target="_blank">AWS Free Tier</a></li><li><a href="https://github.com/localstack/localstack" target="_blank">LocalStack (Local AWS)</a></li><li><a href="https://github.com/iann0036/iamlive" target="_blank">iamlive — Generate Policies</a></li><li><a href="https://github.com/peak/s5cmd" target="_blank">s5cmd — Fast S3 CLI</a></li><li><a href="https://aws.amazon.com/s3/pricing/" target="_blank">S3 Pricing Calculator</a></li><li><a href="https://docs.aws.amazon.com/glue/latest/dg/aws-glue-programming-etl-libraries.html" target="_blank">Glue ETL Libraries</a></li><li><a href="https://github.com/awslabs/aws-glue-libs" target="_blank">aws-glue-libs (local dev)</a></li><li><a href="https://aws.amazon.com/glue/pricing/" target="_blank">Glue Pricing</a></li><li><a href="https://github.com/laughingman7743/PyAthena" target="_blank">PyAthena (Python driver)</a></li><li><a href="https://aws.amazon.com/athena/pricing/" target="_blank">Athena Pricing</a></li><li><a href="https://github.com/aws/amazon-redshift-python-driver" target="_blank">redshift-connector (Python)</a></li><li><a href="https://aws.amazon.com/redshift/pricing/" target="_blank">Redshift Pricing</a></li><li><a href="https://docs.aws.amazon.com/redshift/latest/dg/c_SQL_commands.html" target="_blank">SQL Command Reference</a></li><li><a href="https://aws.amazon.com/serverless/sam/" target="_blank">AWS SAM Framework</a></li><li><a href="https://aws.amazon.com/lambda/pricing/" target="_blank">Lambda Pricing</a></li><li><a href="https://aws.amazon.com/emr/pricing/" target="_blank">EMR Pricing Calculator</a></li><li><a href="https://github.com/awslabs/emr-serverless-samples" target="_blank">EMR Serverless Samples</a></li><li><a href="https://aws.amazon.com/kinesis/pricing/" target="_blank">Kinesis Pricing</a></li><li><a href="https://github.com/awslabs/amazon-kinesis-producer" target="_blank">Kinesis Producer Library</a></li><li><a href="https://aws.amazon.com/lake-formation/pricing/" target="_blank">Lake Formation Pricing</a></li><li><a href="https://aws.amazon.com/lake-formation/features/" target="_blank">Feature Overview</a></li><li><a href="https://github.com/aws-samples/aws-lake-formation-best-practices" target="_blank">Best Practices Samples</a></li><li><a href="https://github.com/aws-samples/aws-analytics-reference-architecture" target="_blank">AWS Analytics Reference Arch</a></li><li><a href="https://aws.amazon.com/solutions/data-lake-solution/" target="_blank">AWS Data Lake Solution</a></li><li><a href="https://calculator.aws/" target="_blank">AWS Pricing Calculator</a></li>
+</ul>
+</div>
+</div>
+</div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-09.html">← Day 9</a><a class="btn btn-primary next-btn" href="../phase-22_Azure/index.html">Phase 22: Azure →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Platform layers?", "a": "Landing (raw) → Processing (Glue) → Curated (Parquet) → Serving (Athena + Redshift)"}, {"q": "Why Step Functions for orchestration?", "a": "Visual, managed, error handling, retries — chains Glue+Lambda+Athena steps"}, {"q": "S3 bucket structure?", "a": "raw/, curated/, archive/ with date partitions and lifecycle rules"}, {"q": "Glue ETL pattern?", "a": "Read catalog → DynamicFrame → transform → write Parquet to curated"}, {"q": "Cost optimization?", "a": "Parquet for storage, lifecycle rules, spot for EMR, workgroups for Athena limits"}, {"q": "Monitoring?", "a": "CloudWatch metrics + alarms, Glue job metrics, Step Functions execution history"}, {"q": "Security?", "a": "IAM least-privilege, SSE-KMS encryption, Lake Formation for column/row security"}, {"q": "Testing?", "a": "Dev/prod accounts, small sample runs, validate row counts and schema at each stage"}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-21';</script>
+</body></html>

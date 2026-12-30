@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 11 Day 4 — Time Travel, Fail-safe &amp; Zero-copy Cloning | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 11 — Snowflake</a><span class="sep">›</span><span class="current">Day 4</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-04" data-phase="cde-snowflake" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 4 of 7</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 4 — Time Travel, Fail-safe &amp; Zero-copy Cloning</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Query the past, undrop objects, retention settings and instant clones for dev and testing</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A pipeline accidentally deletes thousands of customer rows at 2 a.m. Without a recovery mechanism, your only option is a slow restore from a backup — if one exists. Snowflake's Time Travel, Fail-safe, and zero-copy cloning let you recover data yourself in seconds and spin up safe test environments without duplicating storage.</p><p class="wl-bigidea"><strong>Big idea:</strong> Query the past, recover mistakes, and clone environments instantly.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">⏪</span><div class="obj-text"><strong>Query and restore data from the past</strong>AT and BEFORE clauses let you inspect or recover any past state without waiting for a DBA or backup restore.</div></div>
+<div class="obj-item"><span class="obj-icon">🗑️</span><div class="obj-text"><strong>Undrop accidentally deleted objects</strong>UNDROP brings back dropped tables, schemas, and databases within the retention window, keeping pipelines running.</div></div>
+<div class="obj-item"><span class="obj-icon">💾</span><div class="obj-text"><strong>Set retention to balance cost and safety</strong>Choosing the right DATA_RETENTION_TIME_IN_DAYS prevents surprise storage bills while protecting critical data.</div></div>
+<div class="obj-item"><span class="obj-icon">🧬</span><div class="obj-text"><strong>Create zero-copy clones for dev and testing</strong>Cloning a production schema gives developers a full, isolated copy instantly without doubling storage costs.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">⏪ How Time Travel Works</div>
+<p>Time Travel lets you query your table data at any past moment within a configurable retention window.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Query data at a specific timestamp
+SELECT * FROM table_name
+  AT(TIMESTAMP =&gt; 'yyyy-mm-dd hh:mm:ss'::TIMESTAMP);
+
+-- Query data a number of seconds ago
+SELECT * FROM table_name
+  AT(OFFSET =&gt; -seconds);
+
+-- Query data just before a statement ran
+SELECT * FROM table_name
+  BEFORE(STATEMENT =&gt; 'query_id');</pre></div>
+<ul class="wl-points"><li><strong>Micro-partitions</strong> are immutable file chunks that store table data; Snowflake keeps old ones instead of deleting them.</li><li><strong>Default retention</strong> is 1 day for permanent tables; Enterprise edition allows up to 90 days per table or schema.</li><li><strong>Three access clauses</strong> exist: <code>AT(TIMESTAMP)</code> for a wall-clock moment, <code>AT(OFFSET)</code> for seconds relative to now, and <code>BEFORE(STATEMENT)</code> for before a specific query.</li><li><strong>Storage cost</strong> grows with both retention length and how frequently data changes.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Clause</th><th>What it targets</th><th>Example</th></tr><tr><td><code>AT(TIMESTAMP =&gt; ...)</code></td><td>Exact wall-clock moment</td><td><code>AT(TIMESTAMP =&gt; '2024-06-01 09:00:00'::TIMESTAMP)</code></td></tr><tr><td><code>AT(OFFSET =&gt; ...)</code></td><td>Seconds relative to now</td><td><code>AT(OFFSET =&gt; -3600)</code> — one hour ago</td></tr><tr><td><code>BEFORE(STATEMENT =&gt; ...)</code></td><td>State just before a query ran</td><td><code>BEFORE(STATEMENT =&gt; 'query_id')</code></td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of Time Travel like the undo history in a document editor: every save is preserved and you can jump back to any version. The analogy breaks down because Snowflake stores full data files, not just diffs, so storage cost grows with both retention length and how often data changes.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Restoring Data with UNDROP and SWAP</div>
+<p>Use <code>UNDROP</code> to recover accidentally dropped objects and a clone-then-swap pattern to fix bad row-level changes.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Recover a dropped table, schema, or database
+UNDROP TABLE table_name;
+
+-- Step 1: clone the table to just before the bad statement
+CREATE TABLE restore_table
+  CLONE source_table
+  BEFORE(STATEMENT =&gt; 'query_id');
+
+-- Step 2: atomically swap the restored clone into the original name
+ALTER TABLE source_table SWAP WITH restore_table;
+
+-- Step 3: drop the now-empty table that was swapped out
+DROP TABLE restore_table;</pre></div>
+<ul class="wl-points"><li><strong>UNDROP</strong> restores a dropped table, schema, or database as long as you are within the Time Travel retention window.</li><li><strong>Query ID</strong> of the bad statement is found in Snowflake's query history and used with <code>BEFORE(STATEMENT)</code>.</li><li><strong>SWAP WITH</strong> renames both tables in a single atomic operation so no query sees a gap or partial state.</li><li><strong>Row-level recovery</strong> requires the three-step pattern: clone before the bad statement, swap, then drop the leftover.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not skip the <code>SWAP WITH</code> step and simply rename the clone. A rename is not atomic and leaves a window where the original table name does not exist, causing query failures.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🛡️ Fail-safe: The Last Resort</div>
+<p>Fail-safe is a 7-day period after Time Travel closes where Snowflake Support — not you — may attempt data recovery.</p>
+<ul class="wl-points"><li><strong>Fail-safe period</strong> is exactly 7 days for permanent tables and begins only after the Time Travel window expires.</li><li><strong>Self-service is impossible</strong> during Fail-safe; you cannot query, clone, or access the data yourself.</li><li><strong>Recovery is best-effort</strong>: only Snowflake Support can attempt it, and success is not guaranteed.</li><li><strong>Storage billing continues</strong> during Fail-safe even though you cannot access the data.</li><li><strong>Transient and temporary tables</strong> have no Fail-safe period and a maximum Time Travel retention of 1 day, making them cheaper for staging.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Table type</th><th>Max Time Travel</th><th>Fail-safe period</th><th>Best for</th></tr><tr><td>Permanent</td><td>90 days (Enterprise)</td><td>7 days</td><td>Critical production tables</td></tr><tr><td>Transient</td><td>1 day</td><td>None</td><td>Staging / intermediate tables</td></tr><tr><td>Temporary</td><td>1 day</td><td>None</td><td>Session-scoped scratch data</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not plan your recovery strategy around Fail-safe. If you need self-service recovery, you must act before the Time Travel window closes.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🧬 Zero-Copy Cloning Explained</div>
+<p>A zero-copy clone creates a new Snowflake object that shares the source's micro-partitions instantly, with no data physically copied at creation.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Clone a table at the current moment
+CREATE TABLE new_table CLONE source_table;
+
+-- Clone a table as of a point in time (combines cloning with Time Travel)
+CREATE TABLE new_table
+  CLONE source_table
+  AT(OFFSET =&gt; -seconds);
+
+-- Clone an entire schema or database
+CREATE DATABASE new_db CLONE source_db;</pre></div>
+<ul class="wl-points"><li><strong>Instant and free at creation</strong>: no data is copied, so the operation completes in seconds regardless of table size.</li><li><strong>Storage diverges on write</strong>: new micro-partitions are written only for changed data; unchanged partitions remain shared.</li><li><strong>Point-in-time cloning</strong> combines cloning with Time Travel clauses, useful for stable release-test snapshots.</li><li><strong>Databases and schemas</strong> can be cloned, giving every developer an isolated copy of the entire warehouse in seconds.</li><li><strong>Dev clone writes add cost</strong>: heavy modifications to a clone accumulate storage charges just like any other table.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Cloning a database gives every developer an isolated copy of the entire warehouse in seconds — something that would take hours with a traditional backup restore.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💰 Storage Cost Trade-offs</div>
+<p>Time Travel and Fail-safe both consume billed storage; cost depends on how long you retain history and how often data changes.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Check retention settings for all tables in the current schema
+SHOW TABLES;
+-- Look at the retention_time column in the results</pre></div>
+<ul class="wl-points"><li><strong>Retention × change rate</strong> drives cost: a table updated millions of times daily with 90-day retention can multiply your storage bill many times over.</li><li><strong>Long retention (14–90 days)</strong> is appropriate for critical curated tables such as dimension and fact tables that are rarely updated.</li><li><strong>Short retention or transient tables</strong> are best for staging and intermediate tables you can rebuild from a source system.</li><li><strong>SHOW TABLES</strong> reveals the <code>retention_time</code> column so you can audit current settings across your schema.</li><li><strong>Clone divergence</strong>: heavy writes to a dev clone add storage cost just like any other table.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Use case</th><th>Recommended table type</th><th>Suggested retention</th></tr><tr><td>Critical dimension / fact tables</td><td>Permanent</td><td>14–90 days</td></tr><tr><td>Staging / intermediate tables</td><td>Transient</td><td>0–1 day</td></tr><tr><td>Developer sandbox clone</td><td>Permanent or transient</td><td>Match source or shorter</td></tr><tr><td>Session scratch work</td><td>Temporary</td><td>Session only (max 1 day)</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Applying 90-day retention to every table by default is a common and expensive mistake. Audit your tables with <code>SHOW TABLES</code> and set long retention only where self-service recovery genuinely justifies the cost.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Time Travel</dt><dd>Snowflake feature that retains old micro-partitions so you can query or restore data from any point within the retention window.</dd><dt>Retention period</dt><dd>The number of days Snowflake keeps historical data for a table, set with <code>DATA_RETENTION_TIME_IN_DAYS</code> (0–90).</dd><dt>UNDROP</dt><dd>SQL command that restores a dropped table, schema, or database, provided the retention window has not expired.</dd><dt>Fail-safe</dt><dd>A 7-day period after Time Travel ends where Snowflake retains data internally; only Snowflake Support can attempt recovery.</dd><dt>Transient table</dt><dd>A Snowflake table type with no Fail-safe and at most 1 day of Time Travel, used to reduce storage costs for rebuildable data.</dd><dt>Zero-copy clone</dt><dd>A new Snowflake object that shares existing micro-partitions with its source, using no extra storage until either copy is modified.</dd><dt>SWAP WITH</dt><dd>An ALTER TABLE command that atomically exchanges the names of two tables, used to promote a restored clone without downtime.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg27f2adt dg27f2add" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg27f2adt">Data Lifecycle: Travel, Fail-safe, Purge</title><desc id="dg27f2add">Data moves from live storage through self-service Time Travel, then into Support-only Fail-safe, before being permanently purged.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Current Data</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">Live reads &amp; writes</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Time Travel</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">1–90 days,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">self-service</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Fail-safe</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">7 days, Support only</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-bad"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Purged</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Data permanently</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">gone</text></g></svg><figcaption><strong>Data Lifecycle: Travel, Fail-safe, Purge.</strong> Data moves from live storage through self-service Time Travel, then into Support-only Fail-safe, before being permanently purged.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Data lifecycle</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">  current data ──► Time Travel (1–90 days) ──► Fail-safe (7 days) ──► purged
+                    self-service:              Snowflake Support
+                    AT / BEFORE / UNDROP       only
+
+  CLONE: prod.orders ─┬─ shared micro-partitions ─┐
+                      └─ dev.orders  (new metadata only, $0 until changed)</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">You accidentally deleted rows from a production table 20 minutes ago. The table has default retention. What is the fastest self-service way to recover?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Find the query ID of the DELETE in query history, then clone the table BEFORE that statement ran, and use ALTER TABLE ... SWAP WITH to atomically replace the current table with the restored clone. This works because the default 1-day retention window is still open.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows the full self-service recovery workflow after an accidental DELETE, which is one of the most common production incidents a data engineer faces. It demonstrates all three Time Travel recovery tools: BEFORE, CLONE, and SWAP WITH.</p><ol class="wl-steps"><li>The DELETE removes all Indian customers from DIM_CUSTOMER — simulating an accidental production mistake.</li><li>SELECT COUNT(*) with BEFORE(STATEMENT =&gt; 'query_id') queries the table as it was just before that DELETE ran, letting you verify the data is still accessible.</li><li>CREATE TABLE ... CLONE ... BEFORE(...) creates an instant zero-copy clone of the pre-delete state — no data is physically copied.</li><li>ALTER TABLE ... SWAP WITH atomically swaps the restored clone into the original table name, then UNDROP shows how to recover a fully dropped table.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · time_travel.sql</span></div><pre><code>-- Oops: accidental delete
+DELETE FROM ANALYTICS.DIM_CUSTOMER WHERE country = 'IN';
+
+-- Look at the table before that statement
+SELECT COUNT(*) FROM ANALYTICS.DIM_CUSTOMER BEFORE(STATEMENT =&gt; '01b2c3d4-0000-...');
+
+-- Restore by cloning the past state and swapping
+CREATE TABLE ANALYTICS.DIM_CUSTOMER_RESTORE CLONE ANALYTICS.DIM_CUSTOMER
+  BEFORE(STATEMENT =&gt; '01b2c3d4-0000-...');
+ALTER TABLE ANALYTICS.DIM_CUSTOMER SWAP WITH ANALYTICS.DIM_CUSTOMER_RESTORE;
+
+DROP TABLE ANALYTICS.TMP_X;  UNDROP TABLE ANALYTICS.TMP_X;</code></pre></div><p>SWAP WITH is atomic, so readers never see a missing table.</p><div class="wl-why"><p><strong>Why it matters:</strong> This example shows three common configuration tasks: creating a full dev environment clone in seconds, extending retention on a critical fact table, and creating a transient staging table to avoid Fail-safe storage costs.</p><ol class="wl-steps"><li>CREATE DATABASE ANALYTICS_DEV CLONE ANALYTICS clones the entire database — all schemas and tables — instantly, sharing micro-partitions with production until either side changes.</li><li>ALTER TABLE ... SET DATA_RETENTION_TIME_IN_DAYS = 30 extends Time Travel on the high-value FCT_ORDERS table to 30 days, giving a longer self-service recovery window.</li><li>CREATE TRANSIENT TABLE declares a staging table with no Fail-safe period, reducing storage costs for data that can be rebuilt from source systems.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · clone_env.sql</span></div><pre><code>CREATE DATABASE ANALYTICS_DEV CLONE ANALYTICS;     -- full dev copy in seconds
+ALTER TABLE ANALYTICS.FCT_ORDERS SET DATA_RETENTION_TIME_IN_DAYS = 30;
+CREATE TRANSIENT TABLE STAGING.TMP_ORDERS (id NUMBER, amount NUMBER);</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Time Travel and Zero-Copy Cloning</h3><p>This console uses standard SQLite SQL to show the same idea: snapshot a table before a destructive change, recover from the snapshot, and branch a dev copy without touching production.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE orders (
+  id       INTEGER PRIMARY KEY,
+  customer TEXT,
+  country  TEXT,
+  amount   REAL
+);
+
+INSERT INTO orders VALUES
+  (1, 'Alice',   'US', 120.0),
+  (2, 'Bob',     'IN',  85.0),
+  (3, 'Carol',   'IN', 200.0),
+  (4, 'Dave',    'US',  55.0),
+  (5, 'Eva',     'DE', 310.0),
+  (6, 'Frank',   'IN',  40.0),
+  (7, 'Grace',   'DE', 175.0),
+  (8, 'Hiro',    'JP',  90.0);
+
+CREATE TABLE orders_snapshot AS
+  SELECT * FROM orders;" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- 1. Simulate an accidental DELETE that removes all IN rows
+DELETE FROM orders
+WHERE country = 'IN';
+
+-- 2. Show the damage: count rows in production vs the snapshot
+SELECT 'production' AS source, COUNT(*) AS row_count FROM orders
+UNION ALL
+SELECT 'snapshot',             COUNT(*)             FROM orders_snapshot;
+
+-- 3. Restore lost rows from the snapshot (mirrors CLONE ... BEFORE + SWAP)
+INSERT INTO orders
+SELECT *
+FROM orders_snapshot
+WHERE id NOT IN (SELECT id FROM orders);
+
+-- 4. Confirm every row is back in production
+SELECT id, customer, country, amount
+FROM orders
+ORDER BY id;
+
+-- 5. Create a dev branch and apply a 10 % discount to IN rows
+CREATE TABLE orders_dev AS
+  SELECT * FROM orders;
+
+UPDATE orders_dev
+SET amount = amount * 0.9
+WHERE country = 'IN';
+
+-- 6. Prove production is unchanged while the dev clone diverged
+SELECT 'production' AS env, ROUND(SUM(amount), 2) AS total FROM orders
+UNION ALL
+SELECT 'dev_clone',          ROUND(SUM(amount), 2)          FROM orders_dev;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a new column discount_pct to orders_dev and verify orders still has no such column</li><li>Delete all rows from orders_dev and restore them from orders_snapshot using INSERT INTO ... SELECT</li><li>Create a view called orders_in that shows only IN rows, then query it to confirm the restore worked</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Query the past</div><p>Update some rows, then query the table AT(OFFSET =&gt; -300) and compare.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Undrop</div><p>Drop a table and a schema, then restore both with UNDROP.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Clone for testing</div><p>Clone a production schema into a dev database, change data in the clone, and confirm production is unchanged.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Retention</div><p>Check table retention with SHOW TABLES and change it for one table.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Recovery runbook</div><p>Write a runbook for recovering from a bad deployment that corrupted a fact table, using Time Travel, clone and swap.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Storage policy</div><p>Propose retention and table types (permanent, transient, temporary) for raw, staging and mart layers, with cost reasoning.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Relying on Fail-safe for recovery</div><p>Fail-safe is not self-service and recovery is best effort. Plan recovery inside Time Travel.</p></div><div class="card mb-12"><div class="card-title">90-day retention everywhere</div><p>Long retention on high-churn tables inflates storage bills.</p></div><div class="card mb-12"><div class="card-title">Forgetting clones diverge</div><p>Clones share storage only until changed; heavy changes in dev clones add storage cost.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Default Time Travel retention for permanent tables is:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 0 days</div><div class="quiz-opt" data-correct="true">B) 1 day</div><div class="quiz-opt" data-correct="false">C) 7 days</div><div class="quiz-opt" data-correct="false">D) 90 days</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Who can recover data from Fail-safe?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Any user</div><div class="quiz-opt" data-correct="false">B) ACCOUNTADMIN with UNDROP</div><div class="quiz-opt" data-correct="true">C) Only Snowflake Support</div><div class="quiz-opt" data-correct="false">D) Nobody</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">A zero-copy clone initially uses:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Double the storage</div><div class="quiz-opt" data-correct="true">B) No additional storage</div><div class="quiz-opt" data-correct="false">C) Half the storage</div><div class="quiz-opt" data-correct="false">D) A warehouse</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Which table type has no Fail-safe?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Permanent</div><div class="quiz-opt" data-correct="true">B) Transient</div><div class="quiz-opt" data-correct="false">C) External</div><div class="quiz-opt" data-correct="false">D) Dynamic</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Which clause queries data before a specific query ran?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) AT(OFFSET)</div><div class="quiz-opt" data-correct="true">B) BEFORE(STATEMENT =&gt; id)</div><div class="quiz-opt" data-correct="false">C) CHANGES</div><div class="quiz-opt" data-correct="false">D) SAMPLE</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Default Time Travel retention for permanent tables is:</div><div class="answer-correct">B) 1 day</div><p>The default is 1 day; Enterprise allows up to 90.</p><div class="answer-explain">The default DATA_RETENTION_TIME_IN_DAYS for a permanent table is 1 day, not 7 (that is Fail-safe) and not 90 (that is the Enterprise maximum). You must explicitly increase it if you need a longer window.</div></div><div class="answer-item"><div class="answer-q">Q2: Who can recover data from Fail-safe?</div><div class="answer-correct">C) Only Snowflake Support</div><p>Fail-safe recovery requires Snowflake Support.</p><div class="answer-explain">Only Snowflake Support can access data in Fail-safe — not even an ACCOUNTADMIN can run UNDROP or query data once the Time Travel window has closed. This is why planning recovery within the Time Travel window is essential.</div></div><div class="answer-item"><div class="answer-q">Q3: A zero-copy clone initially uses:</div><div class="answer-correct">B) No additional storage</div><p>It shares micro-partitions until either side changes.</p><div class="answer-explain">At the moment of creation, a zero-copy clone shares all existing micro-partitions with the source and writes no new data, so additional storage cost is zero. Storage only increases when either the clone or the source is modified.</div></div><div class="answer-item"><div class="answer-q">Q4: Which table type has no Fail-safe?</div><div class="answer-correct">B) Transient</div><p>Transient (and temporary) tables skip Fail-safe.</p><div class="answer-explain">Transient tables have no Fail-safe period and a maximum of 1 day of Time Travel, making them cheaper for staging data. Permanent tables have both Time Travel and 7-day Fail-safe; external tables are not managed by Snowflake storage at all.</div></div><div class="answer-item"><div class="answer-q">Q5: Which clause queries data before a specific query ran?</div><div class="answer-correct">B) BEFORE(STATEMENT =&gt; id)</div><p>BEFORE(STATEMENT) uses the query ID as the reference point.</p><div class="answer-explain">BEFORE(STATEMENT =&gt; query_id) returns the table state as it existed just before that specific statement executed, which is exactly what you need after an accidental DML. AT(OFFSET) queries relative to the current time, not relative to a specific statement.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is Time Travel?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The ability to query, clone or restore data as it existed at a past point within the retention period.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do clones support CI/CD?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Each pipeline run can clone production into an isolated database in seconds, run dbt or tests on real data, and drop it afterwards without copying storage.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How do you balance retention and cost?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Measure TABLE_STORAGE_METRICS for time-travel and fail-safe bytes, shorten retention for high-churn tables, use transient tables for rebuildable layers, and keep longer retention for critical curated data.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Time Travel keeps past versions for 1–90 days</li><li class="obj-item">AT, BEFORE and UNDROP give self-service recovery</li><li class="obj-item">Fail-safe adds 7 days, Support-only</li><li class="obj-item">Transient and temporary tables skip Fail-safe</li><li class="obj-item">Clones are instant and share storage</li><li class="obj-item">SWAP WITH makes restores atomic</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>SELECT ... AT(OFFSET =&gt; -3600)</code></td><td>Query one hour ago</td></tr><tr><td><code>BEFORE(STATEMENT =&gt; qid)</code></td><td>State before a query</td></tr><tr><td><code>UNDROP TABLE t</code></td><td>Restore dropped object</td></tr><tr><td><code>CREATE ... CLONE src</code></td><td>Zero-copy clone</td></tr><tr><td><code>ALTER TABLE a SWAP WITH b</code></td><td>Atomic swap</td></tr><tr><td><code>DATA_RETENTION_TIME_IN_DAYS</code></td><td>Retention setting</td></tr><tr><td><code>CREATE TRANSIENT TABLE</code></td><td>No Fail-safe</td></tr><tr><td><code>TABLE_STORAGE_METRICS</code></td><td>Active, TT and FS bytes</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-03.html">← Day 3</a><a class="btn btn-primary next-btn" href="day-05.html">Day 5 — Snowpipe &amp; Continuous Ingestion →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Max Time Travel on Enterprise?", "a": "90 days."}, {"q": "Fail-safe duration?", "a": "7 days for permanent tables."}, {"q": "How to restore a dropped table?", "a": "UNDROP TABLE name."}, {"q": "Cost of a fresh clone?", "a": "No extra storage until data changes."}, {"q": "Transient vs permanent?", "a": "Transient has no Fail-safe and at most 1 day Time Travel."}, {"q": "What does SWAP WITH do?", "a": "Atomically exchanges two tables."}, {"q": "Query by query ID?", "a": "BEFORE(STATEMENT => '<query_id>')."}, {"q": "Where to see Time Travel storage?", "a": "INFORMATION_SCHEMA / ACCOUNT_USAGE TABLE_STORAGE_METRICS."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/sqlrunner.js?v=2"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-snowflake';</script>
+</body></html>

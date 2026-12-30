@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 21 Day 6 — Mini Project: Real-time Aggregation Kafka → Flink → Sink | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 21 — Stream Processing: Apache Flink</a><span class="sep">›</span><span class="current">Day 6</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-06" data-phase="cde-flink" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 6 of 6</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Advanced</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 6 — Mini Project: Real-time Aggregation Kafka → Flink → Sink</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Build, run and operate a streaming revenue pipeline with exactly-once output, late data handling and monitoring</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 8 min</span></div><p class="wl-hook-text">A retailer's orders arrive every second across three stores, and the business needs per-store revenue totals updated every minute — without double-counting if the job restarts. This lesson walks you through building, running, and operating that exact pipeline end to end.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect Kafka, Flink, and PostgreSQL into a fault-tolerant, exactly-once revenue pipeline.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a Kafka-to-Flink-to-database pipeline</strong>Understanding the full data path helps you reason about latency, fault tolerance, and where data can be lost or duplicated.</div></div>
+<div class="obj-item"><span class="obj-icon">⏱️</span><div class="obj-text"><strong>Implement event-time windowed aggregations in Flink SQL</strong>Event time gives correct per-minute totals even when events arrive out of order or late.</div></div>
+<div class="obj-item"><span class="obj-icon">🔁</span><div class="obj-text"><strong>Write idempotent results with upsert sinks</strong>Upsert sinks mean replaying a checkpoint never creates duplicate rows in the database.</div></div>
+<div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Monitor lag, checkpoints, and backpressure</strong>These three signals tell you whether the pipeline is healthy, falling behind, or about to fail.</div></div>
+</div></div>
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">🗺️ What the pipeline does end to end</div>
+<p>A Python producer sends order events to a Kafka topic called <strong>orders</strong> (three partitions). A Flink SQL job reads those events, computes revenue and order counts per store for each one-minute window, and writes results to two sinks: an <strong>upsert Kafka topic</strong> (<code>store_revenue_1m</code>) and a <strong>PostgreSQL table</strong> that a dashboard queries. A third Kafka topic, <strong>orders_dlq</strong>, receives any record that cannot be parsed.</p><ul><li><strong>Producer</strong>: emits roughly 20 events per second; 5 % carry timestamps 15–90 seconds in the past to simulate late arrivals.</li><li><strong>Flink job</strong>: checkpoints every 30 seconds to RocksDB so it can recover without reprocessing from the beginning.</li><li><strong>PostgreSQL sink</strong>: uses a primary key on <code>(store_id, window_start)</code> so every write is an upsert — safe to replay.</li></ul><div class="callout tip"><span class="callout-icon">💡</span><div>Think of the pipeline like a supermarket checkout system: the conveyor belt (Kafka) moves items to the cashier (Flink), who totals them and prints a receipt (PostgreSQL row). If the till crashes mid-transaction, the receipt is not printed twice — that is what checkpointing and upsert sinks guarantee. The analogy breaks down because a real till does not need to handle items arriving out of order from five minutes ago.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⏰ Event time, watermarks, and late data</div>
+<p><strong>Event time</strong> is the timestamp embedded in the event itself — when the order actually happened. <strong>Processing time</strong> is when Flink sees the event, which can be seconds or minutes later. Using event time gives correct window totals even when the network delays a message.</p><p>Flink tracks progress through event time using a <strong>watermark</strong>: a signal that says "I am confident all events up to time T have arrived." The job defines the watermark as <code>event_ts - INTERVAL '10' SECOND</code>, meaning Flink waits up to 10 seconds for stragglers before closing a window.</p><ul><li>Events more than 10 seconds late are still counted if the window has not yet emitted; events arriving after the window fires are routed to the DLQ or discarded depending on your configuration.</li><li>If you set the bound too tight, late events are silently dropped. If you set it too loose, results are delayed.</li></ul><p>The <code>WHERE amount &gt; 0</code> filter in the SQL removes malformed rows that parsed successfully but carry nonsense values.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">🔒 Exactly-once output and fault tolerance</div>
+<p>"Exactly-once" means each order is counted in the final result exactly one time, even if the job crashes and restarts. Flink achieves this through two mechanisms working together.</p><ol><li><strong>Checkpointing</strong>: every 30 seconds Flink snapshots its internal state (window accumulators, Kafka offsets) to durable storage. On restart it replays only the events after the last successful checkpoint.</li><li><strong>Upsert sinks</strong>: the PostgreSQL table has a primary key on <code>(store_id, window_start)</code>. If Flink replays a window and writes the same row again, the database updates the existing row rather than inserting a duplicate.</li></ol><p>Together these mean: kill the TaskManager, restart it, and the counts in PostgreSQL are identical to what they would have been without the failure.</p><div class="callout info"><span class="callout-icon">ℹ️</span><div>RocksDB is used as the state backend because it stores state on disk rather than in JVM heap, making it practical for long-running jobs with large windows or many stores.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🛠️ Running and upgrading the job safely</div>
+<p>The normal operating cycle for this pipeline follows these steps.</p><ol><li>Start Kafka, Flink, and PostgreSQL with Docker Compose and create the three topics.</li><li>Start <code>producer.py</code> so events begin flowing into <code>orders</code>.</li><li>Submit <code>job.sql</code> through the Flink SQL client. The job begins reading from the earliest offset.</li><li>After about a minute, query PostgreSQL with <code>verify.sql</code> to confirm rows are appearing.</li><li>To simulate a failure: kill the TaskManager, restart it, and check that completed window counts are unchanged.</li><li>To upgrade job logic: stop the job with a <strong>savepoint</strong> (a named, manually triggered checkpoint), modify the SQL, and restore from the savepoint. State is preserved; no data is lost or reprocessed from scratch.</li></ol><div class="callout warn"><span class="callout-icon">⚠️</span><div>Never store database passwords directly in SQL files. Use environment variables or a secrets manager so credentials are not committed to version control.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📡 Monitoring: three signals that matter</div>
+<p>Once the job is running, three metrics tell you whether it is healthy.</p><ul><li><strong>Consumer lag</strong>: the number of unread messages in the Kafka topic. A growing lag means Flink is not keeping up with the producer. Check this in the Kafka UI or with <code>kafka-consumer-groups.sh</code>.</li><li><strong>Checkpoint duration and size</strong>: visible in the Flink UI under the job's Checkpoints tab. Checkpoints that take longer than the interval (30 s here) or grow unexpectedly large signal a state problem.</li><li><strong>Backpressure</strong>: shown per operator in the Flink UI. A red or orange indicator on an operator means its downstream neighbour cannot accept data fast enough, causing the whole pipeline to slow down. The fix is usually to scale out the slow operator or optimise the sink.</li></ul><p>Watermark lag — the gap between wall-clock time and the current watermark — tells you how far behind event time is. A large gap means windows are closing late and dashboard data is stale.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Event time</dt><dd>The timestamp recorded inside the event itself, representing when something actually happened, not when Flink processed it.</dd><dt>Watermark</dt><dd>A signal Flink uses to track event-time progress; it declares that all events up to a given timestamp have arrived.</dd><dt>TUMBLE window</dt><dd>A fixed-size, non-overlapping time window; every event belongs to exactly one window, e.g. 12:00–12:01.</dd><dt>Upsert sink</dt><dd>A sink that inserts a new row or updates an existing one based on a primary key, preventing duplicates on replay.</dd><dt>Checkpoint</dt><dd>A periodic snapshot of Flink's internal state and Kafka offsets, enabling recovery without reprocessing all data.</dd><dt>Savepoint</dt><dd>A manually triggered, named checkpoint used to stop a job and restart it with new logic while preserving state.</dd><dt>Dead-letter queue (DLQ)</dt><dd>A separate Kafka topic where malformed or unprocessable records are routed so they are not silently lost.</dd></dl>
+</div></div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dge2fe13t dge2fe13d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dge2fe13t">Revenue pipeline data flow</title><desc id="dge2fe13d">Orders flow from the producer through Flink's windowed aggregation to PostgreSQL and a Kafka result topic; bad records are diverted to a dead-letter queue.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">producer.py</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">emits ~20 orders/sec</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Kafka: orders</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">3 partitions, raw</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">events</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Flink SQL job</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">TUMBLE 1 min,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">checkpoint 30s</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">PostgreSQL</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">upsert on</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">store+window</text></g></svg><figcaption><strong>Revenue pipeline data flow.</strong> Orders flow from the producer through Flink's windowed aggregation to PostgreSQL and a Kafka result topic; bad records are diverted to a dead-letter queue.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Project architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">producer.py ──► Kafka: orders (3 partitions)
+                     │
+                     ▼
+     Flink SQL job  (checkpoint 30 s, RocksDB)
+       orders (WATERMARK ts - 10 s)
+         ├─ invalid JSON ──► orders_dlq
+         └─ TUMBLE 1 min per store_id
+               ├─► upsert-kafka: store_revenue_1m
+               └─► JDBC upsert: postgres.store_revenue_1m ──► dashboard</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does the PostgreSQL sink need a primary key on (store_id, window_start)?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>The primary key enables upsert behaviour: if Flink replays a completed window after a restart, the database updates the existing row instead of inserting a duplicate, preserving exactly-once output.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> producer.py shows how to generate realistic order events with intentional late arrivals and send them to Kafka, which is the input side of the pipeline. Understanding the producer helps you reason about what the Flink job must handle.</p><ol class="wl-steps"><li>A KafkaProducer is created with JSON serialisation pointing at the local broker.</li><li>For each event, the current UTC time is used as the timestamp; 5 % of events have their timestamp shifted 15–90 seconds into the past to simulate late data.</li><li>The event dictionary (order_id, store_id, amount, event_ts) is sent to the 'orders' topic.</li><li>A 50 ms sleep keeps the rate at roughly 20 events per second.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · producer.py</span></div><pre><code>import json, random, time
+from datetime import datetime, timedelta, timezone
+from kafka import KafkaProducer
+
+p = KafkaProducer(bootstrap_servers="localhost:9092",
+                  value_serializer=lambda v: json.dumps(v).encode())
+stores = ["s1", "s2", "s3"]
+while True:
+    ts = datetime.now(timezone.utc)
+    if random.random() &lt; 0.05:                # 5% late events
+        ts -= timedelta(seconds=random.randint(15, 90))
+    p.send("orders", {"order_id": str(random.getrandbits(48)),
+                      "store_id": random.choice(stores),
+                      "amount": round(random.uniform(5, 200), 2),
+                      "event_ts": ts.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]})
+    time.sleep(0.05)</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> job.sql is the core of the pipeline: it defines the Kafka source with watermarks, the PostgreSQL sink with an upsert key, and the TUMBLE window aggregation that produces per-store revenue every minute.</p><ol class="wl-steps"><li>The first two SET statements enable 30-second checkpointing and select RocksDB as the state backend for disk-based state storage.</li><li>The orders table declaration maps to the Kafka topic and defines the watermark as event_ts minus 10 seconds, telling Flink to wait up to 10 seconds for late events before closing a window.</li><li>The revenue_pg table declaration maps to PostgreSQL with a JDBC connector and declares the primary key that enables upsert writes.</li><li>The INSERT statement runs a TUMBLE window aggregation grouped by store and window, filtering out non-positive amounts, and streams results into PostgreSQL.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · job.sql</span></div><pre><code>SET 'execution.checkpointing.interval' = '30 s';
+SET 'state.backend.type' = 'rocksdb';
+
+CREATE TABLE orders (
+  order_id STRING, store_id STRING, amount DECIMAL(10,2), event_ts TIMESTAMP(3),
+  WATERMARK FOR event_ts AS event_ts - INTERVAL '10' SECOND
+) WITH ('connector'='kafka','topic'='orders','properties.bootstrap.servers'='kafka:9092',
+        'properties.group.id'='revenue-job','scan.startup.mode'='earliest-offset',
+        'format'='json','json.ignore-parse-errors'='true');
+
+CREATE TABLE revenue_pg (
+  store_id STRING, window_start TIMESTAMP(3), orders BIGINT, revenue DECIMAL(18,2),
+  PRIMARY KEY (store_id, window_start) NOT ENFORCED
+) WITH ('connector'='jdbc','url'='jdbc:postgresql://postgres:5432/shop',
+        'table-name'='store_revenue_1m','username'='flink','password'='flink');
+
+INSERT INTO revenue_pg
+SELECT store_id, window_start, COUNT(*), SUM(amount)
+FROM TABLE(TUMBLE(TABLE orders, DESCRIPTOR(event_ts), INTERVAL '1' MINUTE))
+WHERE amount &gt; 0
+GROUP BY store_id, window_start, window_end;</code></pre></div><p>The JDBC sink upserts on the primary key, so replays after a restart overwrite rather than duplicate rows.</p><div class="wl-why"><p><strong>Why it matters:</strong> verify.sql gives you a quick way to confirm the pipeline is producing correct results in PostgreSQL, which is the acceptance check after starting or restarting the job.</p><ol class="wl-steps"><li>The query selects the most recent nine rows from store_revenue_1m, ordered by window_start descending so the latest windows appear first.</li><li>Seeing rows with increasing window_start timestamps and non-zero revenue confirms that Flink is closing windows and writing results successfully.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · verify.sql</span></div><pre><code>-- In PostgreSQL
+SELECT store_id, window_start, orders, revenue
+FROM store_revenue_1m ORDER BY window_start DESC, store_id LIMIT 9;</code></pre></div><div class="output-block"><div class="output-label">OUTPUT</div>store_id | window_start        | orders | revenue
+s1       | 2026-12-27 10:41:00 | 402    | 41210.55
+s2       | 2026-12-27 10:41:00 | 389    | 40188.02</div><h3 class="mt-16">Try it in your browser — Simulate windowed revenue aggregation in Python</h3><p>This simulation runs the core logic of the Flink pipeline — event-time windowed aggregation with late-data handling and upsert output — entirely in Python using sqlite3. It is not Flink, but it demonstrates the same concepts: watermarks, window closing, and idempotent upserts. Change LATE_BOUND_SECONDS or WINDOW_SECONDS to see how they affect which events are counted.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Flink-style event-time windowed aggregation with upsert output
+# Uses sqlite3 to mimic the PostgreSQL upsert sink.
+import sqlite3, json, random, collections
+from datetime import datetime, timezone, timedelta
+
+random.seed(42)
+
+WINDOW_SECONDS = 60
+LATE_BOUND_SECONDS = 10
+STORES = ["s1", "s2", "s3"]
+
+# --- Generate synthetic order events (some late) ---
+base_time = datetime(2024, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
+events = []
+for i in range(120):
+    ts = base_time + timedelta(seconds=i * 0.5)
+    if random.random() &lt; 0.05:  # 5% late
+        ts -= timedelta(seconds=random.randint(15, 90))
+    events.append({
+        "order_id": f"ord-{i:04d}",
+        "store_id": random.choice(STORES),
+        "amount": round(random.uniform(5, 200), 2),
+        "event_ts": ts
+    })
+
+# Sort by processing order (arrival time = original index order)
+# but event_ts may be out of order due to late events.
+
+# --- In-memory SQLite upsert sink ---
+conn = sqlite3.connect(":memory:")
+conn.execute("""
+    CREATE TABLE store_revenue_1m (
+        store_id TEXT, window_start TEXT,
+        orders INTEGER, revenue REAL,
+        PRIMARY KEY (store_id, window_start)
+    )
+""")
+
+def window_start_for(ts):
+    epoch = ts.timestamp()
+    floored = (epoch // WINDOW_SECONDS) * WINDOW_SECONDS
+    return datetime.fromtimestamp(floored, tz=timezone.utc).strftime("%H:%M:%S")
+
+# --- Simulate watermark and window accumulation ---
+accumulators = collections.defaultdict(lambda: {"orders": 0, "revenue": 0.0})
+watermark = base_time - timedelta(seconds=LATE_BOUND_SECONDS)
+late_count = 0
+
+for ev in events:
+    if ev["amount"] &lt;= 0:
+        continue  # filter invalid
+    # Advance watermark
+    watermark = max(watermark, ev["event_ts"] - timedelta(seconds=LATE_BOUND_SECONDS))
+    ws = window_start_for(ev["event_ts"])
+    window_close_time = datetime.strptime(ws, "%H:%M:%S").replace(
+        year=2024, month=6, day=1, tzinfo=timezone.utc
+    ) + timedelta(seconds=WINDOW_SECONDS)
+    if ev["event_ts"] &lt; watermark:  # too late
+        late_count += 1
+        continue
+    key = (ev["store_id"], ws)
+    accumulators[key]["orders"] += 1
+    accumulators[key]["revenue"] += ev["amount"]
+
+# --- Upsert all accumulated results ---
+for (store_id, ws), agg in accumulators.items():
+    conn.execute("""
+        INSERT INTO store_revenue_1m (store_id, window_start, orders, revenue)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(store_id, window_start) DO UPDATE SET
+            orders=excluded.orders, revenue=excluded.revenue
+    """, (store_id, ws, agg["orders"], round(agg["revenue"], 2)))
+conn.commit()
+
+print(f"Late events dropped: {late_count}")
+print(f"{'store':&lt;6} {'window':&gt;8} {'orders':&gt;6} {'revenue':&gt;10}")
+print("-" * 36)
+for row in conn.execute("SELECT store_id, window_start, orders, revenue FROM store_revenue_1m ORDER BY window_start, store_id"):
+    print(f"{row[0]:&lt;6} {row[1]:&gt;8} {row[2]:&gt;6} {row[3]:&gt;10.2f}")</pre></div></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Step 1: Environment</div><p>Start Kafka, Flink and PostgreSQL with Docker Compose and create the topics.</p></div><div class="card mb-12"><div class="card-title">Step 2: Run</div><p>Start the producer, submit job.sql through the SQL client, and check results in PostgreSQL.</p></div><div class="card mb-12"><div class="card-title">Step 3: Break it</div><p>Kill the TaskManager, restart, and verify counts are unchanged for completed windows.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Step 4: Upgrade</div><p>Stop with a savepoint, add a 5-minute window output, and restore from the savepoint.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Stretch 1: DLQ</div><p>Replace json.ignore-parse-errors with a DataStream process function that sends bad records to orders_dlq.</p></div><div class="card mb-12"><div class="card-title">Stretch 2: Lakehouse sink</div><p>Add a sink that writes the per-minute results to Delta or Iceberg for historical analysis.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Silently ignoring bad records</div><p>ignore-parse-errors hides data problems. Count or route them to a DLQ.</p></div><div class="card mb-12"><div class="card-title">Watermark too tight</div><p>Late events are dropped from windows; tune the bound using observed lateness.</p></div><div class="card mb-12"><div class="card-title">Credentials in SQL files</div><p>Use environment variables or secrets management for database passwords.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Why is the JDBC sink defined with a primary key?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) To make it faster</div><div class="quiz-opt" data-correct="true">B) To upsert so replays do not duplicate</div><div class="quiz-opt" data-correct="false">C) It is required by Kafka</div><div class="quiz-opt" data-correct="false">D) To add a watermark</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What makes window results reproducible after a restart?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Processing time</div><div class="quiz-opt" data-correct="true">B) Event time with checkpointed offsets and state</div><div class="quiz-opt" data-correct="false">C) Bigger parallelism</div><div class="quiz-opt" data-correct="false">D) Session windows</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Where should malformed records go in production?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Dropped silently</div><div class="quiz-opt" data-correct="true">B) A dead-letter topic</div><div class="quiz-opt" data-correct="false">C) The main sink</div><div class="quiz-opt" data-correct="false">D) The JobManager log only</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Which metric indicates a slow downstream operator?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Watermark</div><div class="quiz-opt" data-correct="true">B) Backpressure</div><div class="quiz-opt" data-correct="false">C) Uptime</div><div class="quiz-opt" data-correct="false">D) Parallelism</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">How do you change job logic without losing state?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Cancel and rerun from scratch</div><div class="quiz-opt" data-correct="true">B) Stop with savepoint and restore</div><div class="quiz-opt" data-correct="false">C) Delete the topic</div><div class="quiz-opt" data-correct="false">D) Restart Kafka</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Why is the JDBC sink defined with a primary key?</div><div class="answer-correct">B) To upsert so replays do not duplicate</div><p>Upserts make output idempotent.</p><div class="answer-explain">The primary key on (store_id, window_start) enables an upsert: if Flink replays a window after a restart, the database updates the existing row rather than inserting a second one, preventing double-counting. Option A is wrong because the primary key does not directly affect write speed in this context.</div></div><div class="answer-item"><div class="answer-q">Q2: What makes window results reproducible after a restart?</div><div class="answer-correct">B) Event time with checkpointed offsets and state</div><p>Event time plus checkpoints yield the same results on replay.</p><div class="answer-explain">Event time ensures windows are defined by when orders happened, and checkpointed Kafka offsets plus state mean Flink replays exactly the right events after a restart — producing the same result. Processing time (option A) would give different window boundaries on replay because wall-clock time has moved on.</div></div><div class="answer-item"><div class="answer-q">Q3: Where should malformed records go in production?</div><div class="answer-correct">B) A dead-letter topic</div><p>A DLQ keeps them for inspection and reprocessing.</p><div class="answer-explain">A dead-letter topic (DLQ) preserves malformed records so they can be inspected and reprocessed later. Dropping them silently (option A) hides data quality problems and makes it impossible to recover the lost records.</div></div><div class="answer-item"><div class="answer-q">Q4: Which metric indicates a slow downstream operator?</div><div class="answer-correct">B) Backpressure</div><p>Backpressure shows operators that cannot keep up.</p><div class="answer-explain">Backpressure appears when a downstream operator cannot accept data as fast as an upstream operator produces it, causing the pipeline to slow down. A watermark (option A) tracks event-time progress, not operator throughput.</div></div><div class="answer-item"><div class="answer-q">Q5: How do you change job logic without losing state?</div><div class="answer-correct">B) Stop with savepoint and restore</div><p>Savepoints carry state across upgrades.</p><div class="answer-explain">Stopping with a savepoint writes a named snapshot of all operator state; restoring from it lets the new job version continue from exactly where the old one left off. Cancelling and rerunning from scratch (option A) discards all in-flight window state and may reprocess or skip data.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Describe your real-time pipeline.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Orders flow into Kafka, Flink assigns event time and computes one-minute store revenue windows, and results are upserted into Kafka and PostgreSQL for dashboards.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How did you guarantee correctness on failure?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Checkpoints store offsets and window state; the sinks upsert by key, so replays after recovery overwrite results instead of duplicating them.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How would you scale to 1 million events per second?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Increase Kafka partitions and Flink parallelism together, use RocksDB with incremental checkpoints, tune watermark and window sizes, avoid skewed keys (add salting), and monitor backpressure and checkpoint alignment.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Kafka transports events; Flink computes windowed state</li><li class="obj-item">Event time and watermarks give correct per-minute results</li><li class="obj-item">Upsert sinks make output idempotent</li><li class="obj-item">Checkpoints and savepoints protect state</li><li class="obj-item">DLQs and late-data counts make data issues visible</li><li class="obj-item">Monitor lag, checkpoints and backpressure</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>docker compose up -d</code></td><td>Start Kafka, Flink, Postgres</td></tr><tr><td><code>kafka-topics --create --topic orders --partitions 3</code></td><td>Create topic</td></tr><tr><td><code>./bin/sql-client.sh -f job.sql</code></td><td>Submit SQL job</td></tr><tr><td><code>SET 'execution.checkpointing.interval'</code></td><td>Checkpoint interval</td></tr><tr><td><code>connector=jdbc + PRIMARY KEY</code></td><td>Upsert to database</td></tr><tr><td><code>flink stop --savepointPath</code></td><td>Stop with savepoint</td></tr><tr><td><code>kafka-consumer-groups --describe</code></td><td>Check lag</td></tr><tr><td><code>Flink UI › Backpressure</code></td><td>Find slow operators</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="tab-pane" id="resources"><div class="section-heading">Phase resources</div><p class="text-muted">Reference material for all 6 days of this phase, collected in one place.</p><div class="grid-2"><div class="card"><div class="card-title"><i aria-hidden="true" class="fa-solid fa-book"></i> Official documentation</div><ul class="res-list"><li><a href="https://nightlies.apache.org/flink/flink-docs-stable/" rel="noopener" target="_blank">Apache Flink documentation</a></li><li><a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/flink-architecture/" rel="noopener" target="_blank">Flink architecture</a></li><li><a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/" rel="noopener" target="_blank">Timely stream processing</a></li><li><a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/stateful-stream-processing/" rel="noopener" target="_blank">Stateful stream processing</a></li><li><a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/table/sql/overview/" rel="noopener" target="_blank">Flink SQL</a></li><li><a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/connectors/datastream/kafka/" rel="noopener" target="_blank">Kafka connector</a></li><li><a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/python/overview/" rel="noopener" target="_blank">PyFlink</a></li></ul></div><div class="card"><div class="card-title"><i aria-hidden="true" class="fa-solid fa-graduation-cap"></i> Free learning</div><ul class="res-list"><li><a href="https://github.com/apache/flink-training" rel="noopener" target="_blank">Flink training exercises</a></li><li><a href="https://developer.confluent.io/courses/apache-flink/intro/" rel="noopener" target="_blank">Confluent Developer: Apache Flink 101</a></li></ul></div><div class="card"><div class="card-title"><i aria-hidden="true" class="fa-solid fa-screwdriver-wrench"></i> Tools</div><ul class="res-list"><li><a href="https://flink.apache.org/downloads/" rel="noopener" target="_blank">Flink downloads</a></li><li><a href="https://hub.docker.com/_/flink" rel="noopener" target="_blank">Flink Docker images</a></li></ul></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-05.html">← Day 5</a><a class="btn btn-primary next-btn" href="../index.html">Complete → Dashboard</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Main topics in the project?", "a": "orders, store_revenue_1m and orders_dlq."}, {"q": "Why event time here?", "a": "Late and out-of-order orders must land in the correct minute."}, {"q": "Restart safety mechanism?", "a": "Checkpointed state and offsets plus upsert sinks."}, {"q": "Watermark bound used?", "a": "10 seconds, tuned from observed lateness."}, {"q": "How to add a new output safely?", "a": "Stop with savepoint, change job, restore."}, {"q": "Backpressure meaning?", "a": "An operator is slower than its input rate."}, {"q": "Where are results shown?", "a": "PostgreSQL table feeding a dashboard."}, {"q": "Scaling lever?", "a": "Kafka partitions and Flink parallelism together."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-flink';</script>
+</body></html>

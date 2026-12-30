@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase 11 Day 7 — Performance Tuning &amp; Partitioning | CDE</title>
+  <link rel="stylesheet" href="../assets/css/main.css?v=10">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 11 — Apache Spark</a><span class="sep">›</span><span class="current">Day 7</span></div>
+    <div class="topbar-right"><button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-11" data-day="day-07">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+  </div>
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 7 of 9</span></div>
+      <div class="meta-item">⏱️ <span>~2 hours</span></div>
+      <div class="meta-item">🎯 <span>Intermediate</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 7 — Performance Tuning &amp; Partitioning</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Spark UI, partitioning strategies, caching, broadcast joins, AQE, and skew handling</p>
+
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+    </div>
+
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Learning Objectives</h2><ul>
+        <li>Read the Spark UI to identify bottlenecks in jobs, stages, and tasks</li>
+          <li>Configure partition count and understand its impact on parallelism</li>
+          <li>Use repartition and coalesce strategically</li>
+          <li>Apply broadcast joins to eliminate shuffles</li>
+          <li>Enable and leverage Adaptive Query Execution (AQE)</li>
+          <li>Identify and fix data skew problems</li>
+      </ul></div></div>
+
+            <div class="tab-pane" id="theory">
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">🔍</span>The Spark UI — Your Performance Diagnostic Tool</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> The Spark UI shows exactly what happened: stage durations, shuffle sizes, task distributions, skew, spill. Always check the UI before guessing at performance issues.</div>
+        </div>
+
+        <h4>Why the Spark UI Matters</h4>
+        <p>When a Spark job is slow, you need data — not guesses. The Spark UI is a web dashboard (available at <code>http://driver:4040</code> during execution) that shows exactly what happened: how long each stage took, how much data was shuffled, which tasks were slow, and where time was spent.</p>
+        <p>Think of it as an X-ray for your job. Without it, you're debugging blindly. With it, you can pinpoint the exact bottleneck in minutes.</p>
+
+        <h4>Accessing the Spark UI</h4>
+        <ul>
+          <li><strong>Local mode</strong>: <code>http://localhost:4040</code> (while SparkSession is active)</li>
+          <li><strong>Databricks</strong>: Click the cluster → "Spark UI" tab (or accessible from the job run page)</li>
+          <li><strong>YARN</strong>: Through the YARN ResourceManager → ApplicationMaster link</li>
+          <li><strong>After job completion</strong>: Spark History Server (reads event logs from completed jobs)</li>
+        </ul>
+
+        <h4>Key Tabs and What They Tell You</h4>
+        <table>
+          <tr><th>Tab</th><th>What It Shows</th><th>What to Look For</th></tr>
+          <tr><td><strong>Jobs</strong></td><td>All jobs with status and duration</td><td>Which job is slowest? How many stages does it have?</td></tr>
+          <tr><td><strong>Stages</strong></td><td>Stages within each job: shuffle read/write, duration, task count</td><td>Which stage takes longest? High shuffle bytes = optimization target</td></tr>
+          <tr><td><strong>Tasks (within a stage)</strong></td><td>Individual task metrics: duration, GC time, spill, shuffle bytes</td><td>Skew: one task taking 10x longer than others</td></tr>
+          <tr><td><strong>Storage</strong></td><td>Cached DataFrames/RDDs</td><td>Is your cache fitting in memory? Fraction cached?</td></tr>
+          <tr><td><strong>Environment</strong></td><td>All Spark configurations</td><td>Verify your config is actually applied</td></tr>
+          <tr><td><strong>SQL</strong></td><td>DataFrame/SQL query plans and execution details</td><td>Visual DAG of your query + per-operator metrics</td></tr>
+        </table>
+
+        <h4>Reading the Stage Details Page</h4>
+        <p>When you click into a stage, you see a task summary table with key metrics:</p>
+        <ul>
+          <li><strong>Duration</strong>: Time per task. Look at the distribution — if median is 2s but max is 60s, you have skew.</li>
+          <li><strong>GC Time</strong>: Time spent in garbage collection. If >10% of duration, you're running low on memory.</li>
+          <li><strong>Shuffle Read/Write</strong>: Bytes transferred. Large numbers = expensive shuffle. Can you reduce the data before the shuffle?</li>
+          <li><strong>Spill (Memory/Disk)</strong>: Data that didn't fit in memory and was written to disk. Indicates executor memory is insufficient.</li>
+          <li><strong>Input Size</strong>: How much data each task read. Highly uneven = skewed input partitions.</li>
+        </ul>
+
+        <h4>The Three Most Common Problems (Visible in UI)</h4>
+        <ol>
+          <li><strong>Data Skew</strong>: One task takes 50x longer than others (visible in task duration distribution)</li>
+          <li><strong>Too Many Small Tasks</strong>: 10,000 tasks each taking 50ms = scheduling overhead dominates (Stage has many fast tasks but total time is long)</li>
+          <li><strong>Excessive Shuffle</strong>: Stage shows 100GB shuffle write → need to filter/aggregate before the shuffle</li>
+        </ol>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> The Spark UI is your first tool for diagnosing slow jobs. Check: which stage is slowest → look at its tasks → identify skew, spill, or excessive shuffle. Always verify your assumptions with data from the UI, not intuition.</div></div>
+    </div>
+
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">⚖️</span>Partitioning Strategies — Getting Parallelism Right</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> Target 128MB per partition, 2–4x your core count. Tune <code>spark.sql.shuffle.partitions</code> for your data size. Default 200 is often wrong.</div>
+        </div>
+
+        <h4>The Goldilocks Problem</h4>
+        <p>Remember from Day 2: partitions = parallelism. The number and size of partitions directly determine performance:</p>
+        <ul>
+          <li><strong>Too few partitions</strong>: Cores sit idle, individual tasks are too large (OOM risk), poor parallelism</li>
+          <li><strong>Too many partitions</strong>: Scheduling overhead dominates, tiny output files, excessive small-file reads downstream</li>
+          <li><strong>Just right</strong>: All cores busy, each task finishes in 1–10 seconds, reasonable file sizes</li>
+        </ul>
+
+        <h4>The Rules of Thumb</h4>
+        <table>
+          <tr><th>Guideline</th><th>Target</th><th>Why</th></tr>
+          <tr><td>Partition size</td><td>128MB – 256MB per partition</td><td>Matches Parquet block size and memory efficiency</td></tr>
+          <tr><td>Partitions per core</td><td>2–4x your total core count</td><td>Keeps all cores busy even if some tasks finish faster</td></tr>
+          <tr><td>Task duration</td><td>1–10 seconds per task</td><td>Long enough to amortize scheduling; short enough for even distribution</td></tr>
+          <tr><td>Shuffle partitions</td><td>Set based on data size after shuffle</td><td>Default 200 is often wrong — tune per job</td></tr>
+        </table>
+
+        <h4>Tuning shuffle.partitions</h4>
+        <pre># The most commonly tuned parameter in Spark:
+spark.conf.set("spark.sql.shuffle.partitions", "50")  # For small data (< 10GB)
+spark.conf.set("spark.sql.shuffle.partitions", "200") # Default (10-100GB)
+spark.conf.set("spark.sql.shuffle.partitions", "2000") # For large data (1TB+)
+
+# Formula: target_partitions = total_shuffle_data_size / 128MB
+# Example: 50GB shuffle output → 50GB / 128MB ≈ 400 partitions</pre>
+
+        <h4>repartition() vs coalesce() — When to Use Each</h4>
+        <table>
+          <tr><th>Method</th><th>Direction</th><th>Shuffle?</th><th>Even Distribution?</th><th>Use When</th></tr>
+          <tr><td><code>repartition(n)</code></td><td>Increase or decrease</td><td>Yes (full shuffle)</td><td>Yes (guaranteed even)</td><td>Need more parallelism, or even distribution by key</td></tr>
+          <tr><td><code>repartition(n, "col")</code></td><td>By key</td><td>Yes</td><td>By hash of column</td><td>Pre-partitioning for joins or writes</td></tr>
+          <tr><td><code>coalesce(n)</code></td><td>Decrease only</td><td>No</td><td>No (may be uneven)</td><td>Reducing file count before writing</td></tr>
+        </table>
+        <pre># Before writing — reduce to reasonable file count
+df.coalesce(10).write.parquet("output/")  # 10 output files, no shuffle cost
+
+# Before a join — pre-partition both sides by join key
+df_orders = orders.repartition(100, "customer_id")
+df_customers = customers.repartition(100, "customer_id")
+# Now join uses NO shuffle — both sides already partitioned by the same key!</pre>
+
+        <h4>Fixing Data Skew</h4>
+        <p>Data skew means one partition has disproportionately more data than others. Common causes:</p>
+        <ul>
+          <li>GroupBy on a skewed key (e.g., 80% of orders are from "USA")</li>
+          <li>Join on a skewed key (e.g., null keys or a single hot key)</li>
+        </ul>
+        <p><strong>Solutions:</strong></p>
+        <ul>
+          <li><strong>Salt the key</strong>: Add a random suffix to the hot key to spread it across partitions, then reaggregate</li>
+          <li><strong>Separate hot keys</strong>: Process the skewed key separately (broadcast join for that key), union with the rest</li>
+          <li><strong>AQE skew join</strong> (next section): Let Spark handle it automatically (Spark 3.0+)</li>
+          <li><strong>Increase partitions</strong>: More partitions = smaller chunks = less skew impact (not always sufficient)</li>
+        </ul>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> Partition count is your primary performance lever. Target 128MB partitions, 2–4x cores. Tune spark.sql.shuffle.partitions for your data size. Use coalesce to reduce files before writing (cheap). Use repartition for even distribution or pre-partitioning joins (expensive but worth it). Fix skew by salting keys or using AQE.</div></div>
+    </div>
+
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">📡</span>Broadcast Joins — Eliminating Shuffles</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> Broadcast joins eliminate the shuffle of the large table entirely. Force with <code>broadcast(df)</code> when one side is under 200MB. Verify with <code>explain()</code>.</div>
+        </div>
+
+        <h4>The Single Biggest Join Optimization</h4>
+        <p>Remember from Day 5: Sort-Merge Join shuffles BOTH tables (expensive). Broadcast Hash Join copies the small table to all executors and eliminates the shuffle entirely. This section shows you how to control this.</p>
+
+        <h4>When Spark Auto-Broadcasts</h4>
+        <pre># Spark auto-broadcasts tables smaller than this threshold:
+spark.conf.get("spark.sql.autoBroadcastJoinThreshold")
+# Default: 10MB (10485760 bytes)
+
+# If the small table's statistics show it's under 10MB,
+# Spark automatically uses BroadcastHashJoin</pre>
+        <p><strong>Problem:</strong> Spark relies on table statistics for this decision. If statistics are stale or missing (common for files), Spark might NOT broadcast even when it should.</p>
+
+        <h4>Forcing a Broadcast with Hints</h4>
+        <pre>from pyspark.sql.functions import broadcast
+
+# Explicitly broadcast the small table
+result = big_df.join(broadcast(small_df), "key")
+
+# SQL syntax
+spark.sql("SELECT /*+ BROADCAST(small) */ * FROM big JOIN small ON big.key = small.key")</pre>
+        <p><strong>When to force broadcast:</strong></p>
+        <ul>
+          <li>You KNOW one table is small (dimension tables, lookup tables) but Spark doesn't have statistics</li>
+          <li>The table is under ~200MB and fits in executor memory</li>
+          <li>You see Sort-Merge Join in <code>explain()</code> when you expected Broadcast</li>
+        </ul>
+
+        <h4>Increasing the Auto-Broadcast Threshold</h4>
+        <pre># If your "small" tables are 50MB-200MB, increase the threshold:
+spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "100m")  # 100MB
+
+# Disable auto-broadcast entirely (force sort-merge):
+spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")</pre>
+        <div class="callout warn"><span class="callout-icon">⚠️</span><div><strong>Be careful:</strong> Broadcasting a table that's too large wastes memory (copied to every executor). If the "small" table is 1GB and you have 50 executors, that's 50GB of copies. Each executor must hold the full table in memory.</div></div>
+
+        <h4>Verifying the Join Strategy</h4>
+        <pre>result = big_df.join(broadcast(small_df), "key")
+result.explain()
+
+# GOOD — you see BroadcastHashJoin:
+# *(2) BroadcastHashJoin [key#1], [key#2], Inner
+# :- *(2) Scan parquet [big_df]
+# +- BroadcastExchange HashedRelationBroadcastMode(...)
+#    +- *(1) Scan parquet [small_df]
+
+# BAD — you see SortMergeJoin (broadcast not applied):
+# *(3) SortMergeJoin [key#1], [key#2], Inner
+# :- *(1) Sort [key#1]
+# :  +- Exchange hashpartitioning(key#1, 200)
+# +- *(2) Sort [key#2]
+#    +- Exchange hashpartitioning(key#2, 200)</pre>
+
+        <h4>Performance Impact</h4>
+        <p>Real-world example — joining a 500GB fact table with a 20MB dimension table:</p>
+        <ul>
+          <li><strong>Sort-Merge Join</strong>: Shuffle 500GB + 20MB = ~500GB network transfer + sort. Time: ~8 minutes.</li>
+          <li><strong>Broadcast Hash Join</strong>: Broadcast 20MB to 50 executors (1GB total). No shuffle of the 500GB table. Time: ~30 seconds.</li>
+        </ul>
+        <p>That's a 16x speedup from one configuration change. This is why broadcast joins are the #1 join optimization technique.</p>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> Always check if one side of a join is small enough to broadcast (under 200MB). Use <code>broadcast()</code> hint explicitly if Spark doesn't auto-detect. Verify with <code>explain()</code>. This single optimization can make joins 10–20x faster by eliminating the shuffle of the large table entirely.</div></div>
+    </div>
+
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">🤖</span>Adaptive Query Execution (AQE) — Runtime Re-Optimization</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> AQE re-optimizes at runtime: coalesces tiny partitions, converts to broadcast when data is small, splits skewed partitions. Enabled by default in Spark 3.2+.</div>
+        </div>
+
+        <h4>The Problem with Compile-Time Optimization</h4>
+        <p>Catalyst (Day 3) optimizes your query BEFORE execution based on <strong>estimated</strong> statistics (file sizes, row counts from metadata). But estimates can be wildly wrong:</p>
+        <ul>
+          <li>A filter you expected to remove 90% of data actually removes only 10%</li>
+          <li>A "small" table turns out to be 2GB after applying transformations</li>
+          <li>A groupBy key has one value with 100x more rows than others (skew)</li>
+        </ul>
+        <p>Catalyst made decisions based on bad estimates — and you're stuck with a sub-optimal plan.</p>
+
+        <h4>AQE: Re-Optimize at Runtime</h4>
+        <p>Adaptive Query Execution (Spark 3.0+, enabled by default since Spark 3.2) solves this by re-optimizing the plan DURING execution, based on <strong>actual</strong> data observed at shuffle boundaries.</p>
+        <p>After each stage completes, Spark collects real statistics about the shuffled data (actual partition sizes, actual row counts). It then re-evaluates the plan for subsequent stages and may change its strategy.</p>
+
+        <h4>What AQE Does Automatically</h4>
+        <table>
+          <tr><th>Optimization</th><th>What It Does</th><th>Trigger</th></tr>
+          <tr><td><strong>Coalesce Shuffle Partitions</strong></td><td>Merges many tiny post-shuffle partitions into fewer larger ones</td><td>After shuffle, finds many partitions under the target size → merges adjacent ones</td></tr>
+          <tr><td><strong>Convert Sort-Merge to Broadcast</strong></td><td>Switches join strategy mid-execution when one side turns out small</td><td>After a shuffle stage reveals one join input is actually &lt; broadcast threshold</td></tr>
+          <tr><td><strong>Optimize Skew Joins</strong></td><td>Splits skewed partitions into sub-partitions and replicates the other side</td><td>Detects one partition is 5x larger than median → splits it</td></tr>
+        </table>
+
+        <h4>AQE Coalescing in Action</h4>
+        <pre>
+WITHOUT AQE (spark.sql.shuffle.partitions = 200):
+  After groupBy: 200 partitions
+  Actual data: 2GB total → 200 partitions of 10MB each
+  But 180 of them are nearly empty (because most keys are rare)
+  Result: 180 tasks do almost nothing, 20 tasks do real work
+  Scheduling overhead: high
+
+WITH AQE:
+  After groupBy: initially 200 partitions
+  AQE observes: 180 partitions are < 1MB each
+  AQE coalesces: merges those 180 into 10 partitions
+  Result: 30 total partitions, each with meaningful work
+  Scheduling overhead: low, execution: faster
+        </pre>
+        <p>This means you don't need to manually tune <code>spark.sql.shuffle.partitions</code> as precisely — AQE adjusts at runtime.</p>
+
+        <h4>AQE Skew Join Handling</h4>
+        <pre>
+WITHOUT AQE:
+  Join on "country" — 80% of data is "USA"
+  One partition gets 80% of data → one task runs for 10 minutes
+  Other 199 tasks finish in 10 seconds
+  Total: bottlenecked at 10 minutes
+
+WITH AQE:
+  AQE detects: "USA" partition is 5x larger than median
+  Splits "USA" partition into 5 sub-partitions
+  Replicates the other join side to match
+  Each sub-task processes 1/5 of the data → 2 minutes each (parallel)
+  Total: ~2 minutes instead of 10
+        </pre>
+
+        <h4>AQE Configuration</h4>
+        <pre># AQE is ON by default in Spark 3.2+
+spark.conf.get("spark.sql.adaptive.enabled")  # "true"
+
+# Key AQE configs:
+spark.conf.set("spark.sql.adaptive.coalescePartitions.enabled", "true")
+spark.conf.set("spark.sql.adaptive.skewJoin.enabled", "true")
+spark.conf.set("spark.sql.adaptive.skewJoin.skewedPartitionFactor", "5")  # 5x median = skewed
+spark.conf.set("spark.sql.adaptive.advisoryPartitionSizeInBytes", "128m")  # Target partition size</pre>
+
+        <h4>AQE Does NOT Replace Manual Tuning</h4>
+        <p>AQE handles many common issues automatically, but it's not a silver bullet:</p>
+        <ul>
+          <li>It can't optimize BEFORE the first shuffle (reading phase)</li>
+          <li>It can't eliminate unnecessary shuffles (you still should filter early, select fewer columns)</li>
+          <li>It can't fix fundamentally bad algorithms (cartesian joins, collect on large data)</li>
+          <li>Severe skew may still need manual salting</li>
+        </ul>
+        <p><strong>Best practice:</strong> Write good code first (filter early, broadcast small tables, minimize shuffles). Let AQE handle the remaining edge cases that are hard to predict.</p>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> AQE re-optimizes at runtime based on actual data statistics (not estimates). It auto-coalesces tiny partitions, converts to broadcast joins when data turns out small, and handles skewed joins by splitting hot partitions. It's enabled by default in Spark 3.2+ and significantly reduces the need for manual tuning. But it complements — not replaces — writing efficient code.</div></div>
+    </div>
+    </div>
+
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 AQE Runtime Optimization</div><div class="card"><pre class="ascii-art">
+┌───────── ADAPTIVE QUERY EXECUTION (AQE) ──────────────┐
+│                                                        │
+│  COMPILE TIME (Catalyst):                              │
+│  Plan based on ESTIMATES → may be inaccurate           │
+│                                                        │
+│  RUNTIME (AQE):                                        │
+│  Re-optimize based on ACTUAL shuffle statistics        │
+│                                                        │
+├────────────────────────────────────────────────────────┤
+│                                                        │
+│  1. COALESCE SMALL PARTITIONS:                         │
+│  Before: [1MB][2MB][1MB][500KB][3MB][800KB]           │
+│  After:  [    4MB    ][    4.3MB     ] ← merged       │
+│                                                        │
+│  2. SWITCH JOIN STRATEGY:                              │
+│  Estimate: Table A = 500MB → SortMergeJoin planned    │
+│  Actual:   After filter, Table A = 8MB                │
+│  AQE:     Switches to BroadcastHashJoin! (no shuffle) │
+│                                                        │
+│  3. HANDLE SKEWED PARTITIONS:                          │
+│  Before: [████████████] [██] [██] [██]                │
+│           200MB         5MB  5MB  5MB                  │
+│  After:  [████][████][████] [██] [██] [██]            │
+│           67MB  67MB  67MB  5MB  5MB  5MB              │
+│           ↑ split into 3 sub-partitions                │
+│                                                        │
+├────────────────────────────────────────────────────────┤
+│  TUNING PRIORITY (highest impact first):               │
+│                                                        │
+│  1. File Format    │ Parquet > JSON > CSV (10-50x)    │
+│  2. Filter Pushdown│ Scan fewer rows at source         │
+│  3. Broadcast Join │ Eliminate shuffle of large table  │
+│  4. Partition Count│ 128-256MB per partition target    │
+│  5. Caching        │ Avoid recomputation               │
+│  6. Serialization  │ Kryo > Java (2-10x faster)       │
+└────────────────────────────────────────────────────────┘
+</pre></div></div></div>
+    <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code Examples</div>
+<div class="code-block"><div class="code-header"><span class="code-label">Python — Enabling and Configuring AQE</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+
+spark = SparkSession.builder \
+    .appName("AQE_Tuning") \
+    .config("spark.sql.adaptive.enabled", "true") \
+    .config("spark.sql.adaptive.coalescePartitions.enabled", "true") \
+    .config("spark.sql.adaptive.skewJoin.enabled", "true") \
+    .config("spark.sql.adaptive.localShuffleReader.enabled", "true") \
+    .getOrCreate()
+
+# AQE optimizes at RUNTIME based on actual shuffle statistics
+# Three main features:
+# 1. Coalescing post-shuffle partitions (merges tiny partitions)
+# 2. Switching join strategies (sort-merge → broadcast if small enough)
+# 3. Handling skewed joins (splits oversized partitions)
+
+# Coalesce config — merges partitions smaller than this target
+spark.conf.set("spark.sql.adaptive.advisoryPartitionSizeInBytes", "64m")
+spark.conf.set("spark.sql.adaptive.coalescePartitions.minPartitionSize", "1m")
+
+# Skew config — defines what "skewed" means
+spark.conf.set("spark.sql.adaptive.skewJoin.skewedPartitionFactor", "5")
+spark.conf.set("spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes", "256m")</pre></div>
+
+<div class="code-block"><div class="code-header"><span class="code-label">Python — Performance Tuning Checklist</span><button class="code-copy">📋 Copy</button></div><pre># KEY TUNING PARAMETERS for a typical data engineering job
+
+# 1. PARALLELISM — match to data size
+spark.conf.set("spark.sql.shuffle.partitions", "auto")  # AQE decides (Spark 3.x)
+# Or manually: target 128-256MB per partition after shuffle
+# For 100GB data: 100GB / 200MB = 500 partitions
+
+# 2. MEMORY — balance execution vs storage
+spark.conf.set("spark.executor.memory", "8g")
+spark.conf.set("spark.memory.fraction", "0.6")        # 60% for Spark (rest for user code)
+spark.conf.set("spark.memory.storageFraction", "0.5")  # 50% of Spark memory for cache
+
+# 3. SERIALIZATION — Kryo is faster than Java default
+spark.conf.set("spark.serializer", "org.apache.spark.serializer.KryoSerializer")
+
+# 4. JOIN OPTIMIZATION
+spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "50m")  # broadcast tables < 50MB
+
+# 5. FILE FORMAT — Parquet with snappy compression
+# df.write.format("parquet").option("compression", "snappy").save(path)
+
+# 6. PREDICATE PUSHDOWN — ensure filters push into data source
+# Use df.explain() to verify filters appear in the Scan operator</pre></div>
+
+<div class="code-block"><div class="code-header"><span class="code-label">Python — Diagnosing Slow Queries</span><button class="code-copy">📋 Copy</button></div><pre># Step 1: Check the physical plan
+slow_query = df.join(big_df, "key").groupBy("category").count()
+slow_query.explain(mode="formatted")
+
+# Step 2: Look for red flags in the plan:
+# - Exchange (shuffle) on large tables → consider broadcast or bucketing
+# - Sort before join → SortMergeJoin (expensive for large × large)
+# - CartesianProduct → cross join (usually a bug!)
+# - Filter NOT pushed into Scan → missing partition pruning
+
+# Step 3: Check Spark UI metrics per stage:
+# - Duration: which stage is the bottleneck?
+# - Shuffle Read/Write: how much data is moving?
+# - GC Time: > 10% means memory pressure
+# - Task distribution: max vs median (skew indicator)
+
+# Step 4: Common fixes:
+# - Filter early (push filters before joins)
+# - Broadcast small tables
+# - Repartition before repeated operations on same key
+# - Cache intermediate results used multiple times
+# - Increase spark.sql.shuffle.partitions for large shuffles
+# - Use columnar formats (Parquet > CSV > JSON)</pre></div>
+</div></div>
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: AQE Partition Coalescing</div><p>Set shuffle partitions to 200 and run a groupBy on data that produces mostly empty partitions. Enable AQE and run again — observe in the Spark UI that AQE coalesces the 200 partitions down to a smaller number based on actual data sizes.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: AQE Join Switching</div><p>Create a DataFrame that after filtering becomes small enough to broadcast (< 10MB) but starts larger. With AQE disabled, Spark uses SortMergeJoin. Enable AQE and verify it switches to BroadcastHashJoin at runtime.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: GC Pressure Detection</div><p>Create a scenario with insufficient executor memory (set to 512m) and a large aggregation. Check the Spark UI for GC time percentage. Then increase memory and compare. Document the threshold where GC becomes problematic.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 4: File Format Performance</div><p>Write 10M rows in CSV, JSON, and Parquet formats. Compare: file size, read time with filter pushdown, and read time for column subset. Document the performance ratios between formats.</p></div>
+</div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Daily Assignments</div>
+<div class="card mb-12"><div class="card-title">📌 Assignment 1: Tuning a Slow Pipeline</div><p>Given a pipeline that reads 3 CSV sources, joins them, aggregates, and writes Parquet: identify 5 performance improvements you would apply and estimate the speedup for each. Implement them and measure actual improvement.</p></div>
+<div class="card mb-12"><div class="card-title">📌 Assignment 2: AQE Before/After Analysis</div><p>Create a query with: skewed join, post-shuffle tiny partitions, and a join where one side gets filtered to < 10MB. Run with AQE disabled, then enabled. Screenshot the Spark UI for both. Document each AQE optimization that kicks in.</p></div>
+<div class="card mb-12"><div class="card-title">📌 Assignment 3: Configuration Guide</div><p>Create a reference document: "Spark Configuration for Data Engineers." Cover memory, parallelism, shuffle, serialization, I/O, and AQE settings. For each, explain: what it does, default value, when to change it, and the tradeoff.</p></div>
+</div></div>
+    <div class="tab-pane" id="quiz">
+      <div class="section-heading"><span class="icon">📊</span>Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What port does the Spark UI run on by default?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 8080</div><div class="quiz-opt" data-correct="true">B) 4040</div><div class="quiz-opt" data-correct="false">C) 3000</div><div class="quiz-opt" data-correct="false">D) 9090</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What does coalesce(n) do differently from repartition(n)?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) It adds partitions</div><div class="quiz-opt" data-correct="true">B) It reduces partitions without a full shuffle</div><div class="quiz-opt" data-correct="false">C) It changes the schema</div><div class="quiz-opt" data-correct="false">D) It caches data</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What is data skew?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Even distribution of data</div><div class="quiz-opt" data-correct="true">B) Uneven distribution where some partitions are much larger than others</div><div class="quiz-opt" data-correct="false">C) Missing data</div><div class="quiz-opt" data-correct="false">D) Schema mismatch</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What does AQE stand for?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Automatic Query Engine</div><div class="quiz-opt" data-correct="true">B) Adaptive Query Execution</div><div class="quiz-opt" data-correct="false">C) Advanced Query Evaluation</div><div class="quiz-opt" data-correct="false">D) Async Query Engine</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">When should you broadcast a table?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) When it's larger than 1GB</div><div class="quiz-opt" data-correct="true">B) When it's small enough to fit in executor memory (default <10MB)</div><div class="quiz-opt" data-correct="false">C) Always</div><div class="quiz-opt" data-correct="false">D) Never in production</div></div></div>
+      
+      <div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+
+    <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+      <div class="answer-item"><div class="answer-q">Q1: What port does the Spark UI run on by default?</div><div class="answer-correct">✅ B) 4040</div><div class="answer-explain">AQE (Adaptive Query Execution) was introduced in Spark 3.0 and enabled by default from Spark 3.2. It re-optimizes the query plan at runtime based on actual shuffle statistics (not just estimates). This is powerful because Catalyst's compile-time optimizer only has heuristic cost estimates, which can be wildly wrong for complex queries.</div></div>
+      <div class="answer-item"><div class="answer-q">Q2: What does coalesce(n) do differently from repartition(n)?</div><div class="answer-correct">✅ B) It reduces partitions without a full shuffle</div><div class="answer-explain">Partition coalescing is one of AQE's most impactful features. After a shuffle, many partitions may be nearly empty (especially with high-cardinality groupBy). Without AQE, you'd have 200 tasks where most process <1MB. AQE merges adjacent small partitions to reach the advisory target size, reducing task scheduling overhead.</div></div>
+      <div class="answer-item"><div class="answer-q">Q3: What is data skew?</div><div class="answer-correct">✅ B) Uneven distribution where some partitions are much larger than others</div><div class="answer-explain">Without AQE, Catalyst picks the join strategy at compile time based on table size estimates. If estimates are wrong (common with filters, column statistics unavailable), it may use expensive SortMergeJoin when BroadcastHashJoin would be better. AQE measures the actual post-filter size and can switch strategies mid-execution.</div></div>
+      <div class="answer-item"><div class="answer-q">Q4: What does AQE stand for?</div><div class="answer-correct">✅ B) Adaptive Query Execution</div><div class="answer-explain">The Spark UI (default port 4040) is essential for performance debugging. Key metrics per stage: duration (where time is spent), shuffle read/write (data movement), GC time percentage (memory pressure), and the task timeline (shows skew as one tall bar among short ones). The SQL tab shows the actual physical plan that ran.</div></div>
+      <div class="answer-item"><div class="answer-q">Q5: When should you broadcast a table?</div><div class="answer-correct">✅ B) When it's small enough to fit in executor memory (default <10MB)</div></div>
+      
+    </div>
+
+    <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept of this topic<span class="iq-arrow">▶</span></div><div class="iq-body">Provide a clear, concise explanation suitable for a screening interview.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you apply this in production?<span class="iq-arrow">▶</span></div><div class="iq-body">Discuss real-world considerations, trade-offs, and best practices.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>What are the edge cases and failure modes?<span class="iq-arrow">▶</span></div><div class="iq-body">Discuss performance implications, failure scenarios, and mitigation strategies.</div></div>
+    </div>
+
+    <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Disabling AQE Without Good Reason</div><p>Some teams disable AQE for "deterministic plans" — but this sacrifices major performance gains. AQE handles skew, tiny partitions, and wrong join strategies automatically. Keep it enabled (default since Spark 3.2) unless you have a specific reproducibility requirement.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Tuning shuffle.partitions Without AQE</div><p>Manually setting <code>spark.sql.shuffle.partitions=2000</code> for one large query breaks all small queries (too many empty partitions). With AQE enabled, set it high and let AQE coalesce down. Or use <code>"auto"</code> (Databricks) to let the system decide.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Reading CSV/JSON in Production Pipelines</div><p>CSV and JSON are row-based text formats — Spark must read every byte even to get one column. Parquet is columnar, compressed, and supports predicate pushdown via statistics. Convert to Parquet/Delta at ingestion and use columnar formats for all downstream processing.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Ignoring GC Time in Spark UI</div><p>If GC time exceeds 10% of task duration, executors are under memory pressure. Symptoms: tasks with 30s compute + 15s GC. Fix: increase executor memory, reduce partition sizes, or reduce cache usage. The Spark UI Executors tab shows GC time per executor.</p></div>
+</div>
+    <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Day 7 Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item"><strong>AQE</strong>: Adaptive Query Execution re-optimizes at runtime using actual shuffle statistics — coalesces partitions, switches join strategy, handles skew</li>
+<li class="obj-item"><strong>Partition coalescing</strong>: AQE merges tiny post-shuffle partitions to reach target size (advisoryPartitionSizeInBytes)</li>
+<li class="obj-item"><strong>Dynamic join switching</strong>: If a shuffle output is small enough at runtime, AQE converts SortMergeJoin to BroadcastHashJoin</li>
+<li class="obj-item"><strong>Skew handling</strong>: AQE detects oversized partitions and splits them so tasks are balanced</li>
+<li class="obj-item"><strong>Tuning priority</strong>: File format (Parquet) → filter pushdown → broadcast joins → shuffle partitions → memory → serialization</li>
+<li class="obj-item"><strong>Spark UI</strong>: The #1 debugging tool. Check: stage duration, shuffle bytes, GC time, and task distribution (max vs median)</li>
+</ul></div></div>
+    <div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table">
+<tr><th>Setting</th><th>Default</th><th>Purpose</th></tr>
+<tr><td>spark.sql.adaptive.enabled</td><td>true (3.2+)</td><td>Master AQE switch</td></tr>
+<tr><td>spark.sql.adaptive.coalescePartitions.enabled</td><td>true</td><td>Merge tiny partitions</td></tr>
+<tr><td>spark.sql.adaptive.skewJoin.enabled</td><td>true</td><td>Auto-split skewed partitions</td></tr>
+<tr><td>spark.sql.shuffle.partitions</td><td>200</td><td>Post-shuffle partition count (use "auto" with AQE)</td></tr>
+<tr><td>spark.executor.memory</td><td>1g</td><td>RAM per executor (increase for large data)</td></tr>
+<tr><td>spark.memory.fraction</td><td>0.6</td><td>% of executor memory for Spark (execution + storage)</td></tr>
+<tr><td>spark.serializer</td><td>Java</td><td>Switch to KryoSerializer for 2-10x faster serialization</td></tr>
+<tr><td>spark.sql.autoBroadcastJoinThreshold</td><td>10m</td><td>Tables smaller than this auto-broadcast</td></tr>
+<tr><td>GC Time > 10%</td><td>—</td><td>Indicates memory pressure (increase executor memory)</td></tr>
+<tr><td>Target partition size</td><td>128-256MB</td><td>Optimal post-shuffle partition size for most workloads</td></tr>
+</table></div></div>
+    <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button></div></div></div>
+
+    
+
+    <div class="day-nav"><a href="day-06.html" class="btn btn-ghost prev-btn">← Day 6</a><a href="day-08.html" class="btn btn-primary next-btn">Day 8 →</a></div>
+  </div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "What is the Spark UI used for?", "a": "Inspecting jobs, stages, tasks, shuffle sizes, and identifying performance bottlenecks"}, {"q": "repartition vs coalesce?", "a": "repartition(n) does a full shuffle to exactly n partitions; coalesce(n) reduces without full shuffle"}, {"q": "What is data skew?", "a": "Uneven data distribution where some partitions are much larger, causing stragglers"}, {"q": "What does AQE do?", "a": "Re-optimizes query plans at runtime: auto-coalesces partitions, converts joins, handles skew"}, {"q": "Ideal partition size?", "a": "~128MB per partition, with 2-4 partitions per available core"}, {"q": "How to fix skew in joins?", "a": "Salting keys, AQE skew join, or repartitioning with a computed column"}, {"q": "What is spill to disk?", "a": "When executor memory is full, Spark writes intermediate data to disk — a performance warning sign"}, {"q": "What does broadcast(df) do?", "a": "Sends the entire DataFrame to all executors to enable shuffle-free joins"}];
+</script>
+<script src="../assets/js/curricula.js?v=10"></script>
+<script src="../assets/js/app.js?v=10"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-11';</script>
+</body>
+</html>

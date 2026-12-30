@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Day 4 — Fact Tables, Dimension Tables, Grain | Phase 7 | Cloud Data Engineer</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/><link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb">
+<a href="../index.html">🏠</a> ›
+      <a href="index.html">Phase 7 — Data Modeling</a> ›
+      <span class="current">Day 4</span>
+</div>
+<div class="topbar-right">
+<button class="btn btn-primary btn-sm" data-day="day-04" data-phase="phase-07" id="markCompleteBtn">○ Mark as Complete</button>
+<button class="theme-toggle" id="themeToggle">Theme</button>
+</div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 4 of 6</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 4 — Fact Tables, Dimension Tables, Grain &amp; Conformed Dimensions</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">The engineering details of dimensional modeling — how to physically design fact and dimension tables, choose additive types, and build conformed dimensions that scale across an enterprise.</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<!-- OBJECTIVES -->
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When a business analyst asks 'What was our total portfolio balance on March 31st?' or 'How long does a claim take to reach payment?', the answer depends entirely on how you physically designed your fact and dimension tables. A wrong design returns a number that looks correct but is silently wrong.</p><p class="wl-bigidea"><strong>Big idea:</strong> Physical table design determines whether your aggregations are trustworthy.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🔢</span><div class="obj-text"><strong>Classify facts as additive, semi-additive, or non-additive</strong>Knowing which measures can be safely summed prevents silent calculation errors in dashboards.</div></div>
+<div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Choose the right fact table grain type</strong>Transaction, periodic snapshot, and accumulating snapshot each answer a different class of business question.</div></div>
+<div class="obj-item"><span class="obj-icon">📁</span><div class="obj-text"><strong>Design a production-grade dimension table</strong>Surrogate keys, natural keys, role-playing, and degenerate dimensions are the building blocks every DWH uses.</div></div>
+<div class="obj-item"><span class="obj-icon">📦</span><div class="obj-text"><strong>Build conformed dimensions across fact tables</strong>Shared dimensions let you join two fact tables correctly and compare metrics across subject areas.</div></div>
+</div></div>
+<!-- THEORY -->
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🔢 Fact Measure Additivity: Three Classes</div>
+<p>Every numeric column in a fact table belongs to one additivity class that tells you which SQL aggregations are safe to run.</p>
+<ul class="wl-points"><li><strong>Additive measures</strong> can be <code>SUM</code>ed across every dimension without distortion — examples: <code>revenue</code>, <code>quantity_sold</code>, <code>cost</code>, <code>discount_amount</code>.</li><li><strong>Semi-additive measures</strong> can be <code>SUM</code>ed across some dimensions but not others — classic example: <code>account_balance</code> summed across accounts is valid; summed across 30 days counts the same money 30 times.</li><li><strong>Non-additive measures</strong> should never be <code>SUM</code>ed — ratios, percentages, and unit prices fall here; use <code>AVG</code>, <code>MIN</code>, <code>MAX</code>, or derive the ratio from additive components at query time.</li><li><strong>Choosing the wrong class</strong> leads to silently wrong aggregations, which are harder to catch than query errors.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Class</th><th>Safe aggregations</th><th>Example column</th></tr><tr><td>Additive</td><td><code>SUM</code>, <code>AVG</code>, <code>MIN</code>, <code>MAX</code></td><td><code>revenue</code></td></tr><tr><td>Semi-additive</td><td><code>SUM</code> across some dims only</td><td><code>account_balance</code></td></tr><tr><td>Non-additive</td><td><code>AVG</code>, <code>MIN</code>, <code>MAX</code>, derived ratio</td><td><code>discount_rate</code></td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of additive measures as litres of water — you can always pour buckets together. Semi-additive measures are like a water level reading — adding today's level to yesterday's tells you nothing useful. The analogy breaks down for non-additive measures, which are ratios, not quantities, and have no physical equivalent.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📊 Three Fact Table Grain Types</div>
+<p>The grain of a fact table is the precise definition of what one row represents; choosing the wrong grain is one of the most expensive modeling mistakes to fix later.</p>
+<ul class="wl-points"><li><strong>Transaction grain</strong> stores one row per business event — rows are inserted once, never updated, and the table grows indefinitely; best for revenue analysis and order history.</li><li><strong>Periodic snapshot</strong> stores one row per entity per fixed time period — answers 'What was the value at the end of a specific period?' and is where the semi-additive problem lives.</li><li><strong>Accumulating snapshot</strong> stores one row per process instance and updates that row as the process moves through stages — best for pipeline and workflow duration analysis.</li><li><strong>All three types</strong> often coexist in one warehouse — for example, transaction facts for orders, periodic snapshots for daily inventory, and accumulating snapshots for fulfilment workflows.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Grain type</th><th>Row represents</th><th>Updated?</th><th>Example</th></tr><tr><td>Transaction</td><td>One business event</td><td>Never</td><td>One row per sales order line</td></tr><tr><td>Periodic snapshot</td><td>One entity per time period</td><td>No (new rows added)</td><td>Bank account balance per calendar day</td></tr><tr><td>Accumulating snapshot</td><td>One process instance</td><td>Yes, at each stage</td><td>Insurance claim with <code>claim_received_date_key</code>, <code>claim_assessed_date_key</code>, <code>claim_paid_date_key</code></td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Mixing grains in one fact table — for example, storing both order-line events and daily totals — produces double-counting bugs that are very hard to diagnose later. Define the grain first, then add columns.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📁 Designing a Dimension Table</div>
+<p>A dimension table provides the descriptive context that makes fact numbers meaningful, and follows a consistent four-part structure.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE TABLE dim_customer (
+    customer_key   SERIAL        PRIMARY KEY,  -- surrogate key
+    customer_id    VARCHAR(20)   NOT NULL,     -- natural key from source
+    customer_name  VARCHAR(100),              -- descriptive attribute
+    city           VARCHAR(100),              -- descriptive attribute
+    segment        VARCHAR(50),               -- descriptive attribute
+    effective_date DATE          NOT NULL,    -- SCD tracking
+    expiry_date    DATE,                      -- SCD tracking
+    is_current     BOOLEAN       NOT NULL     -- SCD tracking
+);</pre></div>
+<ul class="wl-points"><li><strong>Surrogate key</strong> is a system-generated integer (<code>SERIAL</code> or <code>IDENTITY</code>) used as the primary key and stored as the foreign key in every fact table.</li><li><strong>Natural key</strong> is the source-system identifier (e.g., <code>customer_id = 'C001'</code>); store it as a regular attribute for ETL lookups but never use it as the fact table foreign key.</li><li><strong>Descriptive attributes</strong> are the columns analysts filter and group by: name, city, segment, category, and so on.</li><li><strong>SCD tracking columns</strong> — <code>effective_date</code>, <code>expiry_date</code>, and <code>is_current</code> — support slowly changing dimension history, covered in Day 5.</li><li><strong>Surrogate keys are stable</strong> because natural keys can change during a company merger, be re-issued by the source system, or collide when two source systems both use the identifier <code>1001</code>.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never use a natural key as the fact table foreign key. If the source system re-issues or changes that key, every fact row referencing it becomes incorrect and a full reload may be required.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Role-Playing and Degenerate Dimensions</div>
+<p>Two structural patterns appear in almost every real fact table: a dimension joined multiple times under different names, and a dimension value stored directly in the fact row.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>SELECT
+    o.order_number,                  -- degenerate dimension
+    od.full_date  AS order_date,
+    sd.full_date  AS ship_date,
+    dd.full_date  AS delivery_date
+FROM fact_order_lifecycle f
+JOIN dim_date od ON f.order_date_key    = od.date_key   -- role: order
+JOIN dim_date sd ON f.ship_date_key     = sd.date_key   -- role: ship
+JOIN dim_date dd ON f.delivery_date_key = dd.date_key;  -- role: delivery</pre></div>
+<ul class="wl-points"><li><strong>Role-playing dimension</strong> means the same physical table (e.g., <code>dim_date</code>) is joined to a fact table more than once, each join given a different SQL alias to represent a different role.</li><li><strong>Only one physical table</strong> exists in the database; the roles — <code>order_date_key</code>, <code>ship_date_key</code>, <code>delivery_date_key</code> — exist only in the query.</li><li><strong>Degenerate dimension</strong> is a dimension value stored directly in the fact table with no separate dimension table — <code>order_number</code> and <code>invoice_number</code> are classic examples.</li><li><strong>Degenerate dimensions are useful</strong> for filtering (e.g., 'show all lines on order ORD-9921') but have no other attributes worth storing separately.</li><li><strong>A separate table would be pointless</strong> — a dimension table with one column and millions of rows adds overhead with no analytical benefit.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not confuse a degenerate dimension with a missing dimension. If an attribute has descriptive columns such as name, category, or region, it belongs in a proper dimension table with a surrogate key.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📦 Conformed Dimensions Across Fact Tables</div>
+<p>A conformed dimension is a dimension table shared unchanged across two or more fact tables, enabling queries that combine metrics from different subject areas.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Drill across two fact tables using a conformed dim_customer
+SELECT
+    c.customer_key,
+    c.customer_name,
+    SUM(s.revenue)          AS total_revenue,
+    COUNT(t.ticket_key)     AS support_tickets
+FROM dim_customer c
+LEFT JOIN fact_sales           s ON s.customer_key = c.customer_key
+LEFT JOIN fact_support_tickets t ON t.customer_key = c.customer_key
+GROUP BY c.customer_key, c.customer_name;</pre></div>
+<ul class="wl-points"><li><strong>Conformed dimensions</strong> require agreement across teams on column names, data types, and grain before any fact table is built.</li><li><strong>Shared keys enable drill-across</strong> — because both <code>fact_sales</code> and <code>fact_support_tickets</code> reference the same <code>customer_key</code> values, a single query can join both.</li><li><strong>Governance overhead is the trade-off</strong> — a change to <code>dim_customer</code> affects every fact table that uses it.</li><li><strong>A data steward</strong> — a person responsible for a shared dimension — manages cross-team coordination in large organisations.</li><li><strong>Separate related tables may be needed</strong> when departments legitimately require different granularities of the same concept.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of conformed dimensions as a shared vocabulary: two departments can have a conversation only if they agree on what the word 'customer' means. The analogy breaks down when departments legitimately need different granularities of the same concept.</div></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Common conformed dimensions in most warehouses are <code>dim_date</code> and <code>dim_customer</code>. Establishing these early saves significant rework when new subject areas are added later.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Grain</dt><dd>The precise definition of what one row in a fact table represents; must be declared before any columns are chosen.</dd><dt>Additive fact</dt><dd>A numeric measure that can be safely summed across every dimension, such as revenue or quantity sold.</dd><dt>Semi-additive fact</dt><dd>A measure that can be summed across some dimensions but not others; account balance is the standard example.</dd><dt>Surrogate key</dt><dd>A system-generated integer used as a dimension's primary key and as the foreign key in fact tables; not from the source system.</dd><dt>Natural key</dt><dd>The business identifier from the source system, stored as a dimension attribute but never used as a fact table foreign key.</dd><dt>Role-playing dimension</dt><dd>One physical dimension table joined to a fact table multiple times, each join serving a different business role.</dd><dt>Conformed dimension</dt><dd>A dimension table shared across multiple fact tables, enabling cross-subject-area queries with consistent definitions.</dd></dl>
+</div>
+</div>
+<!-- VISUAL -->
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dge784b9t dge784b9d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dge784b9t">Three Fact Table Grain Types</title><desc id="dge784b9d">Each grain type answers a different business question; choose based on what one row must represent.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Transaction</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">One row per event;</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">insert only</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Periodic Snap</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">One row per entity</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">per period</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Accum. Snap</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">One row per process;</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">updated</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Conformed Dim</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Shared across all</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">fact types</text></g></svg><figcaption><strong>Three Fact Table Grain Types.</strong> Each grain type answers a different business question; choose based on what one row must represent.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-heading"><span class="icon">🎨</span>Fact Table Types Comparison</div>
+<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;font-size:.82rem">
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;flex-wrap:wrap">
+<div style="border:2px solid var(--accent);border-radius:8px;padding:12px">
+<div style="color:var(--accent);font-weight:700;margin-bottom:8px">📲 Transaction Grain</div>
+<div style="color:var(--text-secondary);font-size:.78rem">One row per event<br/>Grows indefinitely<br/>Never updated after insert<br/>✔ Revenue, orders, clicks<br/>✔ Most analytical queries</div>
+</div>
+<div style="border:2px solid var(--success);border-radius:8px;padding:12px">
+<div style="color:var(--success);font-weight:700;margin-bottom:8px">📈 Periodic Snapshot</div>
+<div style="color:var(--text-secondary);font-size:.78rem">One row per entity per period<br/>Consistent time intervals<br/>Semi-additive facts<br/>✔ Account balances, inventory<br/>✔ "What was X on date Y?"</div>
+</div>
+<div style="border:2px solid var(--warning);border-radius:8px;padding:12px">
+<div style="color:var(--warning);font-weight:700;margin-bottom:8px">🔄 Accumulating Snapshot</div>
+<div style="color:var(--text-secondary);font-size:.78rem">One row per pipeline instance<br/>Row is updated as stages complete<br/>Multiple date FKs per row<br/>✔ Claims, orders, tickets<br/>✔ Process duration analysis</div>
+</div>
+</div>
+</div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why is it wrong to SUM a closing_balance column across a date range in a periodic snapshot table?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Closing balance is semi-additive. Each day's row records the same underlying money, so summing across 30 days counts that money 30 times. You should either filter to a single date or use AVG to find the average daily balance over the period.</p></details></div></div>
+<!-- CODE -->
+<div class="tab-pane" id="code">
+<div class="section-heading"><span class="icon">💻</span>Code Examples</div>
+<h3>Example 1 — Simple: Fact Table with Additive Classification</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to classify measures inside a transaction-grain fact table and how to derive non-additive ratios safely at query time rather than storing them. It matters because storing a pre-computed ratio creates a maintenance risk if the underlying additive components are ever corrected.</p><ol class="wl-steps"><li>The DDL labels each column with its additivity class in a comment so future engineers know the intended aggregation.</li><li>order_number is marked as a degenerate dimension — it lives in the fact table because it has no other attributes worth a separate table.</li><li>unit_price is stored for reference but the comment warns never to SUM it.</li><li>The SELECT at the bottom derives margin_pct from SUM(revenue) and SUM(cost), using NULLIF to guard against division by zero.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · fact_additivity.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>CREATE TABLE fact_sales (
+    sales_key         BIGSERIAL PRIMARY KEY,
+    -- Dimension foreign keys
+    date_key          INT NOT NULL,
+    customer_key      INT NOT NULL,
+    product_key       INT NOT NULL,
+    store_key         INT NOT NULL,
+    -- Degenerate dimension (stored here, no dim table needed)
+    order_number      VARCHAR(20),   -- degenerate dim
+    -- ADDITIVE facts (can SUM across all dimensions)
+    quantity_sold     INT            NOT NULL,
+    revenue           DECIMAL(12,2)  NOT NULL,
+    cost              DECIMAL(12,2),
+    discount_amount   DECIMAL(10,2)  DEFAULT 0,
+    -- SEMI-ADDITIVE (SUM across products, NOT across time)
+    -- (not typical in transaction grain, more in snapshot)
+    -- NON-ADDITIVE (cannot SUM; derive from additive components)
+    -- margin_pct = (revenue - cost) / revenue  -- compute in query, not stored
+    -- unit_price = stored for reference, never SUM'd
+    unit_price        DECIMAL(10,2)
+);
+
+-- Correct: SUM additive measures
+SELECT SUM(revenue) AS total_revenue FROM fact_sales;
+
+-- Correct: derive non-additive from additives
+SELECT SUM(revenue - cost) / NULLIF(SUM(revenue), 0) AS margin_pct
+FROM   fact_sales
+WHERE  date_key BETWEEN 20240101 AND 20240131;</pre>
+</div>
+<h3 class="mt-16">Example 2 — Intermediate: Periodic Snapshot Fact Table</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates a periodic snapshot fact table for daily account balances and shows the correct versus incorrect way to aggregate a semi-additive measure. Seeing the wrong query written out explicitly helps you recognise the mistake in real code reviews.</p><ol class="wl-steps"><li>The UNIQUE constraint on (date_key, account_key) enforces the one-row-per-account-per-day grain at the database level.</li><li>closing_balance is semi-additive: the correct query filters to a single date_key before summing.</li><li>The commented-out WRONG query shows the double-counting error so you can recognise it.</li><li>The final query uses AVG over a date range to compute average daily balance, which is a valid aggregation for semi-additive facts.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · periodic_snapshot.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- Daily account balance snapshot
+-- One row per account per day
+CREATE TABLE fact_account_balance (
+    balance_key      BIGSERIAL PRIMARY KEY,
+    date_key         INT NOT NULL,      -- the snapshot date
+    account_key      INT NOT NULL,
+    customer_key     INT NOT NULL,
+    -- Semi-additive: SUM across accounts is OK
+    -- but SUM across time is NOT meaningful
+    closing_balance  DECIMAL(14,2) NOT NULL,
+    -- These ARE additive (events that day)
+    deposits_amount  DECIMAL(12,2) DEFAULT 0,
+    withdrawals_amount DECIMAL(12,2) DEFAULT 0,
+    UNIQUE (date_key, account_key)   -- one snapshot per day per account
+);
+
+-- CORRECT: total portfolio balance on 2024-01-31
+SELECT SUM(closing_balance) AS portfolio_balance
+FROM   fact_account_balance
+WHERE  date_key = 20240131;
+
+-- WRONG (don't do this): SUM balances over time = double-counting
+-- SELECT SUM(closing_balance) FROM fact_account_balance WHERE date_key BETWEEN 20240101 AND 20240131;
+
+-- CORRECT: average balance per month
+SELECT d.year, d.month_number,
+       AVG(f.closing_balance) AS avg_daily_balance
+FROM   fact_account_balance f
+JOIN   dim_date d ON d.date_key = f.date_key
+GROUP BY d.year, d.month_number;</pre>
+</div>
+<h3 class="mt-16">Example 3 — Advanced: Role-Playing Dimensions</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the role-playing dimension pattern, where dim_date is referenced three times in one fact table under different column names. Understanding this pattern prevents the common mistake of creating three separate date dimension tables.</p><ol class="wl-steps"><li>Three foreign key columns — order_date_key, ship_date_key, delivery_date_key — all reference the same dim_date table.</li><li>Each FOREIGN KEY constraint points to dim_date(date_key), confirming there is only one physical table.</li><li>The query joins dim_date twice with different aliases (o for order date, s for ship date) to compute days between events.</li><li>Time-to-ship is derived at query time by subtracting full_date values; it is not stored as a column.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · role_playing_dims.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- dim_date is used THREE times in the same fact table (different roles)
+CREATE TABLE fact_order_lifecycle (
+    order_key            BIGSERIAL PRIMARY KEY,
+    -- dim_date used in 3 roles
+    order_date_key       INT,           -- when ordered
+    ship_date_key        INT,           -- when shipped
+    delivery_date_key    INT,           -- when delivered
+    customer_key         INT NOT NULL,
+    product_key          INT NOT NULL,
+    -- Facts
+    quantity             INT,
+    revenue              DECIMAL(12,2),
+    -- Time-to-ship and time-to-deliver are derived at query time
+    FOREIGN KEY (order_date_key)    REFERENCES dim_date(date_key),
+    FOREIGN KEY (ship_date_key)     REFERENCES dim_date(date_key),
+    FOREIGN KEY (delivery_date_key) REFERENCES dim_date(date_key)
+);
+
+-- Query: average days from order to ship in 2024
+SELECT AVG(s.full_date - o.full_date) AS avg_days_to_ship
+FROM   fact_order_lifecycle f
+JOIN   dim_date o ON o.date_key = f.order_date_key
+JOIN   dim_date s ON s.date_key = f.ship_date_key
+WHERE  o.year = 2024;</pre>
+</div>
+<h3 class="mt-16">Example 4 — Industry: Dimension Table with Surrogate &amp; Natural Key</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows a production-grade dimension table with both a surrogate key and a natural key, plus SCD tracking columns. It also shows the ETL lookup pattern that translates a source system identifier into the correct surrogate key before inserting a fact row.</p><ol class="wl-steps"><li>customer_key is a SERIAL primary key — the surrogate — used as the FK in all fact tables.</li><li>customer_id stores the source system value as a plain attribute, available for ETL lookups but never used as a FK.</li><li>full_name is a generated column computed from first_name and last_name, avoiding redundant storage.</li><li>The INSERT into fact_sales uses a subquery to look up customer_key by customer_id and is_current, ensuring the fact row always points to the current dimension record.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · dimension_design.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- Full production-grade dimension table design
+CREATE TABLE dim_customer (
+    -- Surrogate key: used as FK in all fact tables
+    customer_key     SERIAL         PRIMARY KEY,
+    -- Natural/business key: source system ID (never used as FK)
+    customer_id      VARCHAR(20)    NOT NULL,   -- source system key
+    -- Current attributes
+    first_name       VARCHAR(100),
+    last_name        VARCHAR(100),
+    full_name        VARCHAR(200)   GENERATED ALWAYS AS
+                     (first_name || ' ' || last_name) STORED,
+    email            VARCHAR(200),
+    city             VARCHAR(100),
+    country          VARCHAR(100),
+    customer_segment VARCHAR(50),   -- 'Premium', 'Standard', 'At-Risk'
+    -- SCD tracking columns (for Type 2 — covered on Day 5)
+    effective_date   DATE           NOT NULL DEFAULT CURRENT_DATE,
+    expiry_date      DATE,          -- NULL = current record
+    is_current       BOOLEAN        NOT NULL DEFAULT TRUE
+);
+
+-- ETL: look up surrogate key by natural key before loading facts
+-- Never hardcode natural keys in fact table loads
+INSERT INTO fact_sales (date_key, customer_key, product_key, quantity_sold, revenue)
+SELECT  20240115,
+        (SELECT customer_key FROM dim_customer WHERE customer_id = 'C001' AND is_current),
+        (SELECT product_key  FROM dim_product  WHERE product_id  = 'P042'),
+        3,
+        299.97;</pre>
+</div>
+<h3 class="mt-16">Try it in your browser — Fact Tables, Dimensions, Grain &amp; Additivity</h3><p>This console runs standard SQLite SQL to show the same ideas as the lesson examples. You will see how additive, semi-additive, and non-additive measures behave differently when you aggregate them, and how a conformed dimension links two separate fact tables.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE dim_date (
+    date_key     INTEGER PRIMARY KEY,
+    full_date    TEXT    NOT NULL,
+    year         INTEGER NOT NULL,
+    month_number INTEGER NOT NULL,
+    month_name   TEXT    NOT NULL
+);
+
+INSERT INTO dim_date VALUES
+    (20240101, '2024-01-01', 2024, 1, 'January'),
+    (20240102, '2024-01-02', 2024, 1, 'January'),
+    (20240103, '2024-01-03', 2024, 1, 'January');
+
+CREATE TABLE dim_product (
+    product_key  INTEGER PRIMARY KEY,
+    product_id   TEXT    NOT NULL,
+    product_name TEXT    NOT NULL,
+    category     TEXT    NOT NULL
+);
+
+INSERT INTO dim_product VALUES
+    (1, 'PROD-X', 'Wireless Headset', 'Electronics'),
+    (2, 'PROD-Y', 'Laptop Stand',     'Accessories'),
+    (3, 'PROD-Z', 'USB-C Hub',        'Electronics');
+
+CREATE TABLE fact_sales (
+    sale_id     INTEGER PRIMARY KEY,
+    date_key    INTEGER NOT NULL,
+    product_key INTEGER NOT NULL,
+    order_number TEXT,
+    quantity_sold INTEGER NOT NULL,
+    revenue     REAL    NOT NULL,
+    cost        REAL    NOT NULL,
+    unit_price  REAL    NOT NULL
+);
+
+INSERT INTO fact_sales VALUES
+    (1, 20240101, 1, 'ORD-001', 2, 300.00, 180.00, 150.00),
+    (2, 20240101, 2, 'ORD-002', 1,  80.00,  40.00,  80.00),
+    (3, 20240102, 1, 'ORD-003', 1, 150.00,  90.00, 150.00),
+    (4, 20240102, 3, 'ORD-004', 3, 210.00, 120.00,  70.00),
+    (5, 20240103, 2, 'ORD-005', 2, 160.00,  80.00,  80.00),
+    (6, 20240103, 3, 'ORD-006', 1,  70.00,  40.00,  70.00);
+
+CREATE TABLE fact_account_balance (
+    date_key        INTEGER NOT NULL,
+    account_id      TEXT    NOT NULL,
+    closing_balance REAL    NOT NULL,
+    deposits        REAL    DEFAULT 0,
+    withdrawals     REAL    DEFAULT 0,
+    PRIMARY KEY (date_key, account_id)
+);
+
+INSERT INTO fact_account_balance VALUES
+    (20240101, 'ACC-A', 1000.00, 200.00,   0.00),
+    (20240101, 'ACC-B',  500.00,  50.00,   0.00),
+    (20240102, 'ACC-A', 1200.00, 200.00,   0.00),
+    (20240102, 'ACC-B',  480.00,   0.00,  20.00),
+    (20240103, 'ACC-A', 1150.00,   0.00,  50.00),
+    (20240103, 'ACC-B',  530.00,  50.00,   0.00);" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- 1. ADDITIVE: safely SUM revenue and quantity across all dates and products
+SELECT
+    p.category,
+    SUM(f.quantity_sold) AS total_units,
+    SUM(f.revenue)       AS total_revenue,
+    SUM(f.cost)          AS total_cost
+FROM fact_sales f
+JOIN dim_product p ON p.product_key = f.product_key
+GROUP BY p.category;
+
+-- 2. NON-ADDITIVE: derive margin % from additive components, never SUM unit_price
+SELECT
+    p.product_name,
+    SUM(f.revenue)                                   AS total_revenue,
+    ROUND(
+        (SUM(f.revenue) - SUM(f.cost)) * 1.0
+        / SUM(f.revenue) * 100
+    , 1)                                             AS margin_pct
+FROM fact_sales f
+JOIN dim_product p ON p.product_key = f.product_key
+GROUP BY p.product_name;
+
+-- 3. SEMI-ADDITIVE: SUM closing_balance on ONE date is correct (portfolio snapshot)
+SELECT
+    date_key,
+    SUM(closing_balance) AS portfolio_balance
+FROM fact_account_balance
+WHERE date_key = 20240103
+GROUP BY date_key;
+
+-- 4. SEMI-ADDITIVE: AVG daily balance over a range is correct; SUM would double-count
+SELECT
+    d.month_name,
+    account_id,
+    ROUND(AVG(f.closing_balance), 2) AS avg_daily_balance
+FROM fact_account_balance f
+JOIN dim_date d ON d.date_key = f.date_key
+WHERE f.date_key BETWEEN 20240101 AND 20240103
+GROUP BY d.month_name, f.account_id;
+
+-- 5. CONFORMED DIMENSION: dim_date joins both fact tables in one report
+SELECT
+    d.full_date,
+    COALESCE(SUM(s.revenue), 0)          AS daily_revenue,
+    COALESCE(SUM(b.deposits), 0)         AS daily_deposits
+FROM dim_date d
+LEFT JOIN fact_sales           s ON s.date_key = d.date_key
+LEFT JOIN fact_account_balance b ON b.date_key = d.date_key
+GROUP BY d.full_date
+ORDER BY d.full_date;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a dim_customer table and a customer_key column to fact_sales, then rewrite query 1 to break revenue down by customer segment</li><li>Create a view called v_daily_margin that wraps query 2 so other queries can reference it without repeating the margin formula</li><li>Change query 4 to show the wrong result by replacing AVG with SUM, then compare the numbers to understand why double-counting happens</li></ul></div>
+<!-- PRACTICE -->
+<div class="tab-pane" id="practice">
+<div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: Classify Fact Additivity</div><p>For each measure, state whether it is additive, semi-additive, or non-additive and explain why: (a) order_count; (b) inventory_quantity_on_hand; (c) profit_margin_percent; (d) shipping_cost; (e) net_promoter_score.</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: Choose the Fact Table Type</div><p>For each scenario, choose transaction, periodic snapshot, or accumulating snapshot: (a) tracking clicks on a website; (b) recording daily inventory levels; (c) tracking an insurance claim through assessment, approval, and payment; (d) recording sales transactions.</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: Design a Dimension Table</div><p>Design dim_product with 12+ columns. Include: surrogate key, natural key, descriptive attributes, at least one hierarchy (subcategory → category → department), and SCD columns (effective_date, expiry_date, is_current). Write the SQL DDL.</p></div>
+</div>
+<!-- ASSIGNMENTS -->
+<div class="tab-pane" id="assignments">
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — Classify 10 Measures</div><p>Find or create a dataset with 10+ numeric columns. Classify each as additive, semi-additive, or non-additive. For each non-additive measure, describe how to derive it from additive components.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Full dim_customer</div><p>Design and implement dim_customer: (1) Write the full SQL DDL with all columns (surrogate key, natural key, demographics, segment, SCD columns); (2) Write an ETL Python script that reads customer data from CSV, generates surrogate keys, and loads into the dimension; (3) Write a lookup function that maps customer_id to customer_key.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Accumulating Snapshot for Order Fulfillment</div><p>Design an accumulating snapshot fact table for an e-commerce order fulfillment pipeline with stages: Order Placed, Payment Confirmed, Warehouse Picked, Shipped, Delivered, Returned (optional). Include: all date FKs (one per stage), all FK dimensions, lag measures (days_to_ship, days_to_deliver), and boolean completion flags. Write queries to: (a) average days by stage; (b) orders stuck at each stage &gt; 3 days.</p></div></details>
+</div>
+<!-- QUIZ -->
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Daily Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Account balance is an example of which type of fact?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Additive — can be SUM'd across all dimensions including time</div>
+<div class="quiz-opt" data-correct="true">B) Semi-additive — can be SUM'd across accounts to get total portfolio but NOT SUM'd across time (would double-count)</div>
+<div class="quiz-opt" data-correct="false">C) Non-additive — cannot be aggregated in any way</div>
+<div class="quiz-opt" data-correct="false">D) Degenerate — belongs directly in the fact table without a dimension</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Which fact table type would you use to answer "What was our total inventory on January 15th?"</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Transaction grain</div>
+<div class="quiz-opt" data-correct="true">B) Periodic snapshot — one row per product per day with ending inventory quantity</div>
+<div class="quiz-opt" data-correct="false">C) Accumulating snapshot</div>
+<div class="quiz-opt" data-correct="false">D) A regular OLTP inventory table</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Why are surrogate keys used as fact table foreign keys instead of natural business keys?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Natural keys are always null and can't be used as FKs</div>
+<div class="quiz-opt" data-correct="true">B) Natural keys can change, be duplicated across source systems, or be non-numeric. Surrogate keys are stable, unique integers that remain consistent even when source keys change or data is loaded from multiple systems.</div>
+<div class="quiz-opt" data-correct="false">C) SQL databases don't allow natural keys as foreign keys</div>
+<div class="quiz-opt" data-correct="false">D) Surrogate keys compress better in Parquet storage</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">A fact table has columns: order_date_key, ship_date_key, delivery_date_key — all referencing dim_date. What is this pattern called?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Conformed dimension</div>
+<div class="quiz-opt" data-correct="true">B) Role-playing dimension — the same dim_date table is used multiple times in one fact table, each reference playing a different role</div>
+<div class="quiz-opt" data-correct="false">C) Degenerate dimension</div>
+<div class="quiz-opt" data-correct="false">D) Slowly Changing Dimension</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What is a degenerate dimension?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) A dimension that has been deleted or deprecated</div>
+<div class="quiz-opt" data-correct="true">B) A dimension value stored directly in the fact table with no corresponding dimension table. Examples: order_number, invoice_number. They're used for filtering but have no other meaningful attributes to separate out.</div>
+<div class="quiz-opt" data-correct="false">C) A dimension with very few rows (degenerate = small)</div>
+<div class="quiz-opt" data-correct="false">D) A dimension that isn't conformed</div>
+</div>
+</div>
+<div class="quiz-actions">
+<button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+<button class="btn btn-ghost" id="quizReset">Reset</button>
+</div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<!-- ANSWERS -->
+<div class="tab-pane" id="answers">
+<div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+<div class="card mb-12"><div class="card-title">Q1 — Answer: B — Semi-additive</div><p>You CAN sum account_balance across accounts on the same date to get the total portfolio balance. But summing across days (Jan 1 balance + Jan 2 balance + ...) would count the same money multiple times. Semi-additive facts require careful aggregation — always use AVG or take the balance at a specific point in time for temporal comparisons.</p></div>
+<div class="card mb-12"><div class="card-title">Q2 — Answer: B — Periodic snapshot</div><p>Transaction grain records events (a stock receipt, a sale). It cannot answer "what's the balance on day X" because you'd need to replay all transactions. A periodic snapshot records the ending state at regular intervals, enabling instant point-in-time queries with no complex calculation.</p></div>
+<div class="card mb-12"><div class="card-title">Q3 — Answer: B</div><p>Surrogate keys solve three problems: (1) Source key changes (company changes its CRM — all customer IDs change; the DWH surrogate keys don't change); (2) Multi-source integration (customer "C001" in System A is a different person from "C001" in System B; surrogate keys disambiguate); (3) Performance (small integer FKs join faster than long varchar natural keys).</p></div>
+<div class="card mb-12"><div class="card-title">Q4 — Answer: B — Role-playing dimension</div><p>Role-playing dimensions are very common in practice. The Date dimension plays different roles in the same fact table — as order_date, ship_date, and delivery_date. In the SQL query, you JOIN dim_date multiple times using aliases: <code>JOIN dim_date od ON od.date_key = f.order_date_key</code>, <code>JOIN dim_date sd ON sd.date_key = f.ship_date_key</code>.</p></div>
+<div class="card mb-12"><div class="card-title">Q5 — Answer: B</div><p>A degenerate dimension is a dimension stored directly in the fact table (not in a separate table). Order_number is the classic example — it's used to group all line items on the same order, but an order number dimension table would just have one column (the number itself) with no useful attributes. It stays in the fact table.</p></div>
+</div>
+<!-- INTERVIEW -->
+<div class="tab-pane" id="interview">
+<div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
+<div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What is the difference between additive and semi-additive facts?</strong></p><p>Additive (revenue, quantity): can SUM across all dimensions including time. Semi-additive (balance, inventory): can SUM across some dimensions but NOT time. For time-based aggregation of semi-additive facts, use AVG or a specific point-in-time snapshot.</p></div>
+<div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>Why do dimensional models use surrogate keys?</strong></p><p>Stability: source natural keys change (re-keying, system migrations); surrogate keys don't. Integration: multiple source systems may reuse the same natural key for different entities; surrogate keys are unique DWH-wide. Performance: small integer FKs are faster to join than varchar natural keys. SCD support: SCD Type 2 creates multiple rows for the same natural key; the surrogate key uniquely identifies each version.</p></div>
+<div class="card mb-12"><div class="iq-badge adv">Advanced</div><p><strong>When would you use an accumulating snapshot vs a transaction fact table?</strong></p><p>Transaction fact: records events as they happen; never updated; grows indefinitely. Accumulating snapshot: one row per business process instance; updated as the instance progresses through stages; ideal for process latency analysis ("how long does claim processing take?" or "what percentage of orders get stuck at the picking stage?"). Examples: insurance claims, mortgage applications, order fulfillment workflows.</p></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between an additive and a semi-additive fact? Give one example of each.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>An <strong>additive fact</strong> can be safely <code>SUM</code>'d across every dimension — for example, <code>revenue</code> can be summed by product, by region, and by month and the result is always meaningful. A <strong>semi-additive fact</strong> can be summed across some dimensions but not others — <code>account_balance</code> can be summed across accounts to get a portfolio total, but summing it across time periods double-counts the same money. For semi-additive facts you either filter to a single point in time or use <code>AVG</code>.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A colleague suggests storing the natural key customer_id as the foreign key in the fact table to avoid an extra lookup. How do you respond?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Using a <strong>natural key</strong> as a fact table foreign key is risky because source systems can re-key their data — for example after a company merger — which would invalidate every fact row containing the old key. Natural keys can also collide when data is loaded from two source systems that both use the same identifier for different customers. <strong>Surrogate keys</strong> are system-generated integers that are stable, unique, and small, so the data warehouse remains correct even when source systems change. The extra lookup during ETL is a small, one-time cost per load.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>You are designing a data warehouse that must support both a sales subject area and a customer support subject area. How do conformed dimensions help, and what governance challenge do they introduce?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A <strong>conformed dimension</strong> such as <code>dim_customer</code> or <code>dim_date</code> is shared across <code>fact_sales</code> and <code>fact_support_tickets</code>. Because both fact tables reference the same <code>customer_key</code> values, you can write a single query that joins revenue and ticket count for the same customer — a <strong>drill-across</strong> query. The governance challenge is that any change to the conformed dimension — adding a column, changing a data type, redefining a segment — affects every fact table and every team that depends on it. Large organisations assign a <strong>data steward</strong> to manage changes and require cross-team approval before altering a conformed dimension.</p></div></div></div>
+<!-- MISTAKES -->
+<div class="tab-pane" id="mistakes">
+<div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 1: Summing semi-additive facts across time</div><p>SELECT SUM(closing_balance) over a date range returns a meaningless inflated number. Always aggregate semi-additive facts with AVG or filter to a single point in time.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 2: Using natural keys as fact table FKs</div><p>Natural keys change. When a source system re-keys its customers, every fact row containing the old natural key is wrong. Surrogate keys insulate the DWH from source system changes.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 3: Storing derived ratios in fact tables</div><p>Storing margin_pct = (revenue - cost) / revenue is dangerous: if revenue or cost is updated, the derived column must be recalculated. Store additive components (revenue, cost) and compute the ratio in the query.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Mistake 4: Not handling NULL dates in accumulating snapshot</div><p>If a claim hasn't reached the "paid" stage yet, paid_date_key is NULL. Queries must handle NULLs with COALESCE or LEFT JOINs. A common pattern is a special "Not Yet" row in dim_date (date_key = -1) to avoid NULLs entirely.</p></div></details>
+</div>
+<!-- SUMMARY -->
+<div class="tab-pane" id="summary">
+<div class="section-heading"><span class="icon">📋</span>Summary</div>
+<div class="card">
+<ul style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+<li>Additive: SUM across all dims (revenue). Semi-additive: SUM only some dims (balance). Non-additive: never SUM (ratio, %).</li>
+<li>Transaction grain: one row per event, never updated. Periodic snapshot: one row per entity per period. Accumulating snapshot: one row per process instance, updated as stages complete.</li>
+<li>Dimension table: surrogate key (FK in facts), natural key (attribute), descriptive attributes, SCD columns.</li>
+<li>Role-playing dimension: same dim table joined multiple times in one fact query with aliases.</li>
+<li>Degenerate dimension: dimension value stored in fact table (order_number) with no separate dim table.</li>
+<li>Surrogate keys: stable, unique, fast-joining. Always use in fact table FKs.</li>
+</ul>
+</div>
+</div>
+<!-- CHEATSHEET -->
+<div class="tab-pane" id="cheatsheet">
+<div class="section-heading"><span class="icon">📄</span>Fact &amp; Dimension Cheat Sheet</div>
+<div class="grid-2">
+<div class="card"><div class="card-title">Fact Additivity</div><pre style="font-size:.78rem">Additive:       SUM across ALL dims
+  revenue, qty_sold, cost
+Semi-additive:  SUM across SOME dims
+  account_balance, inventory_qty
+  -&gt; AVG or point-in-time for time
+Non-additive:   never SUM
+  ratio, %, price -&gt; derive from additives</pre></div>
+<div class="card"><div class="card-title">Fact Table Types</div><pre style="font-size:.78rem">Transaction:       1 row/event, never updated
+Periodic snapshot: 1 row/entity/period, updated
+Accumulating snp:  1 row/process, updated per stage
+                   multiple date_key FKs per row</pre></div>
+<div class="card"><div class="card-title">Dimension Table Keys</div><pre style="font-size:.78rem">customer_key SERIAL PRIMARY KEY  -- surrogate
+customer_id  VARCHAR  -- natural/business key
+-- Always use customer_key in fact FK
+-- Always store customer_id as attribute</pre></div>
+<div class="card"><div class="card-title">Dimension Patterns</div><pre style="font-size:.78rem">Role-playing: dim_date joined as:
+  order_date_key, ship_date_key, delivery_date_key
+Degenerate:  order_number in fact table
+  (no separate dim table)
+Conformed:   same dim shared by multiple facts</pre></div>
+</div>
+</div>
+<!-- FLASHCARDS -->
+<div class="tab-pane" id="flashcards">
+<div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+<p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+<div class="flashcard-area">
+<div class="flashcard-wrap">
+<div id="flashcardArea"></div>
+</div>
+<div class="fc-nav">
+<button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button>
+<span class="fc-counter" id="fcCounter">1 / 7</span>
+<button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button>
+</div>
+<div class="fc-actions">
+<button class="btn btn-ghost btn-sm btn-known" id="fcKnown">✓ Known</button>
+<button class="btn btn-ghost btn-sm btn-review" id="fcReview">↻ Review Again</button>
+</div>
+</div>
+</div>
+<div class="day-nav">
+<a class="btn btn-ghost prev-btn" href="day-03.html">← Day 3: Kimball Fundamentals</a>
+<a class="btn btn-primary next-btn" href="day-05.html">Day 5: Star Schema &amp; SCD →</a>
+</div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [
+  {q:'What are the 3 fact additivity types?', a:'Additive (SUM across all dims: revenue, qty), Semi-additive (SUM some dims: balance, inventory), Non-additive (never SUM: ratio, price).'},
+  {q:'What is a periodic snapshot fact table?', a:'One row per entity per time period (daily, weekly). Used for semi-additive metrics. Example: daily account balance. Enables point-in-time queries.'},
+  {q:'What is an accumulating snapshot fact table?', a:'One row per business process instance, updated as stages complete. Has multiple date FK columns (one per stage). Example: insurance claim tracking through assessment, approval, payment.'},
+  {q:'Why use surrogate keys in dimension tables?', a:'Stability (natural keys change), multi-system integration (same natural key from two systems = different entities), SCD support (multiple rows per natural key), join performance (int faster than varchar).'},
+  {q:'What is a role-playing dimension?', a:'The same dimension table used multiple times in one fact table with different roles. Example: dim_date joined as order_date_key, ship_date_key, delivery_date_key in fact_orders.'},
+  {q:'What is a degenerate dimension?', a:'A dimension value stored directly in the fact table with no separate dimension table. Example: order_number in fact_sales. Used for filtering/grouping, has no useful attributes to separate out.'},
+  {q:'How should you aggregate a semi-additive fact over time?', a:'Use AVG (for daily balance averages) or filter to a single point in time. Never SUM across time periods.'},
+];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/sqlrunner.js?v=2"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-07';</script>
+</body>
+</html>

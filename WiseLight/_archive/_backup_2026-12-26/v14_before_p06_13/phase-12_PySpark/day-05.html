@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 12 Day 5 — Joins &amp; Set Operations | CDE</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 12 — PySpark</a><span class="sep">›</span><span class="current">Day 5</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-05" data-phase="phase-12" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 5 of 10</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Joins &amp; Set Operations</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">All join types, broadcast joins, cross joins, union, intersect, and except</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Real data lives in separate tables — orders in one place, customers in another, products in a third. Joins are how you bring those tables together correctly at scale, and the wrong join type or a missing broadcast hint can turn a 10-second query into a 10-minute shuffle.</p><p class="wl-bigidea"><strong>Big idea:</strong> Choose the right join type and strategy so Spark combines large datasets efficiently.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🔗</span><div class="obj-text"><strong>Apply all six PySpark join types correctly</strong>Knowing when to use inner, left, right, full, semi, and anti joins prevents silent data loss or unexpected row inflation.</div></div>
+<div class="obj-item"><span class="obj-icon">📡</span><div class="obj-text"><strong>Speed up joins with broadcast hints</strong>Broadcasting a small lookup table eliminates the expensive shuffle of the large table, often cutting join time by 10–100x.</div></div>
+<div class="obj-item"><span class="obj-icon">🧹</span><div class="obj-text"><strong>Resolve duplicate column names after joins</strong>Ambiguous column names cause runtime errors downstream; fixing them early keeps pipelines readable and reliable.</div></div>
+<div class="obj-item"><span class="obj-icon">🔀</span><div class="obj-text"><strong>Combine DataFrames safely with set operations</strong>Using unionByName, intersect, and subtract correctly merges or compares datasets without silently misaligning columns.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🔗 Join Syntax and the on Parameter</div>
+<p>A join combines two DataFrames by matching rows on a shared value using df1.join(df2, on=..., how=...).</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df1.join(
+    df2,
+    on="shared_column",        # string, list, or column expression
+    how="join_type"            # inner, left, right, full, cross, left_semi, left_anti
+)</pre></div>
+<ul class="wl-points"><li><strong>String key</strong> — <code>on="cust_id"</code> — works when both DataFrames share the same column name; Spark keeps one copy.</li><li><strong>List of strings</strong> — <code>on=["cust_id", "region"]</code> — use for composite keys spanning multiple columns.</li><li><strong>Column expression</strong> — <code>df1.id == df2.customer_id</code> — use when key columns have different names; both columns appear in output.</li><li><strong>Duplicate columns</strong> appear when using a column expression; you must handle them manually after the join.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of <code>on</code> like a zipper: a string key zips both sides and hides the teeth; a column expression zips them but leaves both rows of teeth visible. The analogy stops working because zippers never create ambiguous column references that crash your query.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📋 Six Join Types Explained</div>
+<p>Each join type answers a different question about which rows to keep when two DataFrames are combined.</p>
+<ul class="wl-points"><li><strong>inner</strong> returns only rows that match on both sides; use when you need complete records only.</li><li><strong>left</strong> keeps all left rows; unmatched right-side values become <code>NULL</code>.</li><li><strong>full / outer</strong> keeps all rows from both sides; <code>NULL</code> fills gaps on either side; use for reconciliation reports.</li><li><strong>cross</strong> pairs every left row with every right row; 1,000 × 1,000 = 1,000,000 rows — use only when every combination is genuinely needed.</li><li><strong>left_semi</strong> returns left rows that have a match, but only left columns; equivalent to SQL <code>WHERE EXISTS</code>.</li><li><strong>left_anti</strong> returns left rows with no match, only left columns; standard pattern for finding orphan records in data quality checks.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Type</th><th>Rows Kept</th><th>NULLs Introduced</th><th>Typical Use Case</th></tr><tr><td><code>inner</code></td><td>Matched rows only</td><td>None</td><td>Complete records</td></tr><tr><td><code>left</code></td><td>All left rows</td><td>Right side</td><td>Keep every order even if customer missing</td></tr><tr><td><code>right</code></td><td>All right rows</td><td>Left side</td><td>Mirror of left</td></tr><tr><td><code>full</code></td><td>All rows both sides</td><td>Both sides</td><td>Reconciliation reports</td></tr><tr><td><code>cross</code></td><td>Every combination</td><td>None</td><td>Cartesian product — use sparingly</td></tr><tr><td><code>left_semi</code></td><td>Matched left rows only</td><td>None</td><td><code>WHERE EXISTS</code> filter</td></tr><tr><td><code>left_anti</code></td><td>Unmatched left rows only</td><td>None</td><td>Orphan / data quality checks</td></tr></table></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📡 Broadcast Joins Eliminate the Shuffle</div>
+<p>A broadcast join sends a small DataFrame to every executor so the large table never moves across the network.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import broadcast
+
+large_df.join(
+    broadcast(small_df),   # small_df copied to every executor
+    on="join_key"
+)</pre></div>
+<ul class="wl-points"><li><strong>Standard join shuffle</strong> moves both DataFrames across the network so matching keys land on the same executor — expensive at scale.</li><li><strong>Broadcast threshold</strong> defaults to 10 MB (<code>spark.sql.autoBroadcastJoinThreshold</code>); tables at or below this size are broadcast automatically. Dimension tables, lookup codes, and config data are ideal candidates.</li><li><strong>Import required</strong>: <code>from pyspark.sql.functions import broadcast</code> before wrapping the small DataFrame.</li><li><strong>Memory risk</strong>: broadcasting a large table (e.g., 500 MB) floods every executor with memory pressure — keep targets genuinely small.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not broadcast tables larger than a few tens of MB. Each executor receives a full copy, so a 500 MB broadcast multiplied across many executors can exhaust cluster memory and cause job failures.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🧹 Handling Duplicate Column Names</div>
+<p>When a join produces two columns with the same name, Spark raises an <code>AnalysisException</code> if you reference that column later.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Option 1 — string key (cleanest; Spark keeps one copy automatically)
+df1.join(df2, "cust_id")
+
+# Option 2 — drop the duplicate by DataFrame-qualified reference
+df1.join(df2, df1.cust_id == df2.cust_id).drop(df2.cust_id)
+
+# Option 3 — aliases let you reference columns unambiguously
+df1.alias("a").join(df2.alias("b"), df1.cust_id == df2.cust_id)
+# then use col("a.cust_id") or col("b.cust_id")</pre></div>
+<ul class="wl-points"><li><strong>String key join</strong> is the cleanest fix: Spark automatically keeps only one copy of the shared column.</li><li><strong>Drop by qualified reference</strong> — <code>.drop(df2.cust_id)</code> — removes only the right-side copy precisely.</li><li><strong>Aliases</strong> — <code>df1.alias("a")</code> — let you reference <code>col("a.cust_id")</code> and <code>col("b.cust_id")</code> throughout the query.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never drop duplicates with a plain string: <code>.drop("cust_id")</code> removes <em>all</em> columns with that name. Always pass the DataFrame-qualified column object to be precise.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔀 Set Operations: Union, Intersect, Subtract</div>
+<p>Set operations stack or compare two DataFrames that share the same schema without requiring a join key.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df1.union(df2)                              # stack by column position
+df1.unionByName(df2)                        # stack by column name (preferred)
+df1.unionByName(df2, allowMissingColumns=True)  # fill missing columns with NULL
+df1.intersect(df2)                          # rows in both (duplicates removed)
+df1.subtract(df2)                           # rows in df1 not in df2 (duplicates removed)
+df1.exceptAll(df2)                          # same but preserves duplicates</pre></div>
+<ul class="wl-points"><li><strong>union</strong> matches columns by <em>position</em>, not name; mismatched column order silently places values in wrong columns.</li><li><strong>unionByName</strong> matches columns by <em>name</em> — always prefer this over <code>union</code>.</li><li><strong>allowMissingColumns=True</strong> handles schema evolution by filling columns absent in one DataFrame with <code>NULL</code>.</li><li><strong>intersect</strong> returns only rows present in both DataFrames; duplicates are removed from the result.</li><li><strong>subtract vs exceptAll</strong>: <code>subtract</code> removes duplicates from the result; <code>exceptAll</code> preserves them.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Operation</th><th>What It Returns</th><th>Handles Duplicates</th></tr><tr><td><code>union(df2)</code></td><td>All rows from both, by position</td><td>Keeps duplicates</td></tr><tr><td><code>unionByName(df2)</code></td><td>All rows from both, by name</td><td>Keeps duplicates</td></tr><tr><td><code>intersect(df2)</code></td><td>Rows present in both DataFrames</td><td>Removes duplicates</td></tr><tr><td><code>subtract(df2)</code></td><td>Rows in df1 not in df2</td><td>Removes duplicates</td></tr><tr><td><code>exceptAll(df2)</code></td><td>Rows in df1 not in df2</td><td>Preserves duplicates</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of <code>union</code> as pasting two spreadsheets together: if you paste by column position and the headers are in a different order, data lands in the wrong columns. <code>unionByName</code> reads the header row first and aligns correctly.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>join</dt><dd>An operation that combines rows from two DataFrames based on a matching key column or condition.</dd><dt>left_semi join</dt><dd>Returns only left-side rows that have at least one match on the right; no right-side columns are included.</dd><dt>left_anti join</dt><dd>Returns only left-side rows that have no match on the right; used to find orphan or unmatched records.</dd><dt>broadcast join</dt><dd>A join strategy where Spark copies a small DataFrame to every executor, avoiding a costly network shuffle of the large table.</dd><dt>shuffle</dt><dd>The process of moving data across the network so that rows with matching keys land on the same executor for joining.</dd><dt>cartesian product</dt><dd>Every row from one table paired with every row from another; produced by a cross join and grows row count multiplicatively.</dd><dt>unionByName</dt><dd>A set operation that stacks two DataFrames by matching column names rather than column positions, preventing silent misalignment.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dga5ea75t dga5ea75d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dga5ea75t">Broadcast Join Data Flow</title><desc id="dga5ea75d">In a broadcast join, the small dimension table is copied to every executor so the large fact table never needs to be shuffled across the network.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Fact Table</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Large — stays in</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">place</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-src"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Dim Table</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Small — broadcast</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">copy</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Each Executor</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Joins locally, no</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">shuffle</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Result</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">Joined rows output</text></g></svg><figcaption><strong>Broadcast Join Data Flow.</strong> In a broadcast join, the small dimension table is copied to every executor so the large fact table never needs to be shuffled across the network.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Join Types Visual Guide</div><div class="card"><pre class="ascii-art">
+┌──────────────── JOIN TYPES IN PYSPARK ────────────────┐
+│                                                        │
+│  LEFT (orders)       RIGHT (customers)                 │
+│  ┌────┬──────┐      ┌──────┬───────┐                 │
+│  │oid │cust_id│      │cust_id│ name  │                 │
+│  ├────┼──────┤      ├──────┼───────┤                 │
+│  │ 1  │  A   │      │  A   │ Alice │                 │
+│  │ 2  │  B   │      │  B   │ Bob   │                 │
+│  │ 3  │  C   │      │  D   │ Dave  │                 │
+│  │ 4  │  A   │      └──────┴───────┘                 │
+│  └────┴──────┘                                        │
+│                                                        │
+│  INNER: Only matching rows (1,2,4 matched with A,B)   │
+│  LEFT:  All left + match from right (C gets NULL)     │
+│  RIGHT: All right + match from left (D gets NULL)     │
+│  FULL:  All from both (C=NULL right, D=NULL left)     │
+│  CROSS: Every combination (4 × 3 = 12 rows)          │
+│                                                        │
+│  SEMI:  Left rows WHERE match exists (like EXISTS)    │
+│  ┌────┬──────┐ ← only left columns, matched rows     │
+│  │ 1  │  A   │                                        │
+│  │ 2  │  B   │                                        │
+│  │ 4  │  A   │                                        │
+│  └────┴──────┘                                        │
+│                                                        │
+│  ANTI: Left rows WHERE NO match (like NOT EXISTS)     │
+│  ┌────┬──────┐ ← only left columns, unmatched rows   │
+│  │ 3  │  C   │                                        │
+│  └────┴──────┘                                        │
+│                                                        │
+│  BROADCAST: Small table sent to all executors          │
+│  orders.join(broadcast(customers), "cust_id")         │
+│  → NO shuffle of the large orders table!              │
+└────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">You have a 2-billion-row sales table and a 500-row store-codes lookup table. What join strategy should you use, and why?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Wrap the small lookup table in broadcast() so Spark sends a copy to every executor. This means the 2-billion-row table never needs to be shuffled across the network, which is the most expensive part of a standard join.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code Examples</div>
+<h3 class="mt-16">Example 1 — Join Types and Syntax</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows all major join types in one place using a realistic orders-and-customers scenario, so you can see exactly which rows appear in each result. It also demonstrates the two syntaxes for the 'on' parameter and how to drop a duplicate column after an expression-based join.</p><ol class="wl-steps"><li>Two small DataFrames are created: orders (with cust_id A, B, C, A) and customers (with cust_id A, B, D) — note C and D have no match on the other side.</li><li>Each join call changes only the 'how' argument, making it easy to compare outputs side by side.</li><li>The expression-based join (orders.cust_id == customers.cust_id) produces two cust_id columns; .drop(customers.cust_id) removes the right-side copy.</li><li>broadcast(customers) wraps the small DataFrame so Spark sends it to all executors instead of shuffling it.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+from pyspark.sql.functions import col, broadcast
+
+spark = SparkSession.builder.appName("Joins").getOrCreate()
+
+orders = spark.createDataFrame(
+    [(1,"A",100),(2,"B",200),(3,"C",150),(4,"A",300)],
+    ["order_id","cust_id","amount"]
+)
+customers = spark.createDataFrame(
+    [("A","Alice","US"),("B","Bob","UK"),("D","Dave","CA")],
+    ["cust_id","name","country"]
+)
+
+# Inner join (default) — only matching rows
+orders.join(customers, "cust_id").show()
+
+# Left join — all left rows, NULL for unmatched right
+orders.join(customers, "cust_id", "left").show()
+
+# Left anti — left rows with NO match (find orphans)
+orders.join(customers, "cust_id", "left_anti").show()  # cust_id=C
+
+# Left semi — left rows WITH match (like EXISTS subquery)
+orders.join(customers, "cust_id", "left_semi").show()
+
+# Join on different column names
+orders.join(customers, orders.cust_id == customers.cust_id, "inner") \
+      .drop(customers.cust_id).show()  # avoid duplicate column
+
+# Broadcast join — small table sent to all executors
+orders.join(broadcast(customers), "cust_id", "left").show()</pre></div>
+<h3 class="mt-16">Example 2 — Union and Set Operations</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example highlights the silent danger of union() versus the safe behaviour of unionByName(), and introduces allowMissingColumns for handling schema evolution across pipeline stages.</p><ol class="wl-steps"><li>df1 and df2 share the same column order, so union() works correctly here — but this is shown as a fragile baseline.</li><li>df3 has columns in reversed order (age, name); unionByName(df3) still produces correct output because it matches by name, not position.</li><li>df4 adds a third column 'dept' not present in df1; allowMissingColumns=True fills the missing column with NULL rather than raising an error.</li><li>intersect, subtract, and exceptAll are shown as one-liners to illustrate the set-operation family.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre># union() matches by POSITION (dangerous if column order differs!)
+df1 = spark.createDataFrame([("Alice", 30)], ["name", "age"])
+df2 = spark.createDataFrame([("Bob", 25)], ["name", "age"])
+df1.union(df2).show()  # works — same column order
+
+# unionByName() matches by NAME (safe!)
+df3 = spark.createDataFrame([(25, "Carol")], ["age", "name"])  # different order!
+df1.unionByName(df3).show()  # correct — matches by column name
+
+# allowMissingColumns for schema evolution
+df4 = spark.createDataFrame([("Dave", 35, "Eng")], ["name", "age", "dept"])
+df1.unionByName(df4, allowMissingColumns=True).show()
+# name=Alice, age=30, dept=null
+# name=Dave,  age=35, dept=Eng
+
+# Set operations
+df1.intersect(df2)    # rows in both
+df1.subtract(df2)     # rows in df1 not in df2
+df1.exceptAll(df2)    # like subtract but keeps duplicates</pre></div>
+<h3 class="mt-16">Try it in your browser — Simulate PySpark Joins with SQLite</h3><p>This simulation runs real SQL joins and set operations through an in-memory SQLite database to show the same row-level behaviour you would see in PySpark. Change the data rows or swap the join type string to experiment with different outcomes.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: PySpark join behaviour using sqlite3 (no PySpark available in browser)
+import sqlite3
+
+con = sqlite3.connect(":memory:")
+cur = con.cursor()
+
+# --- Create tables matching the lesson example ---
+cur.executescript("""
+    CREATE TABLE orders (order_id INT, cust_id TEXT, amount INT);
+    INSERT INTO orders VALUES (1,'A',100),(2,'B',200),(3,'C',150),(4,'A',300);
+
+    CREATE TABLE customers (cust_id TEXT, name TEXT, country TEXT);
+    INSERT INTO customers VALUES ('A','Alice','US'),('B','Bob','UK'),('D','Dave','CA');
+""")
+
+def run(label, sql):
+    rows = cur.execute(sql).fetchall()
+    print(f"\n--- {label} ({len(rows)} rows) ---")
+    for r in rows:
+        print(" ", r)
+
+# INNER JOIN — only matching rows
+run("INNER JOIN",
+    "SELECT o.order_id, o.cust_id, c.name FROM orders o "
+    "JOIN customers c ON o.cust_id = c.cust_id")
+
+# LEFT JOIN — all orders, NULL where no customer
+run("LEFT JOIN",
+    "SELECT o.order_id, o.cust_id, c.name FROM orders o "
+    "LEFT JOIN customers c ON o.cust_id = c.cust_id")
+
+# LEFT ANTI (NOT EXISTS) — orders with no matching customer
+run("LEFT ANTI (orphan orders)",
+    "SELECT order_id, cust_id FROM orders "
+    "WHERE cust_id NOT IN (SELECT cust_id FROM customers)")
+
+# LEFT SEMI (EXISTS) — orders that DO have a customer, orders columns only
+run("LEFT SEMI (matched orders only)",
+    "SELECT order_id, cust_id FROM orders "
+    "WHERE cust_id IN (SELECT cust_id FROM customers)")
+
+# CROSS JOIN — every order paired with every customer
+run("CROSS JOIN (cartesian)",
+    "SELECT o.order_id, c.name FROM orders o, customers c")
+
+# UNION BY NAME simulation — stack two result sets
+cur.executescript("""
+    CREATE TABLE region_a (name TEXT, amount INT);
+    CREATE TABLE region_b (amount INT, name TEXT);
+    INSERT INTO region_a VALUES ('Alice',100);
+    INSERT INTO region_b VALUES (200,'Bob');
+""")
+run("UNION (by name — explicit column list)",
+    "SELECT name, amount FROM region_a "
+    "UNION ALL "
+    "SELECT name, amount FROM region_b")
+
+con.close()
+print("\nSimulation complete.")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a row ('C','Carol','AU') to customers and rerun to watch the LEFT ANTI result shrink.</li><li>Change LEFT JOIN to RIGHT JOIN and observe orders disappear while Dave gains a row.</li><li>Insert a duplicate cust_id 'A' into customers and rerun INNER JOIN to see row multiplication.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: All Join Types</div><p>Create orders and customers tables. Execute inner, left, right, full, cross, left_semi, and left_anti joins. For each, predict the row count before running and verify.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Handling Duplicate Columns</div><p>Join two DataFrames that both have a "name" column. Show 3 techniques to resolve: (a) drop(), (b) alias the DataFrames, (c) rename before join. Identify which approach is cleanest.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Broadcast vs Shuffle Join</div><p>Create a 5M-row fact table and a 100-row dimension table. Join with and without broadcast(). Compare shuffle bytes and execution time in the Spark UI.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Finding Orphan Records</div><p>Use left_anti join to find: orders with no matching customer, customers with no orders, and products never purchased. This is a common data quality pattern.</p></div></details>
+</div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: Star Schema Join</div><p>Build a star schema: 1 fact table (sales) and 4 dimension tables (customer, product, store, date). Join all 5 tables efficiently using broadcast for dimensions. Produce a denormalized analytics-ready table.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Incremental Data Merge</div><p>Simulate an incremental load: existing_data union new_data, then deduplicate keeping the latest version per ID. Use unionByName + window function dedup (preview of Day 7 pattern).</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Join Strategy Analysis</div><p>For 3 join scenarios (small x large, large x large, skewed keys), use explain() to see which join strategy Spark chooses. Document when to force broadcast vs let Spark decide.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Which join returns left rows that have NO match in right?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) left_semi</div><div class="quiz-opt" data-correct="true">B) left_anti</div><div class="quiz-opt" data-correct="false">C) left_outer</div><div class="quiz-opt" data-correct="false">D) cross</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">How do you broadcast a small DataFrame?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) df.broadcast()</div><div class="quiz-opt" data-correct="true">B) broadcast(df)</div><div class="quiz-opt" data-correct="false">C) spark.broadcast(df)</div><div class="quiz-opt" data-correct="false">D) df.hint('broadcast')</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What happens with duplicate column names after join?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Error</div><div class="quiz-opt" data-correct="true">B) Both columns appear — must disambiguate</div><div class="quiz-opt" data-correct="false">C) Auto-renamed with _1 suffix</div><div class="quiz-opt" data-correct="false">D) One is dropped automatically</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What does unionByName do vs union?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Same thing</div><div class="quiz-opt" data-correct="true">B) Matches columns by name regardless of position</div><div class="quiz-opt" data-correct="false">C) Only works with same schema</div><div class="quiz-opt" data-correct="false">D) Renames columns</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">left_semi join returns:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) All columns from both tables</div><div class="quiz-opt" data-correct="true">B) Left columns only, for rows that match</div><div class="quiz-opt" data-correct="false">C) Right columns only</div><div class="quiz-opt" data-correct="false">D) Null-filled rows</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: Which join returns left rows that have NO match in right?</div><div class="answer-correct">✅ B) left_anti</div><div class="answer-explain">left_anti returns rows from the LEFT table that have NO matching row in the right table — equivalent to SQL's NOT EXISTS or NOT IN subquery. Only left-table columns are returned. It's the standard pattern for finding orphan records (e.g., orders with no matching customer).</div></div>
+<div class="answer-item"><div class="answer-q">Q2: How do you broadcast a small DataFrame?</div><div class="answer-correct">✅ B) broadcast(df)</div><div class="answer-explain">broadcast(df) wraps a DataFrame with a hint telling Spark to send the entire table to every executor's memory. Each executor then performs a local hash-join without shuffling the large table. This is extremely effective when one side is small (under ~200MB).</div></div>
+<div class="answer-item"><div class="answer-q">Q3: What happens with duplicate column names after join?</div><div class="answer-correct">✅ B) Both columns appear — must disambiguate</div><div class="answer-explain">When you join using an expression (df1.col == df2.col), both columns appear in the result because Spark doesn't know they're equivalent. When you join on a string key ('col'), Spark automatically keeps only one copy. Use .drop() or rename columns to resolve ambiguity after expression-based joins.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: What does unionByName do vs union?</div><div class="answer-correct">✅ B) Matches columns by name regardless of position</div><div class="answer-explain">unionByName matches columns by name regardless of position in the schema. union() matches strictly by ordinal position — if schemas have the same columns in different orders, data gets silently misaligned. Always use unionByName for safety, especially when combining data from different sources.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: left_semi join returns:</div><div class="answer-correct">✅ B) Left columns only, for rows that match</div><div class="answer-explain">left_semi returns left-table columns only, for rows that have at least one match in the right table. Unlike inner join, it doesn't duplicate left rows when multiple right rows match. It's equivalent to SQL's WHERE EXISTS (SELECT 1 FROM right WHERE ...) and is useful for filtering without adding columns.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between a left_semi join and an inner join?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Both return only rows that have a match on the right side, but they differ in what columns they return. An <strong>inner join</strong> returns columns from both DataFrames. A <strong>left_semi join</strong> returns only the left DataFrame's columns — the right side is used purely as a filter. Use <code>left_semi</code> when you want to check existence without pulling in extra columns, for example finding which products have ever been ordered.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>When would you use a broadcast join, and what are its limits?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use a <strong>broadcast join</strong> when one DataFrame is small enough to fit in executor memory — typically under 10 MB, such as a dimension table or lookup codes. You wrap it with <code>broadcast(small_df)</code>, and Spark sends a full copy to every executor so the large table never needs to be shuffled. The limit is memory: broadcasting a large table floods every executor and can cause out-of-memory errors, so it is only appropriate for genuinely small datasets.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A pipeline joins two DataFrames on a column expression and later fails with an AnalysisException about an ambiguous column. How do you diagnose and fix this?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>When you join using a column expression like <code>df1.cust_id == df2.cust_id</code>, Spark keeps <strong>both</strong> columns in the output with the same name. Any downstream reference to <code>"cust_id"</code> is ambiguous. To fix it, prefer joining on a string key (<code>"cust_id"</code>) so Spark auto-deduplicates, or drop the duplicate with <code>.drop(df2.cust_id)</code> using the DataFrame-qualified reference — not a plain string, which would drop all columns with that name. Alternatively, alias both DataFrames with <code>.alias("a")</code> and <code>.alias("b")</code> and reference columns as <code>col("a.cust_id")</code> throughout the query.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Duplicate Columns After Join</div><p>Joining on <code>df1.cust_id == df2.cust_id</code> keeps BOTH cust_id columns (ambiguous). Solution: join on string <code>"cust_id"</code> (auto-deduplicates), or explicitly drop: <code>.drop(df2.cust_id)</code>.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Using union() With Different Column Orders</div><p>union() matches by position, not name! If df1 has [name, age] and df2 has [age, name], values will be swapped silently. Always use <code>unionByName()</code> for safety.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Cross Join Without Realizing It</div><p>An incorrect join condition (or missing one) produces a cross join — every row paired with every other row. 10K x 10K = 100M rows. Always verify row count after joins to catch accidental cartesian products.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Not Broadcasting Small Tables</div><p>Joining a 1B-row fact table with a 1000-row lookup table without broadcast shuffles both sides. Adding <code>broadcast(small_df)</code> eliminates the large-table shuffle entirely — often 10-100x faster.</p></div></details>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Day 5 Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item"><strong>Join syntax</strong>: <code>df1.join(df2, "key")</code> for same-name keys; <code>df1.join(df2, df1.a == df2.b)</code> for different names</li>
+<li class="obj-item"><strong>Join types</strong>: inner, left, right, full, cross, left_semi (EXISTS), left_anti (NOT EXISTS)</li>
+<li class="obj-item"><strong>broadcast()</strong>: Send small table to all executors — eliminates shuffle of the large table</li>
+<li class="obj-item"><strong>unionByName()</strong>: Always prefer over union() — matches columns by name, not position</li>
+<li class="obj-item"><strong>Duplicate columns</strong>: Join on string key auto-deduplicates; expression-based join keeps both. Always resolve ambiguity</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table">
+<tr><th>Operation</th><th>Code</th></tr>
+<tr><td>Inner join</td><td><code>df1.join(df2, "key")</code></td></tr>
+<tr><td>Left join</td><td><code>df1.join(df2, "key", "left")</code></td></tr>
+<tr><td>Anti join</td><td><code>df1.join(df2, "key", "left_anti")</code></td></tr>
+<tr><td>Semi join</td><td><code>df1.join(df2, "key", "left_semi")</code></td></tr>
+<tr><td>Broadcast</td><td><code>df1.join(broadcast(df2), "key")</code></td></tr>
+<tr><td>Multi-key</td><td><code>df1.join(df2, ["k1","k2"])</code></td></tr>
+<tr><td>Diff names</td><td><code>df1.join(df2, df1.a == df2.b)</code></td></tr>
+<tr><td>Union by name</td><td><code>df1.unionByName(df2, allowMissingColumns=True)</code></td></tr>
+<tr><td>Intersect</td><td><code>df1.intersect(df2)</code></td></tr>
+<tr><td>Subtract</td><td><code>df1.subtract(df2)</code></td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4</a><a class="btn btn-primary next-btn" href="day-06.html">Day 6 →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "Basic join syntax?", "a": "df1.join(df2, on='key_col', how='inner')"}, {"q": "What does left_anti return?", "a": "Left-side rows that have NO matching key in right (like NOT EXISTS)"}, {"q": "What does left_semi return?", "a": "Left-side rows that have a match in right — only left columns returned"}, {"q": "When to broadcast?", "a": "When one DataFrame is small (<10MB) — avoids shuffling the large DataFrame"}, {"q": "How to fix duplicate columns after join?", "a": "Use .drop(), or alias tables: df1.alias('a').join(df2.alias('b'), col('a.id')==col('b.id'))"}, {"q": "union vs unionByName?", "a": "union matches by position; unionByName matches by column name"}, {"q": "What does except do?", "a": "Returns rows in df1 that are not in df2 (set difference)"}, {"q": "Cross join use case?", "a": "Generating all combinations — use sparingly as it produces N×M rows"}];
+</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-12';</script>
+</body>
+</html>

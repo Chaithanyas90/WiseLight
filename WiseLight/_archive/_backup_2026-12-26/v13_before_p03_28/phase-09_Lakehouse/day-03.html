@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Day 3 — Apache Iceberg | Phase 9 | Cloud Data Engineer</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb">
+<a href="../index.html">🏠</a> ›
+      <a href="index.html">Phase 9 — Lakehouse &amp; Modern Data Storage</a> ›
+      <span class="current">Day 3</span>
+</div>
+<div class="topbar-right">
+<button class="btn btn-primary btn-sm" data-day="day-03" data-phase="phase-09" id="markCompleteBtn">○ Mark as Complete</button>
+<button class="theme-toggle" id="themeToggle">Theme</button>
+</div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 3 of 8</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 3 — Apache Iceberg: Hidden Partitioning, Catalogs &amp; Delta Comparison</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Born at Netflix, adopted by Apple and hundreds of enterprises — Iceberg solves Hive partition limitations with a metadata-first architecture that allows partition evolution without rewriting data.</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<!-- OBJECTIVES -->
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your Hive-partitioned table has grown to 10,000 partitions and every query must spell out year, month, and day in the WHERE clause — changing that scheme means rewriting terabytes of data. Apache Iceberg moves partition logic into metadata so your SQL stays clean and your data stays put.</p><p class="wl-bigidea"><strong>Big idea:</strong> Iceberg's metadata-first design separates partition logic from data files, enabling hidden partitioning and zero-rewrite partition evolution.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🧊</span><div class="obj-text"><strong>Describe Iceberg's four-layer metadata hierarchy</strong>Understanding the catalog-to-data-file chain explains why Iceberg queries are fast even on huge tables.</div></div>
+<div class="obj-item"><span class="obj-icon">🔮</span><div class="obj-text"><strong>Explain hidden partitioning and transform functions</strong>Knowing how Iceberg derives partition values from columns lets you write cleaner SQL and avoid Hive-style pitfalls.</div></div>
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Describe the catalog's role in Iceberg</strong>A catalog is required for multi-engine access; knowing the options prevents a common setup mistake.</div></div>
+<div class="obj-item"><span class="obj-icon">↔️</span><div class="obj-text"><strong>Compare Iceberg and Delta Lake key differences</strong>Choosing the right format for your platform avoids costly migrations later.</div></div>
+</div></div>
+<!-- THEORY -->
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">🧊 In plain words: Iceberg in Plain Words</div>
+<p>Apache Iceberg is an open <strong>table format</strong> — a specification for how a table's data files and metadata are organised on object storage such as S3. It was created at Netflix in 2017 to fix three Hive problems: partition columns leaking into SQL, partition changes requiring full data rewrites, and slow S3 directory listing.</p><div class="callout tip"><span class="callout-icon">💡</span><div><strong>Analogy:</strong> Think of a library catalogue card. The card (metadata) records which shelf and row a book sits on. You ask the librarian for books about 2024 events and she consults the card — she never walks every aisle. Iceberg's manifest files are those cards. Where the analogy breaks: a real librarian can misfile a card; Iceberg's metadata is written atomically, so it is always consistent with the actual files.</div></div><p>The key insight is <strong>metadata-first</strong>: every table change writes new metadata before any query sees it, giving you ACID guarantees without a central lock manager.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">🔮 How Hidden Partitioning Works</div>
+<p>In Hive, partition values live in directory names (<code>year=2024/month=01/</code>). In Iceberg, partition logic lives in the <strong>partition spec</strong> inside the metadata file. Iceberg uses <strong>transform functions</strong> to derive partition values from real data columns.</p><ol><li>You declare <code>PARTITIONED BY (days(event_time))</code> when creating the table.</li><li>On each write, Iceberg applies the transform to compute a partition value (e.g. <code>2024-01-15</code>) and records it in the manifest file alongside file statistics.</li><li>At query time, Iceberg applies the same transform to your filter (<code>WHERE event_time &gt;= '2024-01-15'</code>) and skips every manifest entry outside that range.</li><li>Your SQL never mentions a partition column — Iceberg handles pruning automatically.</li></ol><p><strong>Partition evolution</strong> extends this: run <code>ALTER TABLE … REPLACE PARTITION FIELD</code> and new data follows the new spec while old data stays untouched. No rewrite needed.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">↔️ When to Use Iceberg vs Delta</div>
+<p>Use <strong>Apache Iceberg</strong> when you need multiple engines — Spark, Trino, Flink, Snowflake, or BigQuery — reading the same table without ETL copies. It is also the right choice when your partitioning strategy will change over time, or when you are on AWS or GCP where Glue and BigQuery Metastore provide native Iceberg catalogs.</p><p>Use <strong>Delta Lake</strong> when your primary platform is Databricks or Azure Synapse. Delta's deepest integrations — Unity Catalog, Photon engine, Auto Optimize — are Databricks-specific. Delta also works path-based without a catalog, which simplifies early-stage projects.</p><div class="callout warn"><span class="callout-icon">⚠️</span><div>Iceberg <strong>requires a catalog</strong> (Hive Metastore, AWS Glue, REST/Nessie, or Hadoop). Without one, no engine can reliably find the current metadata file across sessions. This is the most common Iceberg setup mistake.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Table format</dt><dd>A specification for how data files and metadata are laid out on storage so multiple engines can read the same table.</dd><dt>Metadata-first architecture</dt><dd>Every table change writes new metadata atomically before queries see it, enabling ACID guarantees without a central lock.</dd><dt>Hidden partitioning</dt><dd>Partition logic stored in table metadata via transform functions; SQL queries filter on real columns, not partition columns.</dd><dt>Transform function</dt><dd>A function like days(), months(), or bucket() that Iceberg applies to a column to derive a partition value.</dd><dt>Manifest file</dt><dd>An Avro file listing individual data files with per-file statistics (min, max, null counts) used for file-level pruning.</dd><dt>Partition evolution</dt><dd>Changing a table's partition scheme without rewriting existing data; old files keep their layout, new files follow the new spec.</dd><dt>Catalog (Iceberg)</dt><dd>A service (Glue, Hive Metastore, REST, Nessie) that maps a table name to its current metadata.json file location.</dd></dl>
+</div>
+<div class="section-block">
+<div class="section-heading"><span class="icon">📜</span>The Problem Iceberg Was Built to Solve</div>
+<p style="font-size:.9rem;color:var(--text-secondary);line-height:1.8">Before Iceberg, large-scale table storage used <strong>Hive-style partitioning</strong>: data was split into directories like <code>s3://bucket/events/year=2024/month=01/day=15/</code>. This caused three significant problems:</p>
+<ul style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+<li><strong>Partition columns leak into SQL</strong>: Queries must explicitly filter on partition columns (<code>WHERE year=2024 AND month=1</code>) or suffer full table scans. The partition scheme becomes embedded in application code.</li>
+<li><strong>Partition evolution requires data rewrite</strong>: Switching from monthly to daily partitioning requires copying the entire table to new directory paths.</li>
+<li><strong>Slow table listing</strong>: S3 LIST calls to discover partitions are slow and expensive for tables with thousands of partitions.</li>
+</ul>
+<p style="font-size:.9rem;color:var(--text-secondary);line-height:1.8;margin-top:8px">Iceberg was created by Netflix in 2017 to solve all three problems through a <strong>metadata-first</strong> architecture.</p>
+</div>
+<div class="section-block">
+<div class="section-heading"><span class="icon">🧊</span>Iceberg Metadata Hierarchy</div>
+<p style="font-size:.9rem;color:var(--text-secondary);line-height:1.8">An Iceberg table’s state is described by four layers of metadata:</p>
+<ol style="font-size:.9rem;color:var(--text-secondary);line-height:2">
+<li><strong>Catalog entry</strong>: Points to the current <em>metadata.json</em> file for this table. This is the only thing the catalog stores.</li>
+<li><strong>Metadata file (metadata.json)</strong>: Contains table schema, partition spec, sort order, and a list of snapshots. Each write creates a new metadata.json.</li>
+<li><strong>Manifest list (snap-*.avro)</strong>: One per snapshot. Lists all manifest files that make up this snapshot, with summary statistics (min/max, row counts).</li>
+<li><strong>Manifest file (*.avro)</strong>: Lists individual data files (Parquet/ORC/Avro), with per-file statistics (min/max per column, null counts). This is what enables file-level pruning without reading the data.</li>
+</ol>
+<div class="callout tip"><span class="callout-icon">💡</span><div>The multi-level metadata means a query planner can prune entire manifests (and their data files) based on statistics, without listing S3 directories or reading any data. This is why Iceberg queries on huge tables are fast even without explicit partition filters in the SQL.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading"><span class="icon">🔮</span>Hidden Partitioning</div>
+<p style="font-size:.9rem;color:var(--text-secondary);line-height:1.8">Iceberg’s partition spec is stored in the table metadata, not in the directory structure. Iceberg uses <strong>transform functions</strong> to derive partition values from data columns:</p>
+<ul style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+<li><code>days(event_time)</code> — partition by day derived from a timestamp column</li>
+<li><code>months(event_time)</code> — partition by month</li>
+<li><code>bucket(N, user_id)</code> — hash into N buckets</li>
+<li><code>truncate(10, zip_code)</code> — truncate string to first 10 chars</li>
+<li><code>identity(country)</code> — partition by exact column value (same as Hive)</li>
+</ul>
+<p style="font-size:.9rem;color:var(--text-secondary);line-height:1.8;margin-top:8px">Because the partition logic is in metadata, queries do NOT need explicit partition filters. Iceberg automatically pushes the filter through the transform to prune partitions. And changing the partition scheme is <strong>partition evolution</strong> — new data goes into the new partition layout, old data stays where it is. No rewrite needed.</p>
+</div>
+<div class="section-block">
+<div class="section-heading"><span class="icon">↔️</span>Iceberg vs Delta Lake</div>
+<table style="width:100%;border-collapse:collapse;font-size:.83rem">
+<thead><tr style="background:rgba(59,130,246,.1)"><th style="padding:8px;border:1px solid var(--border);text-align:left">Feature</th><th style="padding:8px;border:1px solid var(--border)">Apache Iceberg</th><th style="padding:8px;border:1px solid var(--border)">Delta Lake</th></tr></thead>
+<tbody style="color:var(--text-secondary)">
+<tr><td style="padding:8px;border:1px solid var(--border)">Metadata format</td><td style="padding:8px;border:1px solid var(--border)">JSON + Avro (open spec)</td><td style="padding:8px;border:1px solid var(--border)">JSON + Parquet (open spec)</td></tr>
+<tr><td style="padding:8px;border:1px solid var(--border)">Partition evolution</td><td style="padding:8px;border:1px solid var(--border)">✅ Change without rewrite</td><td style="padding:8px;border:1px solid var(--border)">❌ Requires full rewrite</td></tr>
+<tr><td style="padding:8px;border:1px solid var(--border)">Hidden partitioning</td><td style="padding:8px;border:1px solid var(--border)">✅ Transform-based</td><td style="padding:8px;border:1px solid var(--border)">❌ Identity only</td></tr>
+<tr><td style="padding:8px;border:1px solid var(--border)">Catalog requirement</td><td style="padding:8px;border:1px solid var(--border)">Requires a catalog (Hive/REST/Nessie)</td><td style="padding:8px;border:1px solid var(--border)">Can work path-based (no catalog)</td></tr>
+<tr><td style="padding:8px;border:1px solid var(--border)">Primary ecosystem</td><td style="padding:8px;border:1px solid var(--border)">Snowflake, AWS, Google, multi-engine</td><td style="padding:8px;border:1px solid var(--border)">Databricks / Azure</td></tr>
+<tr><td style="padding:8px;border:1px solid var(--border)">Time travel</td><td style="padding:8px;border:1px solid var(--border)">✅ Snapshot-based</td><td style="padding:8px;border:1px solid var(--border)">✅ Version/timestamp-based</td></tr>
+<tr><td style="padding:8px;border:1px solid var(--border)">ACID</td><td style="padding:8px;border:1px solid var(--border)">✅ Optimistic concurrency</td><td style="padding:8px;border:1px solid var(--border)">✅ Optimistic concurrency</td></tr>
+<tr><td style="padding:8px;border:1px solid var(--border)">Row-level deletes</td><td style="padding:8px;border:1px solid var(--border)">✅ (via delete files)</td><td style="padding:8px;border:1px solid var(--border)">✅ (via rewrite)</td></tr>
+</tbody>
+</table>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>In practice: choose <strong>Delta Lake</strong> if your primary platform is Databricks or Azure Synapse. Choose <strong>Iceberg</strong> if you need multi-engine interoperability (Spark + Trino + Snowflake + BigQuery reading the same table) or strong partition evolution needs.</div></div>
+</div>
+</div>
+<!-- VISUAL -->
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgfa21bbt dgfa21bbd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgfa21bbt">Iceberg Four-Layer Metadata Chain</title><desc id="dgfa21bbd">A query planner walks this chain top-to-bottom, pruning at each layer before reading any data.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Catalog</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">table →</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">metadata.json path</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">metadata.json</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">schema, partition</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">spec, snapshots</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Manifest files</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">per-file</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">min/max/null stats</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Data files</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Parquet / ORC / Avro</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">rows</text></g></svg><figcaption><strong>Iceberg Four-Layer Metadata Chain.</strong> A query planner walks this chain top-to-bottom, pruning at each layer before reading any data.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-heading"><span class="icon">🧊</span>Iceberg Metadata Hierarchy</div>
+<div style="font-size:.82rem;display:flex;flex-direction:column;gap:10px">
+<div style="background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.3);border-radius:6px;padding:12px">
+<strong style="color:var(--accent)">1. Catalog</strong><br/>
+<span style="color:var(--text-muted)">Stores: table_name → s3://bucket/warehouse/db/table/metadata/v3.metadata.json</span>
+</div>
+<div style="text-align:center;color:var(--text-muted)">↓ points to</div>
+<div style="background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.3);border-radius:6px;padding:12px">
+<strong style="color:#818cf8">2. Metadata file (v3.metadata.json)</strong><br/>
+<span style="color:var(--text-muted)">Contains: schema, partition-spec, current-snapshot-id, list of all snapshots</span>
+</div>
+<div style="text-align:center;color:var(--text-muted)">↓ current snapshot points to</div>
+<div style="background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.3);border-radius:6px;padding:12px">
+<strong style="color:#fbbf24">3. Manifest List (snap-1234.avro)</strong><br/>
+<span style="color:var(--text-muted)">Lists all manifest files for this snapshot + summary stats (row counts, partition ranges)</span>
+</div>
+<div style="text-align:center;color:var(--text-muted)">↓ each manifest file</div>
+<div style="background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.3);border-radius:6px;padding:12px">
+<strong style="color:#22c55e">4. Manifest File (*.avro)</strong><br/>
+<span style="color:var(--text-muted)">Lists individual data files + per-file stats: min/max per column, null counts, row count</span>
+</div>
+<div style="text-align:center;color:var(--text-muted)">↓ actual data</div>
+<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:12px">
+<strong>Data Files (Parquet / ORC / Avro)</strong><br/>
+<span style="color:var(--text-muted)">The actual rows. Iceberg is format-agnostic — Parquet is default.</span>
+</div>
+</div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does Iceberg not require you to write WHERE year=2024 AND month=1 in your SQL, even though the data is partitioned by month?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Iceberg stores the partition spec (including the months(event_time) transform) in the table metadata, not in directory names. When you filter on event_time, Iceberg applies the same transform to your filter value and skips manifest entries outside that range automatically — no explicit partition column needed in SQL.</p></details></div></div>
+<!-- CODE -->
+<div class="tab-pane" id="code">
+<div class="section-heading"><span class="icon">💻</span>Code Examples</div>
+<div class="section-block">
+<div class="section-heading" style="font-size:.9rem">① Simple — Create and Query an Iceberg Table with PySpark</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to create an Iceberg table with hidden partitioning using transform functions in PySpark. It demonstrates that SQL inserts and queries work on real columns, not on derived partition columns.</p><ol class="wl-steps"><li>Configure SparkSession with the Iceberg extension and a local Hadoop catalog pointing to a warehouse directory.</li><li>Create the events table with PARTITIONED BY (days(event_time), country) — the transform days() is the partition spec, not a column in the schema.</li><li>Insert rows using normal timestamp values; Iceberg derives partition values internally.</li><li>Query with a filter on event_time — Iceberg prunes partitions automatically without any year/month/day columns in the WHERE clause.</li></ol></div><div class="code-block"><pre><code class="language-python"># Requires: pip install pyspark apache-iceberg
+# Or run in a Spark cluster with the Iceberg JAR loaded.
+
+from pyspark.sql import SparkSession
+
+spark = SparkSession.builder \
+    .appName("IcebergDemo") \
+    .config("spark.sql.extensions",
+            "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions") \
+    .config("spark.sql.catalog.local",
+            "org.apache.iceberg.spark.SparkCatalog") \
+    .config("spark.sql.catalog.local.type", "hadoop") \
+    .config("spark.sql.catalog.local.warehouse", "/tmp/iceberg-warehouse") \
+    .getOrCreate()
+
+# Create an Iceberg table
+spark.sql("""
+  CREATE TABLE IF NOT EXISTS local.db.events (
+    event_id   BIGINT,
+    user_id    BIGINT,
+    event_type STRING,
+    country    STRING,
+    event_time TIMESTAMP
+  )
+  USING iceberg
+  PARTITIONED BY (days(event_time), country)
+""")
+
+# Notice: PARTITIONED BY uses transform functions -- no directory pollution
+# Data files will still be organised internally but SQL doesn't need:
+# WHERE year=2024 AND month=1 AND day=15 AND country='US'
+
+# Insert data
+spark.sql("""
+  INSERT INTO local.db.events VALUES
+    (1, 101, 'click',   'US', TIMESTAMP '2024-01-15 10:30:00'),
+    (2, 102, 'view',    'UK', TIMESTAMP '2024-01-15 11:00:00'),
+    (3, 103, 'purchase','US', TIMESTAMP '2024-02-01 09:15:00'),
+    (4, 104, 'click',   'DE', TIMESTAMP '2024-02-01 12:45:00')
+""")
+
+# Query without explicit partition filters -- Iceberg prunes automatically
+spark.sql("""
+  SELECT country, COUNT(*) AS events
+  FROM local.db.events
+  WHERE event_time &gt;= TIMESTAMP '2024-01-01'
+    AND event_time &lt;  TIMESTAMP '2024-02-01'
+  GROUP BY country
+""").show()</code></pre></div>
+<div class="output-block"><strong>Output:</strong><br/>+-------+------+<br/>|country|events|<br/>+-------+------+<br/>|     US|     1|<br/>|     UK|     1|<br/>+-------+------+<br/>(Only Jan data returned; Iceberg automatically pruned Feb files)</div>
+<h3 class="mt-16">Try it in your browser — Simulate Iceberg Hidden Partitioning in Python</h3><p>This simulation models Iceberg's hidden partitioning and manifest-based file pruning using only Python's standard library and sqlite3. It creates a tiny in-memory 'manifest' table, inserts event rows, and shows how a date filter prunes files without any partition column in the query. Change the filter_date variable to see different pruning results.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Apache Iceberg hidden partitioning &amp; manifest pruning
+# Uses sqlite3 in-memory to model the manifest layer.
+# Real Iceberg uses Avro files on S3; the pruning logic is faithfully reproduced.
+
+import sqlite3
+from datetime import date, timedelta
+import random
+
+random.seed(42)
+
+# --- Build a tiny in-memory manifest table ---
+# Each row represents one Parquet data file with its partition stats.
+conn = sqlite3.connect(":memory:")
+conn.execute("""
+  CREATE TABLE manifest (
+    file_id    INTEGER PRIMARY KEY,
+    partition  TEXT,          -- derived by days(event_time) transform
+    min_time   TEXT,
+    max_time   TEXT,
+    row_count  INTEGER
+  )
+""")
+
+# Simulate 6 data files, each covering one day (hidden partition)
+base = date(2024, 1, 10)
+for i in range(6):
+    day = base + timedelta(days=i)
+    conn.execute(
+        "INSERT INTO manifest VALUES (?,?,?,?,?)",
+        (i + 1, str(day), str(day) + " 00:00:00",
+         str(day) + " 23:59:59", random.randint(800, 1200))
+    )
+conn.commit()
+
+print("=== All manifest entries (one per data file) ===")
+for row in conn.execute("SELECT * FROM manifest"):
+    print(f"  file={row[0]}  partition={row[1]}  rows={row[4]}")
+
+# --- Simulate a query with a date filter ---
+# The user writes: WHERE event_time &gt;= '2024-01-13'
+# Iceberg applies days() transform to '2024-01-13' -&gt; '2024-01-13'
+# Then prunes manifest entries where max_time &lt; filter value.
+
+filter_date = "2024-01-13"  # &lt;-- change this to experiment
+
+print(f"\n=== Query filter: event_time &gt;= '{filter_date}' ===")
+print("Iceberg applies days() transform and prunes manifest entries...")
+
+pruned = conn.execute(
+    "SELECT * FROM manifest WHERE max_time &gt;= ?",
+    (filter_date + " 00:00:00",)
+).fetchall()
+
+skipped = 6 - len(pruned)
+print(f"  Files skipped (pruned): {skipped}")
+print(f"  Files to scan:          {len(pruned)}")
+for row in pruned:
+    print(f"    -&gt; file={row[0]}  partition={row[1]}  rows={row[4]}")
+
+total_rows = sum(r[4] for r in pruned)
+print(f"\nEstimated rows to read: {total_rows}")
+print("Note: SQL never referenced a 'partition' column — pruning is automatic.")
+
+conn.close()</pre></div></div>
+<div class="section-block">
+<div class="section-heading" style="font-size:.9rem">② Intermediate — Iceberg Time Travel and Snapshots</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates Iceberg's snapshot-based time travel, showing how to list snapshots, read historical data, and roll back a table. It highlights that Iceberg uses opaque 64-bit snapshot IDs, not sequential integers like Delta.</p><ol class="wl-steps"><li>Query the built-in .snapshots metadata table to list all snapshot IDs and their commit timestamps.</li><li>Use spark.read.option('snapshot-id', ...) or the VERSION AS OF SQL syntax to read the table as it was at a past snapshot.</li><li>Use as-of-timestamp to travel to a point in time by millisecond epoch value.</li><li>Call the system.rollback_to_snapshot procedure to revert the table's current pointer to a previous snapshot.</li></ol></div><div class="code-block"><pre><code class="language-python"># View all snapshots for the table
+spark.sql("SELECT snapshot_id, committed_at, operation FROM local.db.events.snapshots") \
+    .show(truncate=False)
+
+# View current snapshot ID
+spark.sql("SELECT current_snapshot() FROM local.db.events").show()
+
+# Time travel by snapshot ID
+snapshot_id = 1234567890  # replace with actual from above
+spark.read.option("snapshot-id", snapshot_id) \
+    .table("local.db.events").show()
+
+# Time travel by timestamp
+spark.read.option("as-of-timestamp", "1705305600000") \
+    .table("local.db.events").show()
+
+# SQL syntax for time travel
+spark.sql("""
+  SELECT * FROM local.db.events
+  VERSION AS OF 1234567890
+""").show()
+
+# Rollback to a snapshot
+spark.sql("""
+  CALL local.system.rollback_to_snapshot('db.events', 1234567890)
+""")
+print("Table rolled back to previous snapshot")</code></pre></div>
+<div class="output-block"><strong>Snapshots output:</strong><br/>snapshot_id: 12345, committed_at: 2024-01-15 10:35:00, operation: append<br/>snapshot_id: 67890, committed_at: 2024-02-01 09:20:00, operation: append</div>
+</div>
+<div class="section-block">
+<div class="section-heading" style="font-size:.9rem">③ Advanced — Partition Evolution: Change Without Rewriting Data</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows partition evolution: changing from monthly to daily partitioning with a single ALTER TABLE statement and no data rewrite. It also contrasts this with Delta Lake, where no equivalent command exists.</p><ol class="wl-steps"><li>Create a sales table partitioned by months(sale_date) and insert a row under the monthly layout.</li><li>Run ALTER TABLE … REPLACE PARTITION FIELD to switch the spec to days(sale_date) — existing data files are untouched.</li><li>Insert a new row; it lands in a daily partition while the old row stays in its monthly partition.</li><li>A SELECT spanning the full year transparently reads both layouts; Iceberg merges results correctly.</li></ol></div><div class="code-block"><pre><code class="language-python"># Iceberg allows changing the partition scheme without rewriting old data.
+# Old data keeps its old layout; new data follows the new scheme.
+# Queries transparently span both layouts.
+
+# Original: partition by month
+spark.sql("""
+  CREATE TABLE local.db.sales (
+    sale_id BIGINT, amount DOUBLE, sale_date DATE, region STRING
+  ) USING iceberg
+  PARTITIONED BY (months(sale_date))
+""")
+
+spark.sql("INSERT INTO local.db.sales VALUES (1, 1500.0, DATE '2024-01-10', 'US')")
+
+# Business grows: now need daily granularity
+# CHANGE the partition spec -- no data rewrite needed!
+spark.sql("""
+  ALTER TABLE local.db.sales
+  REPLACE PARTITION FIELD months(sale_date)
+  WITH days(sale_date)
+""")
+
+# New inserts go into daily partitions
+spark.sql("INSERT INTO local.db.sales VALUES (2, 2200.0, DATE '2024-06-15', 'EU')")
+
+# Reads transparently combine both layouts
+result = spark.sql("""
+  SELECT region, SUM(amount) total
+  FROM local.db.sales
+  WHERE sale_date BETWEEN DATE '2024-01-01' AND DATE '2024-12-31'
+  GROUP BY region
+""")
+result.show()
+
+# Compare with Delta: partition evolution requires full table rewrite
+# ALTER TABLE <delta_table> REPLACE PARTITION FIELD does NOT exist in Delta.
+# You would need: df.write.format("delta").mode("overwrite").save(path)</delta_table></code></pre></div>
+<div class="output-block"><strong>Output:</strong><br/>+------+-------+<br/>|region|  total|<br/>+------+-------+<br/>|    US| 1500.0|<br/>|    EU| 2200.0|<br/>+------+-------+<br/>Old monthly data + new daily data read transparently</div>
+</div>
+<div class="section-block">
+<div class="section-heading" style="font-size:.9rem">④ Industry — Multi-Engine Access: Spark + Trino Reading the Same Iceberg Table</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This pseudocode illustrates Iceberg's multi-engine advantage: a single table on S3 is written by Spark and read independently by Trino and Snowflake with no ETL or data copies. It shows why Iceberg is preferred in multi-cloud or multi-tool environments.</p><ol class="wl-steps"><li>A Spark job writes daily revenue aggregates to an Iceberg table registered in AWS Glue catalog.</li><li>A Trino cluster reads the same table using the Iceberg connector — it resolves the same Glue catalog entry to find the metadata files.</li><li>Snowflake creates an external Iceberg table pointing to the same S3 location and Glue catalog, then queries it directly.</li><li>All three engines read the same Parquet files; the Iceberg manifest files tell each engine exactly which files are relevant for its query.</li></ol></div><div class="code-block"><pre><code class="language-python"># This pseudocode illustrates the multi-engine advantage of Iceberg.
+# The same table on S3 is read by different engines without ETL.
+
+# == Spark job writes daily aggregates ==
+from pyspark.sql import SparkSession
+# ... spark setup with Iceberg config ...
+
+spark.sql("""
+  INSERT INTO glue.analytics.daily_revenue
+  SELECT
+    event_date,
+    region,
+    SUM(revenue) AS total_revenue,
+    COUNT(*) AS order_count
+  FROM glue.raw.orders
+  GROUP BY event_date, region
+""")
+
+# == Trino (Presto) reads the same table for BI ==
+# In Trino:
+# SELECT * FROM iceberg.analytics.daily_revenue
+# WHERE event_date &gt;= DATE '2024-01-01'
+# ORDER BY event_date DESC;
+
+# == Snowflake reads as an external Iceberg table ==
+# In Snowflake:
+# CREATE OR REPLACE ICEBERG TABLE analytics.daily_revenue
+#   EXTERNAL_VOLUME = 'my_aws_vol'
+#   CATALOG = 'GLUE'
+#   CATALOG_TABLE_NAME = 'daily_revenue';
+#
+# SELECT * FROM analytics.daily_revenue;
+
+# KEY POINT: All three engines read the SAME Parquet files on S3.
+# No ETL, no copies, no sync jobs.
+# The Iceberg metadata (manifest files) tells each engine exactly
+# which files to read for any given query.
+print("Multi-engine access: Spark writes, Trino queries, Snowflake reports")
+print("One copy of data. Zero duplication. Open standard.")</code></pre></div>
+<div class="output-block"><strong>Architecture outcome:</strong><br/>Single Parquet dataset on S3/ADLS/GCS<br/>Spark writes/updates via Iceberg metadata<br/>Trino/Presto queries for interactive BI<br/>Snowflake external tables for governed reporting<br/>No ETL copies needed between platforms</div>
+</div>
+</div>
+<!-- PRACTICE -->
+<div class="tab-pane" id="practice">
+<div class="section-heading"><span class="icon">🏑</span>Practice Exercises</div>
+<div class="card"><div class="card-title">Exercise 1 — Metadata Inspection</div>
+<p style="font-size:.88rem;color:var(--text-secondary)">After creating and populating an Iceberg table, inspect its metadata using Iceberg’s built-in metadata tables:</p>
+<ol style="font-size:.88rem;color:var(--text-secondary);line-height:2">
+<li>Query <code>tablename.snapshots</code> — how many snapshots exist after 3 INSERT operations?</li>
+<li>Query <code>tablename.manifests</code> — what columns are available and what does each row represent?</li>
+<li>Query <code>tablename.files</code> — how many physical data files make up the table?</li>
+</ol>
+</div>
+<div class="card"><div class="card-title">Exercise 2 — Hidden Partitioning Test</div>
+<p style="font-size:.88rem;color:var(--text-secondary)">Create the events table from Example 1. Then:</p>
+<ol style="font-size:.88rem;color:var(--text-secondary);line-height:2">
+<li>Run <code>EXPLAIN SELECT ... WHERE event_time &gt;= '2024-01-01'</code> — note how many files are planned for scan.</li>
+<li>Run the same query on a plain Parquet table (no Iceberg) — compare the number of files scanned.</li>
+<li>What happens if you omit the date filter entirely on the Iceberg table?</li>
+</ol>
+</div>
+<div class="card"><div class="card-title">Exercise 3 — Format Selection Scenario</div>
+<p style="font-size:.88rem;color:var(--text-secondary)">For each scenario, choose Delta Lake or Apache Iceberg and justify:</p>
+<ol style="font-size:.88rem;color:var(--text-secondary);line-height:2">
+<li>A Databricks-first team on Azure, building a medallion lakehouse, using Unity Catalog.</li>
+<li>A multi-cloud company needing the same analytics dataset readable by Spark, Trino, and Snowflake simultaneously.</li>
+<li>A Netflix-scale streaming platform that needs to change its partitioning strategy quarterly without downtime or rewrites.</li>
+</ol>
+</div>
+</div>
+<!-- ASSIGNMENTS -->
+<div class="tab-pane" id="assignments">
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">🟢 Mini — Iceberg vs Delta Comparison Table</div><p style="font-size:.88rem;color:var(--text-secondary)">Without looking at the lesson, fill in a 6-row comparison table (from memory) covering: partition evolution, hidden partitioning, catalog requirement, primary ecosystem, time travel syntax, and ACID mechanism. Then verify against the lesson.</p></div><div class="card"><div class="card-title">🟡 Medium — Partition Evolution Demo</div><p style="font-size:.88rem;color:var(--text-secondary)">Replicate the partition evolution example from Code Example 3: create a table with monthly partitioning, insert 5 rows, evolve to daily, insert 5 more rows, then write a query that aggregates across both partition layouts. Capture a screenshot or log showing the explain plan confirms both partition specs are used.</p></div><div class="card"><div class="card-title">🔴 Advanced — Catalog Architecture Design</div><p style="font-size:.88rem;color:var(--text-secondary)">Design a catalog architecture for a company using three engines: Spark (batch), Flink (streaming), and Trino (BI queries) all reading/writing the same Iceberg tables on S3. Which catalog would you choose (Hive Metastore, AWS Glue, REST, Apache Polaris/Nessie)? Draw the architecture diagram (as ASCII or described in words), explain where the catalog runs, how engines discover tables, and how schema changes are propagated.</p></div></details>
+
+
+
+</div>
+<!-- QUIZ -->
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Daily Quiz</div>
+<div class="quiz-q"><div class="quiz-num">1</div><div class="quiz-text">What is "hidden partitioning" in Apache Iceberg?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Partitioning that is invisible to all query engines</div><div class="quiz-opt" data-correct="true">B) Partition logic stored in metadata using transform functions, so SQL queries don't need to explicitly reference partition columns</div><div class="quiz-opt" data-correct="false">C) Encrypted partitions that hide data from unauthorised users</div><div class="quiz-opt" data-correct="false">D) Automatic partition pruning without any metadata</div></div></div>
+<div class="quiz-q"><div class="quiz-num">2</div><div class="quiz-text">In Iceberg's metadata hierarchy, which component stores per-file statistics like min/max column values and null counts?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) The catalog entry</div><div class="quiz-opt" data-correct="false">B) The metadata.json file</div><div class="quiz-opt" data-correct="false">C) The manifest list (snap-*.avro)</div><div class="quiz-opt" data-correct="true">D) The manifest file (*.avro)</div></div></div>
+<div class="quiz-q"><div class="quiz-num">3</div><div class="quiz-text">What is partition evolution in Iceberg?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Automatically increasing partition count as data volume grows</div><div class="quiz-opt" data-correct="true">B) Changing the partition scheme without rewriting existing data; old data keeps its layout, new data follows the new scheme</div><div class="quiz-opt" data-correct="false">C) Merging small partitions into larger ones to reduce file count</div><div class="quiz-opt" data-correct="false">D) Evolving schemas within partitioned tables</div></div></div>
+<div class="quiz-q"><div class="quiz-num">4</div><div class="quiz-text">Which is a key advantage of Iceberg over Delta Lake for multi-engine environments?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Iceberg has better MERGE INTO performance than Delta</div><div class="quiz-opt" data-correct="false">B) Iceberg tables can be read without a catalog</div><div class="quiz-opt" data-correct="true">C) Iceberg has strong multi-engine support (Spark, Trino, Snowflake, BigQuery, Flink) through its open catalog specification</div><div class="quiz-opt" data-correct="false">D) Iceberg automatically converts Delta tables to Iceberg format</div></div></div>
+<div class="quiz-q"><div class="quiz-num">5</div><div class="quiz-text">What does the transform function days(event_time) in an Iceberg partition spec mean?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) The table is partitioned by the integer number of days since the epoch</div><div class="quiz-opt" data-correct="true">B) Iceberg derives a partition value from the day component of event_time; queries filtering on event_time are automatically pruned to relevant day-partitions</div><div class="quiz-opt" data-correct="false">C) Data is sorted by day within each Parquet file</div><div class="quiz-opt" data-correct="false">D) A new Parquet file is created for each unique day value</div></div></div>
+<div class="quiz-actions">
+<button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+<button class="btn btn-ghost" id="quizReset">Reset</button>
+</div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<!-- ANSWERS -->
+<div class="tab-pane" id="answers">
+<div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+<div class="answer-item">
+<div class="answer-q">Q1: What is "hidden partitioning" in Apache Iceberg?</div>
+<div class="answer-correct">✅ B) Partition logic stored in metadata using transform functions, so SQL queries don't need to explicitly reference partition columns</div>
+<div class="answer-explain">In Hive-style partitioning, the partition column must appear explicitly in every query (<code>WHERE year=2024</code>) or you get a full scan. Iceberg’s hidden partitioning stores the transform (e.g., <code>days(event_time)</code>) in the table’s partition spec metadata. When you write <code>WHERE event_time &gt;= '2024-01-01'</code>, Iceberg automatically translates this to the relevant partition ranges without the user needing to know the partitioning scheme.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q2: In Iceberg's metadata hierarchy, which component stores per-file statistics like min/max column values and null counts?</div>
+<div class="answer-correct">✅ D) The manifest file (*.avro)</div>
+<div class="answer-explain">The manifest file is the innermost metadata layer and contains a list of data file paths plus per-file statistics: min and max value for each column, null value counts, and row counts. The query planner uses these statistics to skip manifests (and all their data files) that cannot possibly match the query’s filter predicates — without reading any data files.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q3: What is partition evolution in Iceberg?</div>
+<div class="answer-correct">✅ B) Changing the partition scheme without rewriting existing data; old data keeps its layout, new data follows the new scheme</div>
+<div class="answer-explain">Partition evolution is a unique Iceberg capability. When you run ALTER TABLE REPLACE PARTITION FIELD, Iceberg records the new partition spec in the table metadata. From that point on, new writes follow the new scheme. Old data files remain where they are, labelled with the old partition spec. Reads transparently merge results from both layouts. This is impossible in Hive or Delta Lake without a costly full rewrite.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q4: Which is a key advantage of Iceberg over Delta Lake for multi-engine environments?</div>
+<div class="answer-correct">✅ C) Iceberg has strong multi-engine support (Spark, Trino, Snowflake, BigQuery, Flink) through its open catalog specification</div>
+<div class="answer-explain">Iceberg’s REST catalog specification (Apache Polaris/Iceberg REST) allows any engine that implements the spec to discover and read/write tables. Spark, Trino, Flink, Snowflake, BigQuery, and StarRocks all support Iceberg. This is particularly valuable when one team writes data with Spark and another team reads it with Trino for ad-hoc analytics.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q5: What does the transform function days(event_time) in an Iceberg partition spec mean?</div>
+<div class="answer-correct">✅ B) Iceberg derives a partition value from the day component of event_time; queries filtering on event_time are automatically pruned to relevant day-partitions</div>
+<div class="answer-explain">The <code>days(event_time)</code> transform means Iceberg internally stores which day-level partition each data file belongs to. A query with <code>WHERE event_time &gt;= '2024-01-15'</code> is automatically rewritten to prune day-partitions before 2024-01-15. The partition value is derived from the data column — it is never stored as a separate column or directory in the user-facing schema.</div>
+</div>
+</div>
+<div class="tab-pane" id="interview">
+<div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
+<div class="card"><div class="iq-badge">Basic</div><div class="card-title">What is Apache Iceberg and why was it created?</div><p style="font-size:.88rem;color:var(--text-secondary)">Iceberg is an open table format created by Netflix in 2017 to solve the limitations of Hive-style table storage: partition column leak into SQL, inability to change partitioning without data rewrites, and slow S3 LIST operations. It uses a rich metadata hierarchy (metadata.json → manifest list → manifest files) to enable hidden partitioning, partition evolution, multi-engine access, and fine-grained file pruning.</p></div>
+<div class="card"><div class="iq-badge">Intermediate</div><div class="card-title">Explain how Iceberg’s manifest files enable predicate pushdown.</div><p style="font-size:.88rem;color:var(--text-secondary)">Each manifest file records per-data-file statistics including the minimum and maximum value of each column. When a query planner evaluates a filter predicate, it checks the min/max of each data file: if the filter cannot possibly match any row in the file, the entire file is skipped. This happens at the metadata level, before reading any Parquet data. The result is that well-sorted or well-partitioned Iceberg tables can satisfy queries by scanning a small fraction of physical files.</p></div>
+<div class="card"><div class="iq-badge">Advanced</div><div class="card-title">When would you choose Iceberg over Delta Lake for a new project?</div><p style="font-size:.88rem;color:var(--text-secondary)">Choose Iceberg when: (1) multiple query engines (Spark + Trino + Snowflake) must read/write the same table — Iceberg’s open REST catalog spec is more broadly supported; (2) your partitioning strategy will change over time without full rewrites (partition evolution); (3) you are on AWS/GCP rather than Azure (Delta’s strongest native support is Azure/Databricks); (4) you need row-level deletes via delete files (especially for GDPR compliance on append-heavy tables). Choose Delta when you are Databricks-first and want the deepest native platform integration.</p></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is hidden partitioning in Apache Iceberg and how does it differ from Hive-style partitioning?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>In <strong>Hive-style partitioning</strong>, partition values are encoded in directory names (e.g. <code>year=2024/month=01/</code>), so SQL queries must explicitly filter on those columns or scan the entire table. In Iceberg, the <strong>partition spec</strong> is stored in the table metadata using transform functions such as <code>days(event_time)</code>. Iceberg derives partition values automatically at write time and applies the same transform to query filters at read time, so SQL only references the real data column. This keeps partition logic out of application code and out of directory structures.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Explain Iceberg's four-layer metadata hierarchy and why it enables fast query pruning.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The hierarchy is: <strong>Catalog</strong> (maps table name to the current <code>metadata.json</code> path) → <strong>metadata.json</strong> (schema, partition spec, list of snapshots) → <strong>manifest list</strong> (one per snapshot; lists manifest files with summary stats) → <strong>manifest files</strong> (list individual data files with per-file min/max and null counts). A query planner walks this chain top-to-bottom, eliminating entire manifest files whose statistics fall outside the query predicate. This means <strong>no S3 LIST calls</strong> and no data reads are needed to determine which files are relevant, making pruning fast even on tables with millions of files.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A team wants to change their Iceberg table from monthly to daily partitioning. Walk through what happens to existing data and how queries behave after the change.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>You run <code>ALTER TABLE … REPLACE PARTITION FIELD months(sale_date) WITH days(sale_date)</code>. Iceberg writes a new <strong>partition spec version</strong> into the metadata file; existing data files are <strong>not rewritten</strong> — they remain under the old monthly spec. New writes use the daily spec. At query time, Iceberg reads the partition spec recorded in each manifest file, so it correctly prunes both old monthly files and new daily files for any given filter on <code>sale_date</code>. The query result is transparent and correct across both layouts. Delta Lake has no equivalent command; achieving the same result would require a full table rewrite with <code>df.write.mode('overwrite')</code>.</p></div></div></div>
+<!-- MISTAKES -->
+<div class="tab-pane" id="mistakes">
+<div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card"><div class="card-title">❌ Forgetting that Iceberg requires a catalog</div><p style="font-size:.88rem;color:var(--text-secondary)">Unlike Delta Lake which can be used path-based (<code>delta.`/path/to/table`</code>), Iceberg requires a catalog to track the pointer to the current metadata file. Without a catalog (Hive Metastore, AWS Glue, REST, or Hadoop), you cannot reliably access Iceberg tables across sessions or engines. Always set up a catalog before adopting Iceberg.</p></div>
+<div class="card"><div class="card-title">❌ Expecting SQL to reference partition columns as Hive does</div><p style="font-size:.88rem;color:var(--text-secondary)">Hidden partitioning means partition columns are NOT exposed in the table schema by default. New users from a Hive background try to filter on <code>year</code> and <code>month</code> columns that don’t exist in the table. The correct approach is to filter on the actual column (<code>event_time</code>) and let Iceberg derive the partition pruning automatically.</p></div>
+<div class="card"><div class="card-title">❌ Treating Iceberg snapshots like Delta versions (they’re not quite the same)</div><p style="font-size:.88rem;color:var(--text-secondary)">Delta uses sequential integer version numbers (0, 1, 2, 3...). Iceberg uses opaque 64-bit snapshot IDs (not sequential). When scripting time travel against Iceberg, always query the snapshot table for the correct ID rather than guessing version numbers.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card"><div class="card-title">❌ Not understanding the four metadata layers</div><p style="font-size:.88rem;color:var(--text-secondary)">Iceberg’s performance and correctness depends on all four metadata levels working together. Skipping the concept of manifest files leads to confusion about why some queries are fast (good file pruning from manifest stats) and others are slow (tables without statistics or with too many small manifests).</p></div></details>
+</div>
+<!-- SUMMARY -->
+<div class="tab-pane" id="summary">
+<div class="section-heading"><span class="icon">📋</span>Day 3 Summary</div>
+<div class="card">
+<ul style="font-size:.9rem;color:var(--text-secondary);line-height:2">
+<li><strong>Iceberg was created</strong> by Netflix in 2017 to fix Hive-style partition limitations.</li>
+<li><strong>Metadata hierarchy</strong>: Catalog → metadata.json → manifest list → manifest files → data files (Parquet).</li>
+<li><strong>Manifest files</strong> store per-file stats (min/max/nulls) enabling predicate pushdown without reading data.</li>
+<li><strong>Hidden partitioning</strong>: transform functions (days(), bucket(), truncate()) in metadata; SQL does NOT reference partition columns directly.</li>
+<li><strong>Partition evolution</strong>: change partitioning without data rewrite; old data stays under old spec, new data follows new spec.</li>
+<li><strong>Catalog required</strong>: Hive Metastore, AWS Glue, REST (Polaris/Nessie), or Hadoop catalog.</li>
+<li><strong>Multi-engine</strong>: Spark, Trino, Flink, Snowflake, BigQuery all support Iceberg via open catalog spec.</li>
+<li><strong>Choose Iceberg when</strong>: multi-engine, partition evolution needed, AWS/GCP first.</li>
+<li><strong>Choose Delta when</strong>: Databricks/Azure first, deepest platform integration needed.</li>
+</ul>
+</div>
+</div>
+<!-- CHEATSHEET -->
+<div class="tab-pane" id="cheatsheet">
+<div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div>
+<div class="grid-2">
+<div class="card"><div class="card-title">Iceberg DDL</div><pre style="font-size:.75rem">CREATE TABLE catalog.db.table (
+  id BIGINT, ts TIMESTAMP
+)
+USING iceberg
+PARTITIONED BY (days(ts), bucket(4, id));
+
+ALTER TABLE catalog.db.table
+REPLACE PARTITION FIELD months(ts)
+WITH days(ts);  -- partition evolution</pre></div>
+<div class="card"><div class="card-title">Time Travel</div><pre style="font-size:.75rem">-- By snapshot ID
+SELECT * FROM table
+VERSION AS OF 1234567890;
+
+-- By timestamp
+SELECT * FROM table
+TIMESTAMP AS OF '2024-01-15';
+
+-- Rollback
+CALL catalog.system.rollback_to_snapshot(
+  'db.table', 1234567890);</pre></div>
+<div class="card"><div class="card-title">Metadata Tables</div><pre style="font-size:.75rem">-- Snapshots
+SELECT * FROM table.snapshots;
+
+-- Manifest files
+SELECT * FROM table.manifests;
+
+-- Data files + stats
+SELECT * FROM table.files;
+
+-- History
+SELECT * FROM table.history;</pre></div>
+<div class="card"><div class="card-title">Partition Transforms</div><pre style="font-size:.75rem">days(ts)       -- day from timestamp
+months(ts)     -- month from timestamp
+years(ts)      -- year from timestamp
+bucket(N, col) -- hash into N buckets
+truncate(N,col)-- truncate to N chars/digits
+identity(col)  -- exact value (like Hive)</pre></div>
+</div>
+</div>
+<!-- FLASHCARDS -->
+<div class="tab-pane" id="flashcards">
+<div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+<p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+<div class="flashcard-area">
+<div class="flashcard-wrap">
+<div id="flashcardArea"></div>
+</div>
+<div class="fc-nav">
+<button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button>
+<span class="fc-counter" id="fcCounter">1 / 8</span>
+<button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button>
+</div>
+<div class="fc-actions">
+<button class="btn btn-ghost btn-sm btn-known" id="fcKnown">✓ Known</button>
+<button class="btn btn-ghost btn-sm btn-review" id="fcReview">↻ Review Again</button>
+</div>
+</div>
+</div>
+<div class="day-nav">
+<a class="btn btn-ghost prev-btn" href="day-02.html">← Day 2: Delta Lake</a>
+<a class="btn btn-primary next-btn" href="day-04.html">Day 4: Apache Hudi →</a>
+</div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [
+  {q:'What problem did Netflix build Iceberg to solve?', a:'Hive-style partitioning\'s three problems: partition columns leaked into SQL, changing partitioning required full data rewrites, and slow S3 LIST calls for partition discovery.'},
+  {q:'Name Iceberg\'s four metadata layers in order.', a:'1) Catalog entry (points to metadata.json), 2) metadata.json (schema, partition spec, snapshots list), 3) Manifest list (one per snapshot, lists manifest files), 4) Manifest files (list data files with per-file stats).'},
+  {q:'What is hidden partitioning in Iceberg?', a:'Partition logic stored in metadata using transform functions (days(), bucket(), truncate()). SQL queries filter on data columns normally; Iceberg automatically derives partition pruning from the stored transforms.'},
+  {q:'What is partition evolution?', a:'Changing the partitioning scheme without rewriting existing data. Old data keeps its layout; new data follows the new scheme. Reads transparently combine both. Iceberg supports this; Delta and Hive do not.'},
+  {q:'Which Iceberg metadata layer contains per-file min/max statistics?', a:'The manifest file (.avro). It lists individual data files plus per-column min/max values and null counts, enabling query planners to skip entire files without reading data.'},
+  {q:'What is the Iceberg catalog\' role?', a:'To store the pointer from a table name to its current metadata.json file on object storage. Engines discover tables through the catalog (Hive Metastore, AWS Glue, REST catalog, Nessie).'},
+  {q:'When should you choose Iceberg over Delta Lake?', a:'When you need: multi-engine access (Spark + Trino + Snowflake reading same table), partition evolution without rewrites, or you are on AWS/GCP rather than Azure/Databricks.'},
+  {q:'What transform function would you use to partition a TIMESTAMP column by day in Iceberg?', a:'days(column_name) — e.g., PARTITIONED BY (days(event_time)). Iceberg derives the day value internally; the partition column does not appear in the table schema.'},
+];
+</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-09';</script>
+</body>
+</html>

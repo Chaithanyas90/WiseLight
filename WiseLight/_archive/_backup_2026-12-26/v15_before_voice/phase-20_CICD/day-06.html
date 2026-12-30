@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 20 Day 6 — Mini Project: End-to-End CI/CD for Data | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 20 — CI/CD Pipelines</a><span class="sep">›</span><span class="current">Day 6</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-06" data-phase="phase-20" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 6 of 6</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 6 — Mini Project: End-to-End CI/CD for Data</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Build CI/CD for dbt + Docker + Terraform with testing, staging, and production gates</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+<button class="tab-btn" data-tab="resources">📚 Resources</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Without a structured CI/CD pipeline, a single bad dbt model or broken Docker image can silently corrupt production data before anyone notices. This lesson shows you how to wire lint, tests, infrastructure changes, and deployment gates into one automated flow that catches problems early.</p><p class="wl-bigidea"><strong>Big idea:</strong> Automate every step from code push to production, with quality gates that stop bad changes before they reach real data.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a full CI/CD pipeline for data</strong>Understanding the complete flow from PR to production helps you reason about where failures can occur and how to prevent them.</div></div>
+<div class="obj-item"><span class="obj-icon">🔍</span><div class="obj-text"><strong>Implement PR checks that block bad changes</strong>Running lint, tests, and Terraform plan on every pull request catches errors before they ever reach a shared environment.</div></div>
+<div class="obj-item"><span class="obj-icon">🚀</span><div class="obj-text"><strong>Build and deploy through staged environments</strong>Promoting code through dev, staging, and production with automated gates reduces the risk of data quality regressions.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Configure approval gates and rollback steps</strong>Manual approval before production and automated rollback on failure give your team a safety net for every deployment.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🗺️ Four-Phase Pipeline Architecture</div>
+<p>A data CI/CD pipeline moves code through four sequential gates — check, build, stage, and release — so defects are caught early.</p>
+<ul class="wl-points"><li><strong>Four phases</strong>: check, build, stage, and release; code only advances when the previous phase passes.</li><li><strong>Four tools</strong>: dbt handles SQL transformations, Docker packages the pipeline, Terraform manages cloud infrastructure, Great Expectations validates data quality.</li><li><strong>Each tool</strong> has its own dedicated check at the appropriate phase, not all at once.</li><li><strong>Gates are automated</strong> and can run in parallel, unlike a physical assembly line which is mostly sequential.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Phase</th><th>Primary Tool</th><th>What It Does</th></tr><tr><td>Check</td><td><code>dbt</code>, <code>ruff</code>, <code>sqlfluff</code></td><td>Lint, unit test, validate — no writes</td></tr><tr><td>Build</td><td><code>Docker</code></td><td>Package and push image to registry</td></tr><tr><td>Stage</td><td><code>Terraform</code>, <code>dbt</code>, Great Expectations</td><td>Deploy and test on real non-production infra</td></tr><tr><td>Release</td><td><code>Terraform</code> + approval gate</td><td>Deploy to production with health check</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a car assembly line: each station checks the previous work before adding the next part, and a defect at station two stops the car moving to station three. The analogy breaks down because software gates are fully automated and can run in parallel.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔎 PR Pipeline: Check Without Changing</div>
+<p>When a developer opens a pull request, the pipeline runs read-only checks that validate code without writing to any environment.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre>jobs:
+  pr-checks:
+    steps:
+      - run: ruff check .          # Python lint
+      - run: black --check .        # Python format
+      - run: sqlfluff lint models/  # SQL lint
+      - run: pytest tests/unit/     # unit tests (in-memory DB)
+      - run: dbt test --target test # schema + data tests
+      - run: terraform plan         # preview infra changes only
+      - run: docker build .         # confirm image compiles, no push</pre></div>
+<ul class="wl-points"><li><strong>Lint step</strong>: <code>ruff</code> and <code>black</code> check Python style; <code>sqlfluff</code> checks SQL formatting in dbt models.</li><li><strong>Unit tests</strong> run against an in-memory or service-container database, never a real cloud database.</li><li><strong>dbt test</strong> runs schema and data tests against a test database to catch broken SQL logic.</li><li><strong>Terraform plan</strong> shows what infrastructure changes would happen without applying them.</li><li><strong>Docker build</strong> confirms the image compiles but does not push it to a registry.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>A PR pipeline is like a spell-checker: it finds problems before you send the message. It cannot tell you whether the message is a good idea — that is what staging is for.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📦 Merge Pipeline: Build and Deploy Staging</div>
+<p>When a PR merges to main, the pipeline builds artifacts and deploys them to staging — the first time real infrastructure is touched.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre>jobs:
+  merge-deploy:
+    steps:
+      - run: docker build -t registry/image:${{ github.sha }} .  # tag with commit SHA
+      - run: docker push registry/image:${{ github.sha }}        # push to registry
+      - run: terraform apply -var="env=staging"                  # staging infra only
+      - run: dbt run --target staging                            # run models
+      - run: dbt test --target staging                           # data tests
+      - run: great_expectations checkpoint run staging_checkpoint # quality check</pre></div>
+<ul class="wl-points"><li><strong>Docker image</strong> is tagged with the commit SHA so every image is fully traceable to its source code.</li><li><strong>Terraform apply</strong> runs on staging only — production is never touched at this phase.</li><li><strong>dbt models</strong> run on staging, followed by <code>dbt test</code> and a Great Expectations checkpoint.</li><li><strong>Staging is disposable</strong>: failures here are expected and safe; the goal is catching problems before production.</li><li><strong>Pipeline stops</strong> and the team is notified if any step fails.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not skip staging to save time. Problems that only appear with real infrastructure — network latency, IAM permissions, data volumes — will not surface in the PR pipeline.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">✅ Production Gates: Approval and Rollback</div>
+<p>Production deployment requires a manual approval gate and an automated health check that triggers rollback if the deployment fails.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre>jobs:
+  deploy-production:
+    environment: production   # pauses for required reviewer approval
+    steps:
+      - run: terraform apply -var="env=production"
+      - run: dbt run --target production
+      - run: python health_check.py   # row counts, freshness, key metrics
+      - run: python rollback.py       # runs automatically if health_check fails</pre></div>
+<ul class="wl-points"><li><strong>Manual approval gate</strong>: set the job's <code>environment</code> to <code>production</code> and add required reviewers in repository settings.</li><li><strong>Health check</strong> verifies row counts, data freshness, and key metrics after deployment completes.</li><li><strong>Automated rollback</strong> runs immediately if the health check fails — no manual intervention needed.</li><li><strong>Data rollback</strong> means more than reverting code; it may require reprocessing affected data partitions if bad rows were written.</li><li><strong>Rollback procedures</strong> must be documented and tested before they are needed, not after an incident.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never SSH into a production server to deploy a hotfix manually. Even emergency fixes should go through a fast-track pipeline with reduced — not zero — gates.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Secrets, Reuse, and Pipeline Health</div>
+<p>Store per-environment credentials as GitHub environment secrets and use reusable workflows to avoid duplicating YAML across environments.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Reusable workflow call (caller file)
+jobs:
+  deploy-staging:
+    uses: ./.github/workflows/deploy.yml   # shared deploy logic
+    with:
+      environment: staging
+    secrets:
+      DB_URL: ${{ secrets.STAGING_DB_URL }}  # read at runtime, never in code
+
+  deploy-production:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+    secrets:
+      DB_URL: ${{ secrets.PROD_DB_URL }}</pre></div>
+<ul class="wl-points"><li><strong>GitHub environment secrets</strong> store database URLs, cloud credentials, and feature flags per environment — never in code.</li><li><strong>Runtime reference</strong>: workflows read secrets using <code>${{ secrets.MY_SECRET }}</code> syntax.</li><li><strong>Reusable workflows</strong>: define deploy logic once and call it with different inputs for each environment.</li><li><strong>Refactor trigger</strong>: if a workflow file exceeds 200 lines or takes more than 30 minutes to understand, extract scripts and use reusable workflows.</li><li><strong>Four health metrics</strong> to track: deploy frequency, build time, test pass rate, and mean time to recovery after a failed deploy.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Metric</th><th>What It Measures</th><th>Good Signal</th></tr><tr><td>Deploy frequency</td><td>How often code reaches production</td><td>Multiple times per week</td></tr><tr><td>Build time</td><td>Minutes from commit to deployed</td><td>Trending down over time</td></tr><tr><td>Test pass rate</td><td>Percentage of pipeline runs that pass</td><td>Above 90%</td></tr><tr><td>Mean time to recovery</td><td>Time from failed deploy to restored service</td><td>Under 1 hour</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Complexity that nobody understands is a reliability risk. A workflow file that is hard to read is as dangerous as one that is broken — the team cannot fix what they cannot follow.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>CI (Continuous Integration)</dt><dd>Automatically running lint, tests, and builds every time code is pushed, so problems are found immediately.</dd><dt>CD (Continuous Delivery)</dt><dd>Automatically deploying validated code through environments, with gates that control when it reaches production.</dd><dt>Approval gate</dt><dd>A required manual review step that pauses the pipeline until a human explicitly approves the deployment.</dd><dt>Terraform plan</dt><dd>A dry-run command that shows what infrastructure changes would be made without actually making them.</dd><dt>dbt test</dt><dd>A dbt command that runs schema and data quality assertions against transformed tables to catch bad data.</dd><dt>Rollback</dt><dd>Reverting a deployment to the previous working version, including reprocessing any data partitions the bad version corrupted.</dd><dt>Service container</dt><dd>A temporary database or service (like Postgres) that GitHub Actions spins up inside the CI job for integration testing.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg6ef0eat dg6ef0ead" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg6ef0eat">End-to-End Data CI/CD Flow</title><desc id="dg6ef0ead">Code moves left to right through four gates; each gate must pass before the next begins.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">PR Checks</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Lint, test, plan (no</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">deploy)</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Build &amp; Stage</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Push image, apply</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">staging</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Quality Gate</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">dbt test + GE</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">checkpoint</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Prod Deploy</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Approve → deploy →</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">monitor</text></g></svg><figcaption><strong>End-to-End Data CI/CD Flow.</strong> Code moves left to right through four gates; each gate must pass before the next begins.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌───────── End-to-End CI/CD for Data Pipeline ───────────────────┐
+│                                                                 │
+│  Developer pushes code                                          │
+│       │                                                         │
+│       ▼                                                         │
+│  ┌─── CI Stage ─────────────────────────────────────────────┐  │
+│  │  ┌──────┐ ┌──────┐ ┌──────────┐ ┌────────┐ ┌────────┐  │  │
+│  │  │ Lint │→│ Unit │→│ Build    │→│ Schema │→│ Publish│  │  │
+│  │  │ ruff │ │ Test │ │ Docker   │ │ Check  │ │Artifact│  │  │
+│  │  └──────┘ └──────┘ └──────────┘ └────────┘ └────────┘  │  │
+│  └──────────────────────────────────────────────────────────┘  │
+│       │                                                         │
+│       ▼                                                         │
+│  ┌─── CD: Deploy Dev ───────────────────────────────────────┐  │
+│  │  Deploy → Run Pipeline → dbt test → Quality Gate          │  │
+│  └──────────────────────────────────────────────────────────┘  │
+│       │                                                         │
+│       ▼  (auto on pass)                                        │
+│  ┌─── CD: Deploy Staging ───────────────────────────────────┐  │
+│  │  Deploy → Full Data Run → Integration Tests → Approval    │  │
+│  └──────────────────────────────────────────────────────────┘  │
+│       │                                                         │
+│       ▼  (manual approval)                                     │
+│  ┌─── CD: Deploy Production ────────────────────────────────┐  │
+│  │  Deploy → Health Check → Monitor 30min → ✅ or Rollback   │  │
+│  └──────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does the PR pipeline run Terraform plan but not Terraform apply?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>The PR pipeline is a read-only check phase. Terraform plan shows what infrastructure changes would happen so reviewers can spot problems, but no real resources are created or modified until after the PR is merged and the merge pipeline runs.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This workflow file defines the full CI job and the start of the deploy chain. It shows how a single YAML file handles both pull-request checks and post-merge artifact publishing by branching on the event type.</p><ol class="wl-steps"><li>A Postgres service container is started alongside the job so integration tests can run against a real database without any external infrastructure.</li><li>Lint, unit tests, and integration tests run in sequence; if any step fails, the job stops and the merge is blocked.</li><li>The Docker image is built on every run to verify it compiles, but the push step only executes when the trigger is a push to main (not a pull request).</li><li>The image is tagged with the commit SHA so every artifact in the registry is traceable back to an exact code version.</li></ol></div><div class="code-block"><div class="code-header"><span>Complete CI/CD Workflow for Data Pipeline</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># .github/workflows/data-pipeline-cicd.yml
+name: Data Pipeline CI/CD
+
+on:
+  push:
+    branches: [main]
+    paths: [src/**, dbt/**, tests/**]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: test_db
+          POSTGRES_PASSWORD: test_pass
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 10s
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Lint
+        run: ruff check src/ &amp;&amp; black --check src/ tests/
+      - name: Unit Tests
+        run: pytest tests/unit/ -v --cov=src --cov-report=xml
+      - name: Integration Tests
+        env:
+          DATABASE_URL: postgresql://postgres:test_pass@localhost:5432/test_db
+        run: pytest tests/integration/ -v
+      - name: Build Docker image
+        run: docker build -t pipeline:${{ github.sha }} .
+      - name: Push to registry
+        if: github.event_name == 'push'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker tag pipeline:${{ github.sha }} ghcr.io/${{ github.repository }}:${{ github.sha }}
+          docker push ghcr.io/${{ github.repository }}:${{ github.sha }}
+
+  deploy-dev:
+    needs: ci
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: development
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to dev
+        env:
+          ENV: dev
+          IMAGE_TAG: ${{ github.sha }}
+        run: ./scripts/deploy.sh
+      - name: Run dbt
+        run: |
+          cd dbt/
+          dbt run --target dev
+          dbt test --target dev</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This snippet shows the staging and production deploy jobs, demonstrating how environment protection rules enforce the approval gate and how automated rollback is wired to job failure.</p><ol class="wl-steps"><li>The staging job runs a full pipeline, then a Great Expectations checkpoint and end-to-end tests to validate data quality on real infrastructure.</li><li>The production job sets environment to 'production', which causes GitHub Actions to pause and wait for a required reviewer to approve before continuing.</li><li>A health check runs after deployment; if it passes, a Slack success notification is sent.</li><li>If any production step fails, the rollback script runs automatically and a failure alert is posted to Slack.</li></ol></div><div class="code-block"><div class="code-header"><span>Staging &amp; Production Deployment</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>  deploy-staging:
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to staging
+        env:
+          ENV: staging
+          IMAGE_TAG: ${{ github.sha }}
+        run: ./scripts/deploy.sh
+      - name: Run full pipeline
+        run: ./scripts/run-pipeline.sh staging
+      - name: Data quality checks
+        run: |
+          pip install great-expectations
+          great_expectations checkpoint run staging_checkpoint
+      - name: Integration tests
+        run: pytest tests/e2e/ --env=staging
+
+  deploy-prod:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment: production  # Requires manual approval
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to production
+        env:
+          ENV: prod
+          IMAGE_TAG: ${{ github.sha }}
+        run: ./scripts/deploy.sh
+      - name: Health check
+        run: |
+          sleep 60  # Wait for pipeline to start
+          ./scripts/health-check.sh prod
+      - name: Notify success
+        if: success()
+        run: |
+          curl -X POST "${{ secrets.SLACK_WEBHOOK }}"             -d '{"text":"✅ Pipeline deployed to prod: ${{ github.sha }}"}'
+      - name: Rollback on failure
+        if: failure()
+        run: |
+          ./scripts/rollback.sh prod
+          curl -X POST "${{ secrets.SLACK_WEBHOOK }}"             -d '{"text":"⚠️ Prod deploy FAILED — rolled back: ${{ github.sha }}"}'</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This deploy shell script is the single reusable entry point called by all three environment jobs. Centralising deploy logic here means a fix in one place applies to dev, staging, and production.</p><ol class="wl-steps"><li>The script reads ENV and IMAGE_TAG from environment variables set by the calling workflow job, so the same script works for all three environments.</li><li>It calls the AWS CLI to update the ECS service with the new task definition, triggering a rolling replacement of running containers.</li><li>It then waits for the ECS service to reach a stable state before returning, so the workflow only continues once the deployment is confirmed complete.</li></ol></div><div class="code-block"><div class="code-header"><span>Deployment Script</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>#!/bin/bash
+# scripts/deploy.sh
+set -euo pipefail
+
+ENV=${ENV:-dev}
+IMAGE_TAG=${IMAGE_TAG:-latest}
+REGISTRY="ghcr.io/myorg/data-pipeline"
+
+echo "🚀 Deploying $REGISTRY:$IMAGE_TAG to $ENV"
+
+# Update ECS service (or K8s deployment)
+aws ecs update-service   --cluster "data-pipeline-${ENV}"   --service "etl-service"   --force-new-deployment   --task-definition "etl-task:${IMAGE_TAG}"
+
+# Wait for deployment to stabilize
+aws ecs wait services-stable   --cluster "data-pipeline-${ENV}"   --services "etl-service"
+
+echo "✅ Deployment to $ENV complete"</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate a Data CI/CD Pipeline</h3><p>This simulation models the four-phase CI/CD pipeline in Python. It runs each gate in sequence and stops if a gate fails. Change the INJECT_FAILURE variable to a phase name (e.g. 'lint' or 'staging') to see how the pipeline halts and reports the problem.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: End-to-End CI/CD pipeline for a data platform
+# Runs in-browser (no cloud tools available). Models gate logic faithfully.
+
+import random
+import time
+
+random.seed(42)
+
+# Change this to 'lint', 'tests', 'staging', or 'prod' to inject a failure
+INJECT_FAILURE = None  # e.g. INJECT_FAILURE = 'staging'
+
+def run_gate(name, steps, fail_at=None):
+    print(f"\n--- Gate: {name} ---")
+    for step in steps:
+        label, phase = step
+        status = "FAIL" if phase == fail_at else "PASS"
+        print(f"  [{status}] {label}")
+        if status == "FAIL":
+            print(f"  Pipeline stopped at '{label}'. Fix the issue and re-run.")
+            return False
+    print(f"  Gate '{name}' passed.")
+    return True
+
+# Phase 1: PR checks (no deployment)
+pr_steps = [
+    ("ruff lint", "lint"),
+    ("black format check", "lint"),
+    ("pytest unit tests", "tests"),
+    ("dbt test (test DB)", "tests"),
+    ("terraform plan", "plan"),
+    ("docker build (no push)", "build"),
+]
+
+# Phase 2: Merge — build and deploy to staging
+merge_steps = [
+    ("docker push to registry", "push"),
+    ("terraform apply staging", "staging"),
+    ("dbt run staging", "staging"),
+    ("great_expectations checkpoint", "staging"),
+]
+
+# Phase 3: Production (requires approval)
+prod_steps = [
+    ("manual approval received", "approval"),
+    ("terraform apply prod", "prod"),
+    ("dbt run prod", "prod"),
+    ("health check (row counts, freshness)", "prod"),
+]
+
+print("=== Data Platform CI/CD Simulation ===")
+print(f"Injected failure: {INJECT_FAILURE or 'none'}")
+
+if not run_gate("PR Checks", pr_steps, fail_at=INJECT_FAILURE):
+    print("\nResult: PR blocked. Merge prevented.")
+elif not run_gate("Build + Staging Deploy", merge_steps, fail_at=INJECT_FAILURE):
+    print("\nResult: Staging deploy failed. Production untouched. Investigate staging.")
+elif not run_gate("Production Deploy", prod_steps, fail_at=INJECT_FAILURE):
+    print("\nResult: Production deploy failed. Rollback triggered.")
+    print("  [ACTION] rollback.sh prod executed.")
+    print("  [ACTION] Slack alert sent to #data-ops.")
+else:
+    print("\nResult: All gates passed. Pipeline deployed to production successfully.")
+    print("  [ACTION] Monitoring 30-minute window started.")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set INJECT_FAILURE = 'lint' to watch the pipeline block before any code merges or deploys.</li><li>Set INJECT_FAILURE = 'prod' to trigger the rollback message and Slack alert simulation.</li><li>Add a new step tuple like ('mypy type check', 'lint') inside pr_steps and re-run to see it execute.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Build the CI Job</div><p>Create a GitHub repo with a Python ETL project. Add CI workflow with lint, unit tests, and Docker build. Use a Postgres service container for integration tests. Verify the full CI passes on push.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Add dbt to the Pipeline</div><p>Add a dbt project to your repo. In the CI/CD workflow, add steps to install dbt, run models against a test database, and execute <code>dbt test</code>. Fail the pipeline if data tests fail.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Multi-Environment Deploy</div><p>Create three GitHub environments (dev, staging, prod) with appropriate protection rules. Build the full deploy chain: auto-deploy to dev, auto-deploy to staging, manual-approve for prod.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Notifications &amp; Monitoring</div><p>Add Slack notifications for pipeline success/failure. Set up basic monitoring: track deploy frequency, build time, test pass rate. Create a simple dashboard showing deployment history.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Production-Ready Pipeline</div><p>Build a complete CI/CD pipeline for a data project that includes: lint + test + build + deploy to 3 environments + data quality gates + automated rollback + notifications. Document the entire setup with a README.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Pipeline Optimization</div><p>Measure your pipeline's build time. Optimize: add caching, parallelize independent jobs, use path filters, minimize Docker layers. Target: cut build time by 50%. Document before/after metrics.</p></div><div class="card mb-12"><div class="card-title">Assignment 3: CI/CD Portfolio Showcase</div><p>Create a portfolio repo demonstrating CI/CD mastery: GitHub Actions workflow, Docker multi-stage build, multi-environment config, data quality tests, deployment strategy, monitoring. Write a blog post explaining your design decisions.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">PR pipeline should:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Deploy to production</div><div class="quiz-opt" data-correct="true">B) Lint, test, and plan without making any changes to infrastructure</div><div class="quiz-opt" data-correct="false">C) Skip tests</div><div class="quiz-opt" data-correct="false">D) Only build Docker</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">On merge to main, the pipeline should:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Do nothing</div><div class="quiz-opt" data-correct="true">B) Build, push artifacts, and deploy to staging environment</div><div class="quiz-opt" data-correct="false">C) Deploy to production directly</div><div class="quiz-opt" data-correct="false">D) Delete branches only</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Production deployment should require:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Nothing</div><div class="quiz-opt" data-correct="true">B) Approval gates after staging validation passes</div><div class="quiz-opt" data-correct="false">C) Automatic deploy always</div><div class="quiz-opt" data-correct="false">D) Manual SSH</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Rollback for a data pipeline includes:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Just revert code</div><div class="quiz-opt" data-correct="true">B) Revert code + reprocess affected data partitions if corrupted</div><div class="quiz-opt" data-correct="false">C) Nothing</div><div class="quiz-opt" data-correct="false">D) Only restart services</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">End-to-end CI/CD covers:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Only testing</div><div class="quiz-opt" data-correct="true">B) Lint + test + build + deploy + monitor across all pipeline components</div><div class="quiz-opt" data-correct="false">C) Only deployment</div><div class="quiz-opt" data-correct="false">D) Only linting</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: PR pipeline should:</div><div class="answer-correct">✅ B) Lint, test, and plan without making any changes to infrastructure</div><div class="answer-explain">A PR pipeline should lint, test, and plan without making any changes to infrastructure because its purpose is to validate code safely before it is merged. Options like deploying to production (A) or skipping tests (C) would defeat the entire purpose of having a review phase.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: On merge to main, the pipeline should:</div><div class="answer-correct">✅ B) Build, push artifacts, and deploy to staging environment</div><div class="answer-explain">On merge to main the pipeline should build artifacts and deploy to staging because the code has now passed review and needs to be validated against real infrastructure before production. Deploying directly to production (C) skips the staging safety net entirely.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Production deployment should require:</div><div class="answer-correct">✅ B) Approval gates after staging validation passes</div><div class="answer-explain">Production deployment should require approval gates after staging validation passes because a human review of staging results is the last line of defence before real user data is affected. Automatic deployment always (C) removes that safety check, and manual SSH (D) bypasses all automation.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Rollback for a data pipeline includes:</div><div class="answer-correct">✅ B) Revert code + reprocess affected data partitions if corrupted</div><div class="answer-explain">Rollback for a data pipeline must include reverting code AND reprocessing affected data partitions because a bad deployment may have already written incorrect rows to tables. Simply reverting code (A) or restarting services (D) leaves corrupted data in place.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: End-to-end CI/CD covers:</div><div class="answer-correct">✅ B) Lint + test + build + deploy + monitor across all pipeline components</div><div class="answer-explain">End-to-end CI/CD covers lint, test, build, deploy, and monitor across all pipeline components because a gap in any one area — for example skipping post-deploy monitoring — allows silent failures to persist undetected. Options A, C, and D each describe only one slice of the full pipeline.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between the PR pipeline and the merge pipeline in a data CI/CD setup?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The <strong>PR pipeline</strong> runs checks that validate code without making any changes: lint, unit tests, <code>dbt test</code> against a test database, <code>terraform plan</code>, and a Docker build without pushing. The <strong>merge pipeline</strong> runs after code is approved and merged; it pushes the Docker image, runs <code>terraform apply</code> on staging, and deploys dbt models to staging. The key distinction is that the PR pipeline is <strong>read-only</strong> while the merge pipeline makes real changes to non-production infrastructure.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you implement a data quality gate between staging and production in GitHub Actions?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>You add a <strong>staging job</strong> that runs <code>dbt test</code> and a Great Expectations checkpoint against the staging environment after deploying. The production job sets <code>needs: deploy-staging</code> so it only starts if staging passes, and sets <code>environment: production</code> to enforce a <strong>manual approval</strong> from a required reviewer. This means a human must confirm that staging data quality results look correct before the pipeline is allowed to continue to production. If the Great Expectations checkpoint fails, the staging job fails and the production job never starts.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A dbt model deployed to production wrote incorrect aggregations for two hours before the health check caught it. Walk through your rollback procedure.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>First, trigger the <strong>automated rollback script</strong> to redeploy the previous Docker image and re-run the previous dbt models, restoring the pipeline code to its last known good state. Second, identify the affected <strong>data partitions</strong> — the two-hour window of incorrect rows — and reprocess them by re-running the correct dbt models against the raw source data for that time range. Third, run <code>dbt test</code> on the corrected tables to confirm data quality before marking the incident resolved. Finally, conduct a post-mortem to understand why the health check took two hours to fire and tighten the <strong>monitoring thresholds</strong> so future regressions are caught faster.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 No data quality gate before production</div><p>Deploying pipeline code without verifying data output quality means schema changes, null explosions, or count drops reach production undetected. Always run dbt test / Great Expectations as a required gate.</p></div><div class="card mb-12"><div class="card-title">🚫 Manual deployments "just this once"</div><p>Every manual deployment bypasses tested automation and introduces human error. Emergency hotfixes should still go through a fast-track pipeline (reduced gates, not zero gates). Never SSH to prod to deploy.</p></div><div class="card mb-12"><div class="card-title">🚫 Not monitoring after deployment</div><p>Assuming "pipeline ran = data is correct" ignores silent failures: zero rows loaded, wrong schema, stale data. Post-deploy monitoring should check: row counts, freshness, key metrics within expected range.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Overly complex pipeline that nobody understands</div><p>A 500-line workflow with 15 jobs and custom scripts becomes unmaintainable. Keep pipelines simple and readable. Use reusable workflows, extract scripts, add comments. If it takes 30 minutes to understand, simplify it.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">A complete data CI/CD pipeline: lint → test → build → deploy dev → quality gate → deploy staging → approve → deploy prod</li><li class="obj-item">Service containers (Postgres, Redis) in CI enable real integration testing without external infrastructure</li><li class="obj-item">Data quality checks (dbt test, Great Expectations) are first-class CI/CD gates — not optional extras</li><li class="obj-item">Automated rollback + health checks ensure bad deployments are caught and reverted within minutes</li><li class="obj-item">Pipeline optimization (caching, parallelism, path filters) keeps feedback loops fast as projects grow</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Pattern</th><th>Description</th></tr><tr><td>services: postgres:</td><td>Service container for integration tests</td></tr><tr><td>environment: production</td><td>Require manual approval gate</td></tr><tr><td>if: failure()</td><td>Run step only when previous failed</td></tr><tr><td>needs: [ci, deploy-dev]</td><td>Job depends on multiple jobs</td></tr><tr><td>dbt run &amp;&amp; dbt test</td><td>Build and validate data models</td></tr><tr><td>great_expectations checkpoint</td><td>Data quality validation in CI</td></tr><tr><td>docker build -t app:$SHA</td><td>Tag image with Git commit SHA</td></tr><tr><td>aws ecs update-service</td><td>Deploy new task definition</td></tr><tr><td>curl $SLACK_WEBHOOK</td><td>Send deployment notification</td></tr><tr><td>set -euo pipefail</td><td>Strict mode for deploy scripts</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Data pipelines need: schema validation, data quality gates (not just code tests), test data management, environment-specific data sources, and monitoring of output correctness — not just HTTP status codes." data-front="What makes data CI/CD different from app CI/CD?"></div>
+<div class="fc-item" data-back="Defined under 'services:' in a job. GitHub spins up Docker containers (Postgres, Redis) alongside your runner. Accessible via localhost. Health checks ensure readiness. Destroyed after job completes." data-front="How do service containers work in GitHub Actions?"></div>
+<div class="fc-item" data-back="A CI/CD stage that validates data output before promoting to the next environment. Uses dbt test, Great Expectations, or custom SQL checks. Blocks deployment if quality thresholds are not met." data-front="What is a data quality gate?"></div>
+<div class="fc-item" data-back="Run migrations as a pipeline step before tests/deployment. Use tools like Alembic or Flyway. Test migrations against a staging DB first. Always support rollback migrations (down scripts)." data-front="How should you handle database migrations in CI/CD?"></div>
+<div class="fc-item" data-back="Immediate team awareness of: deployment success/failure, rollbacks triggered, quality gates failed. Use webhooks. Include: commit SHA, environment, author, and link to pipeline logs." data-front="What is the role of Slack notifications in CI/CD?"></div>
+<div class="fc-item" data-back="1) Cache dependencies, 2) Parallelize independent jobs, 3) Use path filters to skip unnecessary runs, 4) Multi-stage Docker builds, 5) Run only affected tests (test impact analysis), 6) Use faster runners." data-front="How do you optimize slow CI pipelines?"></div>
+<div class="fc-item" data-back="-e: exit on any error. -u: treat unset variables as errors. -o pipefail: pipeline fails if any command fails (not just last). Essential for deploy scripts — prevents silent failures from continuing." data-front="What is set -euo pipefail in shell scripts?"></div>
+<div class="fc-item" data-back="For data pipelines: service responds (HTTP 200), pipeline scheduler is running, recent data exists (freshness), row counts are reasonable, key metrics within expected range. Automated, not manual." data-front="What should a post-deploy health check verify?"></div></div>
+<!-- PHASE RESOURCES (all days of this phase) -->
+<div class="tab-pane" id="resources">
+<div class="section-heading">Phase resources</div>
+<p class="text-muted">Reference material for all 6 days of this phase, collected in one place.</p>
+<div class="grid-2">
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-book"></i> Official documentation</div>
+<ul class="res-list">
+<li><a href="https://docs.github.com/en/actions" target="_blank">GitHub Actions Documentation</a></li><li><a href="https://www.atlassian.com/continuous-delivery/principles" target="_blank">CI/CD Principles (Atlassian)</a></li><li><a href="https://martinfowler.com/articles/continuousIntegration.html" target="_blank">CI by Martin Fowler</a></li><li><a href="https://docs.github.com/en/actions/using-workflows" target="_blank">GitHub Workflows Guide</a></li><li><a href="https://docs.github.com/en/actions/using-workflows/reusing-workflows" target="_blank">Reusable Workflows</a></li><li><a href="https://docs.github.com/en/actions/deployment/targeting-different-environments" target="_blank">Environments &amp; Deployments</a></li><li><a href="https://learn.microsoft.com/en-us/azure/devops/pipelines/" target="_blank">Azure Pipelines Docs</a></li><li><a href="https://learn.microsoft.com/en-us/azure/devops/pipelines/yaml-schema" target="_blank">YAML Schema Reference</a></li><li><a href="https://learn.microsoft.com/en-us/azure/devops/pipelines/process/templates" target="_blank">Templates Guide</a></li><li><a href="https://docs.pytest.org/" target="_blank">pytest Documentation</a></li><li><a href="https://testcontainers-python.readthedocs.io/" target="_blank">testcontainers-python</a></li><li><a href="https://docs.getdbt.com/docs/build/tests" target="_blank">dbt Tests</a></li><li><a href="https://martinfowler.com/bliki/BlueGreenDeployment.html" target="_blank">Blue-Green (Martin Fowler)</a></li><li><a href="https://martinfowler.com/bliki/CanaryRelease.html" target="_blank">Canary Release (Fowler)</a></li><li><a href="https://martinfowler.com/articles/feature-toggles.html" target="_blank">Feature Toggles Guide</a></li><li><a href="https://docs.github.com/en/actions/using-containerized-services" target="_blank">Service Containers</a></li><li><a href="https://docs.getdbt.com/docs/deploy/continuous-integration" target="_blank">dbt CI/CD Guide</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-video"></i> Videos</div>
+<ul class="res-list">
+<li><a href="https://www.youtube.com/watch?v=scEDHsr3APg" target="_blank">CI/CD in 100 Seconds (Fireship)</a></li><li><a href="https://www.youtube.com/watch?v=R8_veQiYBjI" target="_blank">GitHub Actions Tutorial (TechWorld)</a></li><li><a href="https://www.youtube.com/watch?v=NYvNAi3A_FI" target="_blank">CI/CD Full Course (FreeCodeCamp)</a></li><li><a href="https://www.youtube.com/watch?v=TLB5MY9BBa4" target="_blank">Actions Advanced Features</a></li><li><a href="https://www.youtube.com/watch?v=yfBtjLxn_6k" target="_blank">GitHub CI/CD Full Course</a></li><li><a href="https://www.youtube.com/watch?v=NuYDAs3kNV8" target="_blank">Azure Pipelines Full Course</a></li><li><a href="https://www.youtube.com/watch?v=4BibQ69MD8c" target="_blank">YAML Pipelines Tutorial</a></li><li><a href="https://www.youtube.com/watch?v=MOZMw5_WS9s" target="_blank">Multi-Stage Pipeline Setup</a></li><li><a href="https://www.youtube.com/watch?v=DhUpxWjOhME" target="_blank">Testing Data Pipelines (Conf Talk)</a></li><li><a href="https://www.youtube.com/watch?v=cHYq1MRoyI0" target="_blank">pytest Full Course</a></li><li><a href="https://www.youtube.com/watch?v=Zu3ogKOV-II" target="_blank">Great Expectations Tutorial</a></li><li><a href="https://www.youtube.com/watch?v=AWVTKBUnoIg" target="_blank">Deployment Strategies Explained</a></li><li><a href="https://www.youtube.com/watch?v=LNLKZ4Rvk8w" target="_blank">Blue-Green vs Canary (IBM)</a></li><li><a href="https://www.youtube.com/watch?v=Jn9_GqIBMzE" target="_blank">Feature Flags Deep Dive</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-newspaper"></i> Articles</div>
+<ul class="res-list">
+<li><a href="https://dora.dev/research/" target="_blank">DORA Metrics Research</a></li><li><a href="https://www.thoughtworks.com/continuous-integration" target="_blank">CI Guide (ThoughtWorks)</a></li><li><a href="https://semaphoreci.com/blog/cicd-pipeline" target="_blank">CI/CD Pipeline Guide</a></li><li><a href="https://www.datadoghq.com/blog/engineering/github-actions-datadog/" target="_blank">Optimizing GitHub Actions</a></li><li><a href="https://spacelift.io/blog/github-actions-tutorial" target="_blank">GitHub Actions Tutorial (Spacelift)</a></li><li><a href="https://github.blog/2022-02-02-build-ci-cd-pipeline-github-actions-four-steps/" target="_blank">Build CI/CD in 4 Steps (GitHub Blog)</a></li><li><a href="https://spacelift.io/blog/azure-devops-pipelines" target="_blank">Azure Pipelines Guide (Spacelift)</a></li><li><a href="https://www.azuredevopslabs.com/" target="_blank">Azure DevOps Labs</a></li><li><a href="https://devblogs.microsoft.com/devops/" target="_blank">Azure DevOps Blog</a></li><li><a href="https://www.startdataengineering.com/post/how-to-test-data-pipelines/" target="_blank">Testing Data Pipelines</a></li><li><a href="https://medium.com/towards-data-engineering/testing-in-data-engineering-27e99fc1a48a" target="_blank">Testing in Data Engineering</a></li><li><a href="https://martinfowler.com/articles/data-monolith-to-mesh.html" target="_blank">Data Quality in Pipelines</a></li><li><a href="https://charity.wtf/2019/05/01/friday-deploy-freezes-are-exactly-like-global-warming/" target="_blank">Deploy Frequency (charity.wtf)</a></li><li><a href="https://cloud.google.com/architecture/application-deployment-and-testing-strategies" target="_blank">GCP Deployment Strategies</a></li><li><a href="https://www.startdataengineering.com/post/ci-cd-for-data-pipelines/" target="_blank">CI/CD for Data Pipelines</a></li><li><a href="https://lakefs.io/blog/cicd-for-data/" target="_blank">CI/CD for Data (lakeFS)</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-screwdriver-wrench"></i> Tools</div>
+<ul class="res-list">
+<li><a href="https://pre-commit.com/" target="_blank">pre-commit Framework</a></li><li><a href="https://github.com/nektos/act" target="_blank">act — Run Actions Locally</a></li><li><a href="https://www.jenkins.io/" target="_blank">Jenkins</a></li><li><a href="https://github.com/marketplace" target="_blank">Actions Marketplace</a></li><li><a href="https://github.com/rhysd/actionlint" target="_blank">actionlint — Workflow Linter</a></li><li><a href="https://marketplace.visualstudio.com/azuredevops" target="_blank">Azure DevOps Marketplace</a></li><li><a href="https://learn.microsoft.com/en-us/cli/azure/devops" target="_blank">Azure DevOps CLI</a></li><li><a href="https://learn.microsoft.com/en-us/azure/devops/pipelines/agents/" target="_blank">Self-Hosted Agents</a></li><li><a href="https://greatexpectations.io/" target="_blank">Great Expectations</a></li><li><a href="https://faker.readthedocs.io/" target="_blank">Faker — Test Data Generation</a></li><li><a href="https://github.com/testcontainers/testcontainers-python" target="_blank">testcontainers GitHub</a></li><li><a href="https://www.getunleash.io/" target="_blank">Unleash — Feature Flags</a></li><li><a href="https://argoproj.github.io/argo-rollouts/" target="_blank">Argo Rollouts (K8s)</a></li><li><a href="https://fluxcd.io/" target="_blank">Flux — GitOps for K8s</a></li><li><a href="https://docs.getdbt.com/" target="_blank">dbt Documentation</a></li><li><a href="https://github.com/features/actions" target="_blank">GitHub Actions</a></li>
+</ul>
+</div>
+</div>
+</div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-05.html">← Day 5</a><a class="btn btn-primary next-btn" href="../phase-21_AWS/index.html">Phase 21: AWS →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "PR pipeline components?", "a": "Lint (sqlfluff), test (dbt test, pytest), plan (terraform plan), build (docker build)"}, {"q": "Merge pipeline?", "a": "Docker push, terraform apply staging, dbt run staging, smoke tests"}, {"q": "Release pipeline?", "a": "Approval gate → terraform apply prod → dbt run prod → monitoring"}, {"q": "Rollback procedure?", "a": "Revert commit, redeploy previous version, reprocess affected data if needed"}, {"q": "Environment variables?", "a": "Separate configs per env — same artifacts, different settings"}, {"q": "Monitoring after deploy?", "a": "Track pipeline success rates, data freshness, error counts post-deploy"}, {"q": "Approval gates?", "a": "Manual or automated checks required before production promotion"}, {"q": "Full pipeline flow?", "a": "PR checks → merge to staging → approve → deploy to prod → monitor"}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-20';</script>
+</body></html>

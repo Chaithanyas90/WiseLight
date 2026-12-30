@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Phase 3 Day 4 — Processes &amp; Monitoring</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 3 — Linux</a><span class="sep">›</span><span class="current">Day 4</span></div>
+<div class="topbar-right">
+<button class="btn btn-primary" data-day="day-04" data-phase="phase-03" id="markCompleteBtn">○ Mark as Complete</button>
+<button class="theme-toggle" id="themeToggle">Theme</button>
+</div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 4 of 8</span></div>
+<div class="meta-item">⏱️ <span>~90 min</span></div>
+<div class="meta-item">🎯 <span>Beginner</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 4 — Processes &amp; System Monitoring</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">When a pipeline hangs, a Spark job won't start, or your server runs out of memory — process management skills let you diagnose and fix the problem fast.</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 3 min</span></div><p class="wl-hook-text">When a job hangs or a server crawls, you need to see what is running and stop the culprit.</p><p class="wl-bigidea"><strong>Big idea:</strong> Every running program is a process with a PID you can inspect and signal.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🔍</span><div class="obj-text"><strong>List running processes with ps and top</strong>Seeing all active processes lets you spot which job is consuming unexpected CPU or memory.</div></div>
+<div class="obj-item"><span class="obj-icon">🛑</span><div class="obj-text"><strong>Stop processes by PID and name</strong>Knowing how to kill a process gracefully — or forcefully — prevents data corruption and frees stuck resources.</div></div>
+<div class="obj-item"><span class="obj-icon">⚙️</span><div class="obj-text"><strong>Run long jobs in the background safely</strong>Background and nohup techniques let pipelines keep running after you close your SSH session.</div></div>
+<div class="obj-item"><span class="obj-icon">💾</span><div class="obj-text"><strong>Check disk and memory usage</strong>df and du reveal which partition or directory is filling up before a pipeline fails with a disk-full error.</div></div>
+</div></div>
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">🆔 What a Process Is</div>
+<p>Every time Linux runs a program — a Python script, a Spark worker, a cron job — it creates a <strong>process</strong>. A process is an isolated, running instance of a program. The kernel gives each process a <strong>PID</strong> (Process ID), a unique integer that lasts for the lifetime of that process.</p><p>Each process also has a <strong>PPID</strong> (Parent Process ID) — the PID of whatever launched it. For example, when you run a Python ETL script from your shell, the shell is the parent and the script is the child. This parent-child relationship matters: killing a parent can orphan or also kill its children.</p><div class="callout tip"><span class="callout-icon">💡</span><div>Think of processes like tabs in a browser. Each tab is independent, has its own identity, and can be closed without closing the others. Unlike browser tabs, though, processes can spawn child processes — closing a parent tab here <em>can</em> affect its children.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">👁️ Viewing Processes: ps, top, htop</div>
+<p>Linux gives you two styles of process inspection: <strong>snapshots</strong> and <strong>live monitors</strong>.</p><ul><li><strong>ps aux</strong> prints a one-time snapshot of every running process — useful for scripting and piping to <code>grep</code>.</li><li><strong>top</strong> refreshes every few seconds, showing CPU and memory ranked by usage. Press <code>q</code> to quit.</li><li><strong>htop</strong> is an improved version of top with colour, scrolling, and function-key shortcuts. It is not always installed by default.</li></ul><p>For data engineering, the most common pattern is <code>ps aux | grep python</code> to find a specific ETL process, or <code>ps aux | grep -v grep</code> to remove the grep process itself from the results. You can also use <strong>pgrep</strong>, which returns only the PID — cleaner for scripts.</p><div class="callout info"><span class="callout-icon">ℹ️</span><div><code>pgrep -l python</code> lists both the PID and the process name, which is handy when multiple Python workers are running at once.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📡 Signals: How You Talk to Processes</div>
+<p>You do not stop a process by deleting it — you send it a <strong>signal</strong>, a short numeric message the kernel delivers. The process can react to most signals, but not all.</p><ul><li><strong>SIGTERM (15)</strong> — the default signal from <code>kill PID</code>. It asks the process to shut down cleanly, flush buffers, and release locks. Always try this first.</li><li><strong>SIGKILL (9)</strong> — sent with <code>kill -9 PID</code>. The kernel terminates the process immediately; the process cannot catch or ignore it. Use this only as a last resort, because it skips cleanup and can leave corrupt temp files or database locks.</li><li><strong>SIGINT (2)</strong> — what Ctrl+C sends from the keyboard.</li><li><strong>SIGHUP (1)</strong> — traditionally means the terminal closed; many daemons use it to reload their configuration without restarting.</li></ul><ol><li>Try <code>kill PID</code> (SIGTERM) and wait a few seconds.</li><li>If the process is still running, use <code>kill -9 PID</code>.</li><li>Verify it is gone with <code>ps aux | grep PID</code>.</li></ol>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Foreground, Background, and nohup</div>
+<p>A <strong>foreground</strong> process holds your terminal — you cannot type new commands until it finishes. A <strong>background</strong> process runs alongside your shell, leaving the terminal free.</p><p>Append <code>&amp;</code> to any command to start it in the background: <code>python3 etl.py &amp;</code>. Use <code>jobs</code> to list background jobs in the current shell, <code>fg %1</code> to bring job 1 back to the foreground, and <code>Ctrl+Z</code> to suspend a foreground job so you can then send it to the background with <code>bg %1</code>.</p><p>There is one important catch: background jobs started with <code>&amp;</code> alone are still tied to your shell session. When you log out over SSH, the session ends and the job is killed. To prevent this, use <strong>nohup</strong>:</p><code>nohup python3 etl.py &gt; etl.log 2&gt;&amp;1 &amp;</code><p>This redirects all output to <code>etl.log</code> and keeps the process alive after you disconnect.</p><div class="callout warn"><span class="callout-icon">⚠️</span><div>Forgetting <code>nohup</code> on a multi-hour pipeline is one of the most common beginner mistakes. The job silently dies the moment you close your laptop.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💽 Disk and Memory: df, du, free</div>
+<p>Pipelines fail in two common resource ways: the disk fills up, or the server runs out of memory. Three commands cover both.</p><ul><li><strong>df -h</strong> shows disk space for every mounted filesystem in human-readable units (GB, MB). The <code>/data</code> mount is usually where pipeline output lands — watch its <em>Use%</em> column.</li><li><strong>du -sh dir/</strong> shows how much space a specific directory uses. Combine with <code>sort -rh | head -10</code> to find the ten largest directories quickly.</li><li><strong>free -h</strong> shows total, used, and <em>available</em> RAM. Focus on <strong>available</strong>, not <em>free</em> — Linux uses spare RAM as a disk cache, so <em>free</em> looks low even when the system is healthy.</li></ul><div class="callout tip"><span class="callout-icon">💡</span><div>Think of <code>df</code> as checking how full your hard drive is, and <code>du</code> as opening each folder to see what is taking up space. <code>df</code> gives the big picture; <code>du</code> finds the culprit.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>PID</dt><dd>Process ID — a unique integer the kernel assigns to each running process for its entire lifetime.</dd><dt>PPID</dt><dd>Parent Process ID — the PID of the process that launched the current process.</dd><dt>SIGTERM</dt><dd>Signal 15 — a polite request to stop; the process can catch it and clean up before exiting.</dd><dt>SIGKILL</dt><dd>Signal 9 — an immediate forced termination; the process cannot catch or ignore it.</dd><dt>nohup</dt><dd>A command prefix that keeps a process running after the SSH session that started it is closed.</dd><dt>df</dt><dd>Disk Free — reports available and used space for each mounted filesystem.</dd><dt>Background job</dt><dd>A process started with &amp; that runs without blocking the terminal, freeing you to type new commands.</dd></dl>
+</div></div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg794282t dg794282d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg794282t">Find and fix a runaway process</title><desc id="dg794282d">Spot the heavy process, inspect it, then stop it gracefully.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">top / htop</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">see CPU and memory</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">ps aux | grep</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">find the PID</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-note"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">kill -15 PID</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">ask it to stop</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-bad"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">kill -9 PID</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">force stop, last</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">resort</text></g></svg><figcaption><strong>Find and fix a runaway process.</strong> Spot the heavy process, inspect it, then stop it gracefully.</figcaption></figure></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">How to run a job that persists after SSH logout?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>nohup cmd &gt; out.log 2&gt;&amp;1 &amp;</p></details></div></div>
+<div class="tab-pane" id="code">
+<h2>Code Examples</h2>
+<h3 class="mt-16">Example 1 — Processes</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to list and find specific processes — the first step whenever a pipeline behaves unexpectedly. Filtering with grep and pgrep narrows thousands of processes down to the one you care about.</p><ol class="wl-steps"><li>ps aux prints a full snapshot of every running process with CPU, memory, and command details.</li><li>Piping to grep python filters the output to lines containing the word 'python', isolating your ETL workers.</li><li>Adding | grep -v grep removes the grep process itself, which would otherwise appear in the results.</li><li>pgrep python returns only the PID, which is cleaner when you need the number for a kill command.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">bash</span><button class="code-copy">📋 Copy</button></div>
+<pre># List all processes
+ps aux
+ps aux | grep python         # filter for python processes
+ps aux | grep -v grep        # exclude grep itself from results
+
+# Find PID of a process by name
+pgrep python
+pgrep -l python              # list names too
+
+# Kill a process
+kill 1234                    # graceful
+kill -9 1234                 # force kill
+pkill python                 # kill by name
+pkill -f 'my_script.py'      # kill by full command match</pre>
+</div>
+<h3 class="mt-16">Example 2 — Background Jobs</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to run jobs in the background and keep them alive after logout — essential for any pipeline that takes longer than a few minutes on a remote server.</p><ol class="wl-steps"><li>Appending &amp; starts the command in the background and immediately returns the terminal prompt.</li><li>jobs lists all background jobs in the current shell session with their job numbers and status.</li><li>Ctrl+Z suspends a running foreground job; bg %1 then resumes it in the background.</li><li>nohup redirects stdout and stderr to etl.log and detaches the process from the session so it survives SSH logout.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">bash</span><button class="code-copy">📋 Copy</button></div>
+<pre># Run in background
+sleep 60 &amp;
+jobs                         # [1]+ Running  sleep 60
+
+# Ctrl+Z = suspend; bg = resume in background
+fg %1                        # bring back to foreground
+
+# nohup: keep running after logout
+nohup python3 etl.py &gt; etl.log 2&gt;&amp;1 &amp;
+# Output goes to etl.log, process persists after SSH disconnect</pre>
+</div>
+<h3 class="mt-16">Try it in your browser — Simulate Process Monitor and Signals</h3><p>This simulation models a small set of running processes, lets you inspect them, send SIGTERM or SIGKILL, and check resource usage — mirroring what ps, kill, and free do on a real Linux server. Change the process list or signal choices to experiment.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: process management concepts (ps, kill, free)
+# Runs in-browser with standard library only — no real OS processes.
+
+import random
+import time
+
+random.seed(42)
+
+# --- Simulate a process table (like ps aux) ---
+ProcessFields = ['pid', 'name', 'cpu_pct', 'mem_mb', 'status']
+
+processes = [
+    {'pid': 1001, 'name': 'etl_loader.py',   'cpu_pct': 82.4, 'mem_mb': 512, 'status': 'running'},
+    {'pid': 1002, 'name': 'spark_worker',     'cpu_pct': 45.1, 'mem_mb': 1024,'status': 'running'},
+    {'pid': 1003, 'name': 'cron_cleanup.sh',  'cpu_pct':  0.2, 'mem_mb':  16, 'status': 'running'},
+    {'pid': 1004, 'name': 'postgres',         'cpu_pct':  3.8, 'mem_mb': 256, 'status': 'running'},
+    {'pid': 1005, 'name': 'runaway_script.py','cpu_pct': 99.9, 'mem_mb': 2048,'status': 'running'},
+]
+
+total_ram_mb = 8192
+
+def show_processes(procs):
+    print(f"{'PID':&lt;8}{'NAME':&lt;22}{'CPU%':&lt;8}{'MEM(MB)':&lt;10}{'STATUS'}")
+    print("-" * 58)
+    for p in procs:
+        print(f"{p['pid']:&lt;8}{p['name']:&lt;22}{p['cpu_pct']:&lt;8}{p['mem_mb']:&lt;10}{p['status']}")
+
+def send_signal(procs, pid, signal):
+    """Simulate sending SIGTERM (15) or SIGKILL (9) to a process."""
+    for p in procs:
+        if p['pid'] == pid:
+            if signal == 15:  # SIGTERM
+                p['status'] = 'terminating'
+                print(f"  SIGTERM sent to PID {pid} ({p['name']}) — waiting for clean exit...")
+                p['status'] = 'stopped'
+            elif signal == 9:  # SIGKILL
+                p['status'] = 'stopped'
+                print(f"  SIGKILL sent to PID {pid} ({p['name']}) — force killed immediately.")
+            return
+    print(f"  No process with PID {pid} found.")
+
+def show_memory(procs):
+    used = sum(p['mem_mb'] for p in procs if p['status'] == 'running')
+    available = total_ram_mb - used
+    print(f"  Total RAM : {total_ram_mb} MB")
+    print(f"  Used      : {used} MB")
+    print(f"  Available : {available} MB")
+
+# Step 1: Show all processes (like ps aux)
+print("=== Step 1: ps aux (all processes) ===")
+show_processes(processes)
+
+# Step 2: Find the runaway process (like ps aux | grep runaway)
+print("\n=== Step 2: grep for 'runaway' ===")
+runaway = [p for p in processes if 'runaway' in p['name']]
+show_processes(runaway)
+
+# Step 3: Send SIGTERM first (graceful)
+print("\n=== Step 3: kill -15 1005 (SIGTERM) ===")
+send_signal(processes, 1005, 15)
+
+# Step 4: Check memory after stopping the runaway
+print("\n=== Step 4: free -h (memory summary) ===")
+show_memory(processes)
+
+# Step 5: Show remaining running processes
+print("\n=== Step 5: Remaining running processes ===")
+show_processes([p for p in processes if p['status'] == 'running'])</pre></div><details class="wl-more"><summary>More examples (optional) · 1 more</summary><h3 class="mt-16">Example 3 — Disk &amp; Memory</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to check whether disk or memory is the bottleneck — two of the most common reasons a data pipeline fails or slows down.</p><ol class="wl-steps"><li>df -h lists every mounted filesystem with used and available space in human-readable units; watch the Use% column.</li><li>du -sh on a directory reports its total size; combining with sort -rh | head -10 surfaces the ten largest directories.</li><li>free -h shows total, used, and available RAM; focus on the 'available' column, not 'free', for a true picture of usable memory.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">bash</span><button class="code-copy">📋 Copy</button></div>
+<pre># Disk space
+df -h                       # all filesystems
+df -h /data                 # specific mount
+
+# Directory sizes
+du -sh /var/log/
+du -sh * | sort -h          # sorted, largest last
+du -sh * | sort -rh | head -10  # top 10 largest
+
+# Memory
+free -h
+# Output: total  used  free  shared  buff/cache  available</pre>
+</div>
+</details></div>
+<div class="tab-pane" id="practice">
+<h2>Practice Exercises</h2>
+<ol style="line-height:2">
+<li>Run <code>ps aux | grep bash</code> to see your shell</li>
+<li>Start a background job: <code>sleep 120 &amp;</code></li>
+<li>Check with <code>jobs</code> — note the PID</li>
+</ol><details class="wl-more"><summary>Want more practice? 4 extra exercises</summary><ol start="4"><li>Kill it with <code>kill PID</code></li><li>Run <code>df -h</code> — identify which partition is most full</li><li>Run <code>du -sh ~</code> — see your home directory size</li><li>Run <code>free -h</code> — read total vs available RAM</li></ol></details>
+</div>
+<div class="tab-pane" id="assignments">
+<h2>Challenge yourself</h2>
+<details class="wl-more"><summary>Challenge assignments (optional)</summary><h3>Assignment 1 — Pipeline monitor</h3>
+<p>Write a command that: runs a long sleep in background, captures its PID to a variable, waits 5 seconds, then kills it. Log the PID before and after killing.</p>
+<h3>Assignment 2 — Disk audit</h3>
+<p>Find the 5 largest directories under /var using <code>du + sort + head</code>. Explain when disk space becomes a concern in data pipelines (log rotation, temp files, data landing zones).</p>
+</details></div>
+<div class="tab-pane" id="quiz">
+<h2>Daily Quiz — Day 4</h2>
+<div id="quizContainer">
+<div class="quiz-q">
+<div class="quiz-label">Q1. kill -9 sends which signal?</div>
+<div class="quiz-opt" data-correct="false">SIGTERM</div>
+<div class="quiz-opt" data-correct="true">SIGKILL (force kill, cannot be ignored)</div>
+<div class="quiz-opt" data-correct="false">SIGHUP</div>
+<div class="quiz-opt" data-correct="false">SIGINT</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-label">Q2. To run a command that persists after SSH logout, use?</div>
+<div class="quiz-opt" data-correct="false">jobs &amp;</div>
+<div class="quiz-opt" data-correct="true">nohup cmd &gt; out.log 2&gt;&amp;1 &amp;</div>
+<div class="quiz-opt" data-correct="false">bg cmd</div>
+<div class="quiz-opt" data-correct="false">disown cmd</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-label">Q3. df -h shows?</div>
+<div class="quiz-opt" data-correct="false">Directory file sizes</div>
+<div class="quiz-opt" data-correct="true">Disk space by filesystem (human-readable)</div>
+<div class="quiz-opt" data-correct="false">DNS file handler info</div>
+<div class="quiz-opt" data-correct="false">Process file descriptors</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-label">Q4. How do you find the PID of all Python processes?</div>
+<div class="quiz-opt" data-correct="false">ps -python</div>
+<div class="quiz-opt" data-correct="true">pgrep python (or ps aux | grep python)</div>
+<div class="quiz-opt" data-correct="false">jobs python</div>
+<div class="quiz-opt" data-correct="false">pidof -f python</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-label">Q5. Ctrl+Z in a running process does?</div>
+<div class="quiz-opt" data-correct="false">Kills the process</div>
+<div class="quiz-opt" data-correct="true">Suspends (pauses) it — can resume with fg or bg</div>
+<div class="quiz-opt" data-correct="false">Sends it to background running</div>
+<div class="quiz-opt" data-correct="false">Zooms terminal text</div>
+</div>
+</div>
+<div class="quiz-actions">
+<button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+<button class="btn btn-ghost" id="quizReset">Reset</button>
+</div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers">
+<div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+<div class="answer-item">
+<div class="answer-q">Q1: See quiz question 1</div>
+<div class="answer-correct">✅ SIGKILL</div>
+<div class="answer-explain">Signal 9. Cannot be caught or ignored. Use as last resort after SIGTERM fails.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q2: See quiz question 2</div>
+<div class="answer-correct">✅ nohup</div>
+<div class="answer-explain">Without nohup, background jobs die when the SSH session ends (HUP signal). nohup ignores that.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q3: See quiz question 3</div>
+<div class="answer-correct">✅ Disk space by filesystem</div>
+<div class="answer-explain">df = disk free. -h = human readable (KB/MB/GB).</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q4: See quiz question 4</div>
+<div class="answer-correct">✅ pgrep</div>
+<div class="answer-explain">Returns PIDs. ps aux | grep is also valid but includes the grep process itself.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q5: See quiz question 5</div>
+<div class="answer-correct">✅ Suspends it</div>
+<div class="answer-explain">Ctrl+Z sends SIGSTOP. Process is paused. Use <code>fg</code> to resume in foreground, <code>bg</code> in background.</div>
+</div>
+</div>
+<div class="tab-pane" id="interview">
+<h2>Interview Questions</h2>
+<div class="iq-item">
+<div class="iq-header"><span class="iq-badge inter">Intermediate</span> A pipeline job is hanging. Walk me through how you'd diagnose it.</div>
+<div class="iq-body">1. ps aux | grep &lt;process_name&gt; to find its PID and CPU/memory usage. 2. top or htop to see if it's consuming 100% CPU (busy) or near 0% (waiting/stuck). 3. If waiting: check if it's waiting on IO (iotop), network (netstat), or a lock. 4. strace -p PID to see system calls. 5. If stuck: kill -15 PID (graceful), then kill -9 if needed.</div>
+</div>
+<div class="iq-item">
+<div class="iq-header"><span class="iq-badge basic">Basic</span> What's the difference between kill and kill -9?</div>
+<div class="iq-body">kill (SIGTERM) asks the process to clean up and exit gracefully. The process can handle it and do cleanup. kill -9 (SIGKILL) immediately forces termination by the kernel — the process cannot intercept it, so no cleanup runs. Always try SIGTERM first.</div>
+</div>
+</div>
+<div class="tab-pane" id="mistakes">
+<h2>Common Mistakes</h2>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div><strong>Forgetting nohup for long pipeline runs</strong>: Starting a long job without nohup means it dies when you close your SSH session. Always use <code>nohup cmd &gt; out.log 2&gt;&amp;1 &amp;</code>.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div><strong>kill -9 immediately</strong>: Try kill (SIGTERM) first. SIGKILL skips cleanup and can leave temp files, locks, or corrupt databases.</div></div>
+</div>
+<div class="tab-pane" id="summary">
+<h2>Day 4 Summary</h2>
+<ul class="obj-list">
+<li class="obj-item">ps aux = snapshot of all processes; top/htop = live monitor</li>
+<li class="obj-item">kill PID = graceful; kill -9 PID = force; pkill name = by name</li>
+<li class="obj-item">cmd &amp; = background; Ctrl+Z = suspend; fg/bg to manage jobs</li>
+<li class="obj-item">nohup cmd &gt; log 2&gt;&amp;1 &amp; = persist after SSH logout</li>
+<li class="obj-item">df -h = disk space; du -sh dir = directory size; free -h = RAM</li>
+</ul>
+</div>
+<div class="tab-pane" id="cheatsheet">
+<h2>Cheatsheet — Processes</h2>
+<table class="cheat-table">
+<tr><th>Command</th><th>Description</th></tr>
+<tr><td>ps aux</td><td>All processes</td></tr>
+<tr><td>ps aux | grep name</td><td>Filter processes</td></tr>
+<tr><td>top</td><td>Live CPU/memory monitor</td></tr>
+<tr><td>pgrep name</td><td>Find PID by name</td></tr>
+<tr><td>kill PID</td><td>Graceful stop (SIGTERM)</td></tr>
+<tr><td>kill -9 PID</td><td>Force stop (SIGKILL)</td></tr>
+<tr><td>pkill name</td><td>Kill by name</td></tr>
+<tr><td>cmd &amp;</td><td>Run in background</td></tr>
+<tr><td>jobs</td><td>List background jobs</td></tr>
+<tr><td>fg %N</td><td>Bring job N to foreground</td></tr>
+<tr><td>bg %N</td><td>Resume job N in background</td></tr>
+<tr><td>Ctrl+Z</td><td>Suspend current process</td></tr>
+<tr><td>nohup cmd &gt; log 2&gt;&amp;1 &amp;</td><td>Persist after logout</td></tr>
+<tr><td>df -h</td><td>Disk space (human-readable)</td></tr>
+<tr><td>du -sh dir/</td><td>Directory size</td></tr>
+<tr><td>free -h</td><td>RAM summary</td></tr>
+</table>
+</div>
+<div class="tab-pane" id="flashcards">
+<div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+<p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+<div class="flashcard-area">
+<div class="flashcard-wrap">
+<div id="flashcardArea"></div>
+</div>
+<div class="fc-nav">
+<button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button>
+<span class="fc-counter" id="fcCounter">1 / 6</span>
+<button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button>
+</div>
+<div class="fc-actions">
+<button class="btn btn-ghost btn-sm btn-known" id="fcKnown">✓ Known</button>
+<button class="btn btn-ghost btn-sm btn-review" id="fcReview">↻ Review Again</button>
+</div>
+</div>
+</div>
+<div class="day-nav">
+<a class="btn btn-ghost prev-btn" href="day-03.html">← Day 3: Permissions</a>
+<a class="btn btn-primary next-btn" href="day-05.html">Day 5: Networking →</a>
+</div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [
+  { q: 'Difference: kill vs kill -9?', a: 'kill = SIGTERM (graceful, process can clean up). kill -9 = SIGKILL (forced, no cleanup).' },
+  { q: 'How to run a job that persists after SSH logout?', a: 'nohup cmd > out.log 2>&1 &' },
+  { q: 'What does Ctrl+Z do?', a: 'Suspends (pauses) the current foreground process. Resume with fg or bg.' },
+  { q: 'df -h vs du -sh?', a: 'df = disk space by filesystem. du = disk usage by directory.' },
+  { q: 'Find PID of running Python?', a: 'pgrep python OR ps aux | grep python' },
+  { q: 'Run cmd in background?', a: 'Append & to the command: python etl.py &' }
+];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-03';</script>
+</body>
+</html>

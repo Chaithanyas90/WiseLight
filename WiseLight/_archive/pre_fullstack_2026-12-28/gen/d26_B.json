@@ -1,0 +1,251 @@
+{
+ "lab_brief": "On your own computer, make a folder with `index.html`, `app.js` and `worker.js`, and open it with the VS Code Live Server extension (Web Workers do not run from a `file://` address). Step 1: build an infinite scroll list. Put an empty `<div>` sentinel under a list of posts, fetch `https://jsonplaceholder.typicode.com/posts` once, show 10 posts at a time, and use an `IntersectionObserver` on the sentinel to add the next 10 whenever `isIntersecting` is true. Call `disconnect()` after post 100. Step 2: write `fetchJson(url, { timeoutMs, retries })` that makes a fresh `AbortController` for every attempt, aborts it after the timeout, retries on network errors and 5xx statuses only, and add a Cancel button that aborts the request and stops all retries. Step 3: in `worker.js`, count the prime numbers below 5,000,000 inside a loop and send the result back with `postMessage`. Run the same loop on the main thread and then in the worker, and compare how a button or a CSS animation behaves while each one runs. Then record both runs in the DevTools Performance panel to see the extra worker thread, and watch the Network panel while you test timeout and retry.",
+ "practice": [
+  {
+   "title": "Four Promise combinators",
+   "text": "This runs offline. Write two helpers: `wait(ms, value)` resolves with `value` after `ms` milliseconds, and `fail(ms, message)` rejects with an `Error` after `ms` milliseconds. Then use `Promise.all`, `Promise.race`, `Promise.any` and `Promise.allSettled` with them and print exactly four lines: `all: a,b` then `race: fast` then `any: ok` then `settled: fulfilled,rejected`. For `all` use `wait(30, 'a')` and `wait(10, 'b')`. For `race` use a 50 ms `'slow'` and a 10 ms `'fast'`. For `any` use a failing promise at 10 ms and `wait(20, 'ok')`. For `allSettled` use one that succeeds and one that fails.",
+   "hint": "`Promise.all` keeps the order of the input array, not the order of finishing. `allSettled` gives objects with a `status` field, so use `map` and `join`.",
+   "solution_lang": "js",
+   "solution": "const wait = (ms, value) => new Promise(resolve => setTimeout(() => resolve(value), ms));\nconst fail = (ms, message) => new Promise((_, reject) => setTimeout(() => reject(new Error(message)), ms));\n\nconst all = await Promise.all([wait(30, 'a'), wait(10, 'b')]);\nconsole.log('all: ' + all.join(','));\n\nconst first = await Promise.race([wait(50, 'slow'), wait(10, 'fast')]);\nconsole.log('race: ' + first);\n\nconst any = await Promise.any([fail(10, 'x'), wait(20, 'ok')]);\nconsole.log('any: ' + any);\n\nconst results = await Promise.allSettled([wait(10, 1), fail(20, 'no')]);\nconsole.log('settled: ' + results.map(r => r.status).join(','));"
+  },
+  {
+   "title": "Predict the order: microtask or timer",
+   "text": "This runs offline. Write a script that logs `start`, schedules a `setTimeout` with delay 0 that logs `timeout`, schedules `Promise.resolve().then(...)` that logs `promise`, calls `queueMicrotask` with a function that logs `microtask`, and finally logs `end`. Before you run it, write down the order you expect. The exact output is five lines: `start`, `end`, `promise`, `microtask`, `timeout`.",
+   "hint": "The synchronous code runs first. Then the event loop empties the microtask queue (in the order the tasks were added) before it picks the next timer.",
+   "solution_lang": "js",
+   "solution": "console.log('start');\n\nsetTimeout(() => console.log('timeout'), 0);\n\nPromise.resolve().then(() => console.log('promise'));\n\nqueueMicrotask(() => console.log('microtask'));\n\nconsole.log('end');"
+  },
+  {
+   "title": "A sleep that can be cancelled",
+   "text": "This runs offline. Write `sleep(ms, signal)` that returns a promise. It resolves with `'finished'` after `ms` milliseconds, but if the `AbortSignal` fires first it clears the timer and rejects with `signal.reason`. Create an `AbortController`, call `abort()` after 20 ms, and `await sleep(1000, controller.signal)` inside `try/catch`. Print exactly two lines: `caught: AbortError` and `aborted: true`.",
+   "hint": "Listen for the `abort` event on the signal with `{ once: true }`. Inside the listener call `clearTimeout` and then `reject(signal.reason)`. The default reason is an error named `AbortError`.",
+   "solution_lang": "js",
+   "solution": "function sleep(ms, signal) {\n  return new Promise((resolve, reject) => {\n    const id = setTimeout(() => resolve('finished'), ms);\n    signal.addEventListener('abort', () => {\n      clearTimeout(id);\n      reject(signal.reason);\n    }, { once: true });\n  });\n}\n\nconst controller = new AbortController();\nsetTimeout(() => controller.abort(), 20);\n\ntry {\n  console.log(await sleep(1000, controller.signal));\n} catch (error) {\n  console.log('caught: ' + error.name);\n}\nconsole.log('aborted: ' + controller.signal.aborted);"
+  },
+  {
+   "title": "Stream users with for await...of",
+   "text": "This one needs an internet connection. Write an async generator `loadUsers(ids)` that, for each id, fetches `https://jsonplaceholder.typicode.com/users/{id}`, throws `new Error('HTTP ' + response.status)` if `response.ok` is false, and otherwise yields the parsed user. Use `for await...of` to loop over `loadUsers([1, 2, 3])` and print `id: name` for each user. Then, inside the same `try/catch`, loop over `loadUsers([99])` and print `Error: ` plus the error message in the `catch`. Exact output: `1: Leanne Graham`, `2: Ervin Howell`, `3: Clementine Bauch`, `Error: HTTP 404`.",
+   "hint": "Write `async function*` and use `yield await response.json()`. User 99 does not exist, so the API answers with status 404 and your throw is caught outside the loop.",
+   "solution_lang": "js",
+   "solution": "async function* loadUsers(ids) {\n  for (const id of ids) {\n    const response = await fetch(`https://jsonplaceholder.typicode.com/users/${id}`);\n    if (!response.ok) {\n      throw new Error('HTTP ' + response.status);\n    }\n    yield await response.json();\n  }\n}\n\ntry {\n  for await (const user of loadUsers([1, 2, 3])) {\n    console.log(user.id + ': ' + user.name);\n  }\n  for await (const user of loadUsers([99])) {\n    console.log(user.id + ': ' + user.name);\n  }\n} catch (error) {\n  console.log('Error: ' + error.message);\n}"
+  }
+ ],
+ "assignments": [
+  {
+   "title": "A1: Infinite scroll feed",
+   "text": "Build a page that shows a feed of the 100 posts from `https://jsonplaceholder.typicode.com/posts`. Fetch them once, then show only 10 at a time. Place a sentinel element under the list and watch it with an `IntersectionObserver`. When the sentinel becomes visible, append the next 10 posts, and show a small 'Loading...' line while you do it. After post 100, call `disconnect()` and show 'You reached the end'. Make sure the observer callback checks `isIntersecting` and that you never add the same post twice."
+  },
+  {
+   "title": "A2: A fetch helper with timeout, cancel and retry",
+   "text": "Write `fetchJson(url, { timeoutMs, retries, signal })` and a small page with Load and Cancel buttons that use it with a user from `https://jsonplaceholder.typicode.com/users/1`. Each attempt gets its own `AbortController` that aborts after `timeoutMs`. If the caller's `signal` fires, stop at once and never retry. Retry only after network errors, timeouts and 5xx statuses, waiting longer before each retry (for example 200 ms, then 400 ms). A 404 must fail immediately. Show the current attempt number and the final result on the page. Test it by setting a timeout of 1 ms, by switching DevTools Network to Offline, and by pressing Cancel."
+  },
+  {
+   "title": "A3: A responsive search tool with a worker, history and clipboard",
+   "text": "Build a small prime-counting page. The user types a limit in an input and presses Start. A Web Worker counts the primes below the limit and posts progress messages (for example every 10 percent) so the page can update a progress bar while the buttons stay responsive. A Stop button calls `terminate()` on the worker. When a run finishes, use `history.pushState` to put the limit in the address (for example `?limit=2000000`) and read it with a `popstate` listener so the Back button restores the earlier limit. Add a Copy result button that uses `navigator.clipboard.writeText` and shows a success or error message. Finally, use a `ResizeObserver` on the result card to display its current width, and record a run in the Performance panel to point out the worker thread."
+  }
+ ],
+ "quiz": [
+  {
+   "q": "You load five widgets for a dashboard and want to show every widget that worked, even if some requests fail. Which combinator fits best?",
+   "options": [
+    "Promise.all",
+    "Promise.allSettled",
+    "Promise.race",
+    "Promise.any"
+   ],
+   "correct": 1,
+   "short": "Collect all outcomes",
+   "explain": "`Promise.allSettled` never rejects. It waits for every promise and reports a `status` of fulfilled or rejected for each one, so you can render the good ones."
+  },
+  {
+   "q": "What is the order of output? `console.log('A'); setTimeout(() => console.log('B'), 0); Promise.resolve().then(() => console.log('C')); console.log('D');`",
+   "options": [
+    "A, B, C, D",
+    "A, B, D, C",
+    "A, C, D, B",
+    "A, D, C, B"
+   ],
+   "correct": 3,
+   "short": "Microtask before timer",
+   "explain": "The synchronous logs A and D run first. Then the microtask queue (the promise callback C) is emptied before the event loop takes the timer callback B."
+  },
+  {
+   "q": "What happens to a pending `fetch` when you call `controller.abort()` on the `AbortController` whose signal you passed to it?",
+   "options": [
+    "Its promise rejects with an AbortError",
+    "It keeps going but the result is ignored",
+    "It resolves with an empty response",
+    "It is retried automatically"
+   ],
+   "correct": 0,
+   "short": "Abort rejects the fetch",
+   "explain": "The browser stops the request and rejects the promise with an error whose name is `AbortError`. Your `catch` block should recognise that name so a cancel is not treated like a real failure."
+  },
+  {
+   "q": "Which browser API tells you when a 'load more' sentinel element scrolls into view, without a scroll event handler?",
+   "options": [
+    "MutationObserver",
+    "ResizeObserver",
+    "IntersectionObserver",
+    "Geolocation"
+   ],
+   "correct": 2,
+   "short": "Detect element visibility",
+   "explain": "`IntersectionObserver` reports when an element enters or leaves the viewport, which is what infinite scroll and lazy loading need. `MutationObserver` watches DOM changes and `ResizeObserver` watches size changes."
+  },
+  {
+   "q": "A server only needs to push live score updates to the browser, one direction, over normal HTTP with automatic reconnecting. What fits best?",
+   "options": [
+    "WebSocket",
+    "Server-Sent Events with EventSource",
+    "IndexedDB",
+    "Web Worker"
+   ],
+   "correct": 1,
+   "short": "One-way server push",
+   "explain": "Server-Sent Events keep one HTTP response open and the browser's `EventSource` reconnects by itself. A WebSocket is better when the browser also needs to send frequent messages back."
+  }
+ ],
+ "interview": [
+  {
+   "level": "basic",
+   "q": "What is the difference between `Promise.all` and `Promise.allSettled`?",
+   "a": "`Promise.all` resolves with an array of values when every promise succeeds, but it rejects as soon as one promise rejects, so you lose the other results. `Promise.allSettled` always waits for every promise and returns an array of objects with `status` and either `value` or `reason`. Use `all` when you need every result to continue. Use `allSettled` when partial results are still useful, such as a dashboard with several independent widgets."
+  },
+  {
+   "level": "inter",
+   "q": "Explain microtasks and macrotasks, and why a promise callback runs before a `setTimeout` callback with delay 0.",
+   "a": "JavaScript runs one task at a time on the event loop. A macrotask is a unit such as a timer callback, a click handler or a message event. Microtasks are smaller jobs, such as promise callbacks and `queueMicrotask` functions, and after each task finishes the engine runs all queued microtasks before it takes the next macrotask. That is why a promise `then` callback beats a timer set to 0 ms. It also means an endless chain of microtasks can starve rendering and timers."
+  },
+  {
+   "level": "adv",
+   "q": "How would you design a fetch helper that supports a timeout, user cancellation and safe retries?",
+   "a": "Create a new `AbortController` for each attempt, and combine it with the timeout (`AbortSignal.timeout(ms)`) and the caller's signal, for example with `AbortSignal.any`. Treat the outcomes differently. If the caller's signal is aborted, stop at once and do not retry. Retry only on network errors, timeouts and 5xx statuses, never on 4xx, and wait longer after each failed attempt (exponential backoff, ideally with some random jitter). Only retry requests that are safe to repeat, such as GET, or POST requests that the server can deduplicate. Always check `response.ok`, because `fetch` does not reject on HTTP error statuses."
+  }
+ ],
+ "mistakes": [
+  {
+   "title": "Using Promise.all when partial results are acceptable",
+   "text": "`Promise.all` rejects on the first failure, so one broken request hides the results of the others. If each result is independent, use `Promise.allSettled` and then handle the fulfilled and rejected entries separately."
+  },
+  {
+   "title": "Reusing an AbortController after it has aborted",
+   "text": "Once `abort()` is called, the signal stays aborted forever, so any new request given the same signal fails at once. Create a new `AbortController` for every request or every retry attempt."
+  },
+  {
+   "title": "Believing async and await make heavy loops non-blocking",
+   "text": "`await` only pauses at promises. A long calculation still runs on the main thread and freezes clicks and rendering. Move CPU-heavy work into a Web Worker and talk to it with `postMessage`, and remember that a worker cannot touch the DOM."
+  },
+  {
+   "title": "Ignoring isIntersecting and never disconnecting observers",
+   "text": "An `IntersectionObserver` callback also runs when an element is first observed or when it leaves the screen, so loading data without checking `entry.isIntersecting` causes extra or repeated loads. Check the flag, and call `unobserve` or `disconnect` when the work is finished so the observer does not keep running."
+  }
+ ],
+ "summary": [
+  "`Promise.all`, `allSettled`, `race` and `any` let you run many promises together and choose how to treat success, failure and speed.",
+  "An `AbortController` gives you a signal for `fetch`, so you can cancel a request or set a timeout, and the cancelled promise rejects with an `AbortError`.",
+  "`for await...of` loops over async sources such as async generators, one awaited value at a time.",
+  "The event loop runs all microtasks (promise callbacks, `queueMicrotask`) before the next macrotask such as a timer.",
+  "A Web Worker runs a heavy script on another thread and talks to the page through `postMessage`, which keeps the page responsive.",
+  "`IntersectionObserver`, `MutationObserver` and `ResizeObserver` tell you about visibility, DOM changes and size changes without polling.",
+  "WebSocket gives two-way live messages, Server-Sent Events give one-way server push, and IndexedDB, Service Workers and PWAs support offline and installable apps.",
+  "The History API (`pushState`) changes the address without reloading, and the Clipboard and Geolocation APIs need permission and a secure page (HTTPS or localhost)."
+ ],
+ "tomorrow": "Tomorrow you will learn how to keep data in the browser with Web Storage and how to find bugs with the debugging tools.",
+ "cheatsheet": [
+  {
+   "syntax": "Promise.all([p1, p2])",
+   "desc": "Waits for all promises, keeps input order, rejects on the first failure.",
+   "example": "const [a, b] = await Promise.all([getA(), getB()]);"
+  },
+  {
+   "syntax": "Promise.allSettled([p1, p2])",
+   "desc": "Waits for all promises and never rejects; each result has a status.",
+   "example": "results.map(r => r.status)"
+  },
+  {
+   "syntax": "Promise.race / Promise.any",
+   "desc": "race settles with the first finished promise; any resolves with the first success.",
+   "example": "await Promise.any([mirror1(), mirror2()])"
+  },
+  {
+   "syntax": "new AbortController()",
+   "desc": "Gives a signal you pass to fetch; abort() cancels the request.",
+   "example": "fetch(url, { signal: controller.signal })"
+  },
+  {
+   "syntax": "AbortSignal.timeout(ms)",
+   "desc": "A ready-made signal that aborts after a time limit with a TimeoutError.",
+   "example": "fetch(url, { signal: AbortSignal.timeout(5000) })"
+  },
+  {
+   "syntax": "for await (const x of source)",
+   "desc": "Loops over an async iterable such as an async generator.",
+   "example": "for await (const user of loadUsers([1, 2])) { }"
+  },
+  {
+   "syntax": "queueMicrotask(fn)",
+   "desc": "Runs fn after the current code, before the next macrotask.",
+   "example": "queueMicrotask(() => console.log('soon'))"
+  },
+  {
+   "syntax": "new Worker('worker.js')",
+   "desc": "Starts a Web Worker thread; talk with postMessage and onmessage.",
+   "example": "worker.postMessage(5000000)"
+  },
+  {
+   "syntax": "new IntersectionObserver(cb, options)",
+   "desc": "Calls cb when watched elements enter or leave view; use for lazy loading and infinite scroll.",
+   "example": "observer.observe(sentinel)"
+  },
+  {
+   "syntax": "MutationObserver / ResizeObserver",
+   "desc": "Watch DOM changes or element size changes without polling.",
+   "example": "new ResizeObserver(entries => { }).observe(card)"
+  },
+  {
+   "syntax": "new WebSocket(url) / new EventSource(url)",
+   "desc": "WebSocket is a two-way live channel; EventSource receives one-way server events.",
+   "example": "const ws = new WebSocket('wss://host/chat')"
+  },
+  {
+   "syntax": "history.pushState(state, '', url)",
+   "desc": "Changes the address without reloading; listen for popstate when the user goes back.",
+   "example": "history.pushState({ page: 2 }, '', '?page=2')"
+  }
+ ],
+ "flashcards": [
+  {
+   "q": "What does Promise.allSettled return?",
+   "a": "A promise that always resolves with an array of objects, each with a status (fulfilled or rejected) and a value or reason."
+  },
+  {
+   "q": "What is the difference between Promise.race and Promise.any?",
+   "a": "race settles with the first promise to finish, success or failure. any resolves with the first success and rejects only if all fail."
+  },
+  {
+   "q": "How do you cancel a fetch request?",
+   "a": "Pass `{ signal: controller.signal }` to fetch and call `controller.abort()`; the promise rejects with an AbortError."
+  },
+  {
+   "q": "Which runs first: a promise callback or a setTimeout with 0 ms?",
+   "a": "The promise callback, because the engine empties the microtask queue before the next macrotask."
+  },
+  {
+   "q": "Why use a Web Worker?",
+   "a": "To run heavy calculations on another thread so the page stays responsive. A worker cannot use the DOM."
+  },
+  {
+   "q": "What does each observer watch: IntersectionObserver, MutationObserver, ResizeObserver?",
+   "a": "Visibility in the viewport, changes to the DOM tree, and changes to an element's size."
+  },
+  {
+   "q": "When would you pick Server-Sent Events over a WebSocket?",
+   "a": "When the server only pushes updates to the browser. EventSource also reconnects by itself."
+  },
+  {
+   "q": "What do IndexedDB and Service Workers give a web app?",
+   "a": "IndexedDB stores large structured data in the browser. A Service Worker can cache files and intercept requests, which enables offline use and PWAs."
+  }
+ ]
+}

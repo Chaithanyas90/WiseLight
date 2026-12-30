@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase 11 Day 5 — Joins, Aggregations &amp; Window Functions | CDE</title>
+  <link rel="stylesheet" href="../assets/css/main.css?v=5">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 11 — Apache Spark</a><span class="sep">›</span><span class="current">Day 5</span></div>
+    <div class="topbar-right"><button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-11" data-day="day-05">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+  </div>
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 5 of 9</span></div>
+      <div class="meta-item">⏱️ <span>~2 hours</span></div>
+      <div class="meta-item">🎯 <span>Intermediate</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Joins, Aggregations &amp; Window Functions</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Join strategies, groupBy, pivot, and window functions at scale</p>
+
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+      <button class="tab-btn" data-tab="resources">📚 Resources</button>
+    </div>
+
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Learning Objectives</h2><ul>
+        <li>Perform all join types: inner, left, right, full, cross, semi, anti</li>
+          <li>Understand Spark join strategies: broadcast, sort-merge, shuffle-hash</li>
+          <li>Use groupBy with agg() for multi-column aggregations</li>
+          <li>Apply pivot to reshape data</li>
+          <li>Write window functions: row_number, rank, lag, lead, running totals</li>
+          <li>Optimize joins with broadcast hints and statistics</li>
+      </ul></div></div>
+
+            <div class="tab-pane" id="theory">
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">🔗</span>Join Types — Combining Datasets</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> Spark supports 7 join types — same semantics as SQL. Inner, left, right, full outer, cross, left_semi (EXISTS), left_anti (NOT EXISTS).</div>
+        </div>
+
+        <h4>Why Joins are Central to Data Engineering</h4>
+        <p>In production data systems, data is spread across multiple tables (remember normalization from Phase 7 — Data Modeling). Customer info in one table, orders in another, products in a third. Joins are how you bring these together for analysis.</p>
+        <p>You already know SQL joins from Phase 2. Spark supports the same join types with identical semantics — but executes them across a distributed cluster. The logic is identical; the execution is different (and understanding the execution is key to performance).</p>
+
+        <h4>The Seven Join Types</h4>
+        <p>Using two example DataFrames:</p>
+        <pre>
+employees:                    departments:
++----+-------+--------+      +--------+------------+
+| id | name  | dept_id|      | dept_id| dept_name  |
++----+-------+--------+      +--------+------------+
+| 1  | Alice |  10    |      |   10   | Engineering|
+| 2  | Bob   |  20    |      |   20   | Marketing  |
+| 3  | Carol |  30    |      |   40   | Finance    |
+| 4  | Dave  |  NULL  |      +--------+------------+
++----+-------+--------+
+        </pre>
+
+        <h4>1. Inner Join (default)</h4>
+        <p>Returns only rows where the key matches in BOTH tables. Non-matching rows are dropped from both sides.</p>
+        <pre>employees.join(departments, "dept_id")  # or "inner"
+Result: Alice(10-Engineering), Bob(20-Marketing)
+Dropped: Carol(30-no match), Dave(NULL), Finance(40-no match)</pre>
+        <p><strong>Use when:</strong> You only want records that exist in both tables. Most common join type.</p>
+
+        <h4>2. Left (Outer) Join</h4>
+        <p>Returns ALL rows from the left table, plus matched data from the right. If no match on right → NULLs.</p>
+        <pre>employees.join(departments, "dept_id", "left")
+Result: Alice(10-Engineering), Bob(20-Marketing), Carol(30-NULL), Dave(NULL-NULL)
+         ↑ all employees kept, even without matching department</pre>
+        <p><strong>Use when:</strong> You need all records from the primary table, enriched with data from a secondary table (e.g., all orders, with customer info where available).</p>
+
+        <h4>3. Right (Outer) Join</h4>
+        <p>Opposite of left — ALL rows from right table, matched data from left.</p>
+        <pre>employees.join(departments, "dept_id", "right")
+Result: Alice(10-Engineering), Bob(20-Marketing), NULL(40-Finance)
+         ↑ Finance kept even though no employee belongs to it</pre>
+        <p><strong>Use when:</strong> Rare. Usually rewrite as a left join by swapping table order.</p>
+
+        <h4>4. Full Outer Join</h4>
+        <p>Returns ALL rows from BOTH tables. NULLs fill where there's no match on either side.</p>
+        <pre>employees.join(departments, "dept_id", "full")
+Result: Alice(10-Eng), Bob(20-Mkt), Carol(30-NULL), Dave(NULL-NULL), NULL(40-Finance)
+         ↑ nothing is dropped</pre>
+        <p><strong>Use when:</strong> You need a complete picture from both sides (e.g., reconciliation between two systems).</p>
+
+        <h4>5. Cross Join (Cartesian Product)</h4>
+        <p>Every row from left combined with every row from right. If left has N rows and right has M rows, result has N×M rows.</p>
+        <pre>employees.crossJoin(departments)
+Result: 4 employees × 3 departments = 12 rows
+         ⚠️ With 1M × 1M = 1 TRILLION rows → will crash or run forever</pre>
+        <p><strong>Use when:</strong> Deliberately (rare). Generating all combinations for analysis. ALWAYS ensure at least one side is tiny.</p>
+
+        <h4>6. Left Semi Join</h4>
+        <p>Returns rows from left that HAVE a match in right — but doesn't bring any columns from right. Equivalent to SQL: <code>WHERE dept_id IN (SELECT dept_id FROM departments)</code></p>
+        <pre>employees.join(departments, "dept_id", "left_semi")
+Result: Alice(10), Bob(20)  ← only employee columns, filtered to those with matching dept</pre>
+        <p><strong>Use when:</strong> Filtering one table based on existence in another (without adding columns from the other table).</p>
+
+        <h4>7. Left Anti Join</h4>
+        <p>Opposite of semi — returns rows from left that have NO match in right. Equivalent to: <code>WHERE dept_id NOT IN (SELECT dept_id FROM departments)</code></p>
+        <pre>employees.join(departments, "dept_id", "left_anti")
+Result: Carol(30), Dave(NULL)  ← employees WITHOUT a matching department</pre>
+        <p><strong>Use when:</strong> Finding "orphan" records, detecting data quality issues, or finding what's NOT in a reference table.</p>
+
+        <h4>Join Syntax in Spark</h4>
+        <pre># Same column name in both DataFrames
+df1.join(df2, "key_column")                    # Inner (default)
+df1.join(df2, "key_column", "left")            # Left outer
+df1.join(df2, ["key1", "key2"], "inner")       # Multiple keys
+
+# Different column names
+df1.join(df2, df1.emp_dept == df2.dept_id, "inner")
+
+# SQL syntax (if registered as temp views)
+spark.sql("SELECT * FROM employees e JOIN departments d ON e.dept_id = d.dept_id")</pre>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> Join types in Spark are identical to SQL (you already know these from Phase 2). The key new concepts for Spark are: (1) every join except broadcast triggers a shuffle (expensive), and (2) the physical execution strategy matters enormously for performance — which leads us to the next section.</div></div>
+    </div>
+
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">🎯</span>Join Strategies — How Spark Physically Executes Joins</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> Broadcast Hash Join (no shuffle, fastest) for small+large. Sort-Merge Join (2 shuffles, default) for large+large. Check with <code>explain()</code>.</div>
+        </div>
+
+        <h4>The Problem: Joining Distributed Data</h4>
+        <p>In a single-machine database, joining is straightforward — all data is in one place. In Spark, the two DataFrames might be on completely different machines. For a join to work, rows with matching keys must end up on the SAME machine. How Spark accomplishes this is called the "join strategy."</p>
+
+        <h4>Strategy 1: Broadcast Hash Join (BHJ) — The Fastest</h4>
+        <p><strong>How it works:</strong></p>
+        <ol>
+          <li>Take the SMALL table and copy it (broadcast) to EVERY executor</li>
+          <li>Each executor now has the full small table in memory</li>
+          <li>Each executor joins its partitions of the big table with the local copy of the small table</li>
+          <li>NO SHUFFLE of the big table needed!</li>
+        </ol>
+        <pre>
+Big Table (100GB, 800 partitions across 10 executors):
+  Executor 1: [Part 0-79]  + small_table_copy → join locally
+  Executor 2: [Part 80-159] + small_table_copy → join locally
+  ...
+  Executor 10: [Part 720-799] + small_table_copy → join locally
+
+Small Table (50MB): broadcast to all 10 executors (50MB × 10 = 500MB total)
+        </pre>
+        <p><strong>Why it's fast:</strong> No shuffle of the big table. The small table is tiny (50MB) so broadcasting it is cheap. Each executor works independently — maximum parallelism.</p>
+        <p><strong>When Spark uses it:</strong></p>
+        <ul>
+          <li>Automatically when one side is smaller than <code>spark.sql.autoBroadcastJoinThreshold</code> (default: 10MB)</li>
+          <li>Manually when you hint: <code>df_big.join(broadcast(df_small), "key")</code></li>
+        </ul>
+        <p><strong>Limitations:</strong> The small table must fit in each executor's memory. Broadcasting a 5GB table to 100 executors = 500GB of memory used just for copies.</p>
+
+        <h4>Strategy 2: Sort-Merge Join (SMJ) — The Default for Large-Large</h4>
+        <p><strong>How it works:</strong></p>
+        <ol>
+          <li><strong>Shuffle both tables</strong> by the join key — all rows with key "X" from both tables end up on the same executor</li>
+          <li><strong>Sort</strong> both sides by the join key within each partition</li>
+          <li><strong>Merge</strong> — walk through both sorted lists simultaneously, outputting matches (like merging two sorted arrays)</li>
+        </ol>
+        <pre>
+Before:
+  Left Executor A: [NY:$10, LA:$20, NY:$30]    Right Executor A: [LA:prod1, SF:prod2]
+  Left Executor B: [SF:$40, LA:$50]             Right Executor B: [NY:prod3, NY:prod4]
+
+After shuffle by key + sort:
+  Executor X (key=LA): Left[LA:$20, LA:$50] + Right[LA:prod1] → merge → 2 matches
+  Executor Y (key=NY): Left[NY:$10, NY:$30] + Right[NY:prod3, NY:prod4] → merge → 4 matches
+  Executor Z (key=SF): Left[SF:$40] + Right[SF:prod2] → merge → 1 match
+        </pre>
+        <p><strong>Why it's the default:</strong> Works for ANY size of data. Both sides can be huge (TB+). The merge is efficient because sorted data can be processed in a single linear pass.</p>
+        <p><strong>Cost:</strong> TWO full shuffles (one for each table) + sort on both sides. This is expensive — but unavoidable when both tables are too large to broadcast.</p>
+
+        <h4>Strategy 3: Shuffle Hash Join (SHJ)</h4>
+        <p><strong>How it works:</strong></p>
+        <ol>
+          <li>Shuffle both tables by join key (same as SMJ)</li>
+          <li>Build a hash table from the smaller side on each partition</li>
+          <li>Probe the hash table with each row from the larger side</li>
+        </ol>
+        <p><strong>When it's used:</strong> When one side is moderately sized (too big to broadcast, but small enough to hash in memory per partition). Less common than BHJ or SMJ.</p>
+
+        <h4>How Spark Chooses a Strategy</h4>
+        <table>
+          <tr><th>Condition</th><th>Strategy Chosen</th><th>Shuffles</th></tr>
+          <tr><td>One side ≤ 10MB (or broadcast hint)</td><td>Broadcast Hash Join</td><td>0 (no shuffle!)</td></tr>
+          <tr><td>Both sides large, join keys sortable</td><td>Sort-Merge Join</td><td>2 (both sides shuffled)</td></tr>
+          <tr><td>One side fits in per-partition memory</td><td>Shuffle Hash Join</td><td>2 (both sides shuffled)</td></tr>
+        </table>
+        <p><strong>Check which strategy Spark chose:</strong></p>
+        <pre>joined_df.explain()
+# Look for:
+# "BroadcastHashJoin" → broadcast strategy (good!)
+# "SortMergeJoin" → sort-merge (okay for big-big joins)
+# "BroadcastNestedLoopJoin" → worst case (usually cross joins)</pre>
+
+        <h4>Performance Tips for Joins</h4>
+        <ul>
+          <li><strong>Increase broadcast threshold</strong> if your "small" table is 50MB–200MB: <code>spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "100m")</code></li>
+          <li><strong>Filter BEFORE joining</strong> — reduce row count before the expensive operation</li>
+          <li><strong>Select only needed columns BEFORE joining</strong> — less data to shuffle</li>
+          <li><strong>Pre-partition data by join key</strong> — if both sides already share the same partitioning, no shuffle needed (you'll learn this technique on Day 7)</li>
+        </ul>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> Broadcast Hash Join = fastest (no shuffle, but needs one small table). Sort-Merge Join = default for two large tables (2 shuffles). Always check <code>.explain()</code> to verify the strategy. The #1 join optimization: make one side small enough to broadcast.</div></div>
+    </div>
+
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">📈</span>Aggregations — Summarizing Data</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> Combine all aggregations in one <code>.agg()</code> call — one shuffle instead of many. groupBy triggers a shuffle (wide transformation).</div>
+        </div>
+
+        <h4>What Are Aggregations?</h4>
+        <p>Aggregations reduce many rows into fewer rows by computing summary statistics. You already know this from SQL (<code>GROUP BY ... SUM/AVG/COUNT</code>). Spark provides both SQL and DataFrame APIs for the same operations.</p>
+
+        <h4>Basic Aggregations (Without Grouping)</h4>
+        <pre>from pyspark.sql import functions as F
+
+# Whole-table aggregations — single output row
+df.select(
+    F.count("*").alias("total_rows"),
+    F.sum("amount").alias("total_amount"),
+    F.avg("amount").alias("avg_amount"),
+    F.min("amount").alias("min_amount"),
+    F.max("amount").alias("max_amount"),
+    F.stddev("amount").alias("stddev_amount"),
+    F.countDistinct("customer_id").alias("unique_customers")
+).show()</pre>
+        <p>These aggregate ALL rows into a single result row. Under the hood: each executor computes partial aggregates on its partitions, then results are combined (shuffled to one partition for the final merge).</p>
+
+        <h4>Grouped Aggregations (GROUP BY)</h4>
+        <pre># Group by one column
+df.groupBy("region").agg(
+    F.sum("amount").alias("total_sales"),
+    F.count("*").alias("order_count"),
+    F.avg("amount").alias("avg_order")
+)
+
+# Group by multiple columns
+df.groupBy("region", "year").agg(
+    F.sum("amount").alias("total_sales")
+)
+
+# SQL equivalent
+spark.sql("""
+    SELECT region, year, SUM(amount) as total_sales
+    FROM sales
+    GROUP BY region, year
+""")</pre>
+        <p><strong>Execution:</strong> groupBy triggers a shuffle — all rows with the same group key must be on the same partition for the aggregation. This is a wide transformation (Stage boundary).</p>
+
+        <h4>Multiple Aggregations in One Pass</h4>
+        <p>A critical performance insight: combine ALL aggregations into a single <code>.agg()</code> call. This uses ONE shuffle for all metrics:</p>
+        <pre># GOOD: One shuffle, one pass
+df.groupBy("region").agg(
+    F.sum("amount"),
+    F.avg("amount"),
+    F.count("*"),
+    F.max("amount")
+)
+
+# BAD: Four separate shuffles (4x slower!)
+df.groupBy("region").sum("amount")
+df.groupBy("region").avg("amount")
+df.groupBy("region").count()
+df.groupBy("region").max("amount")</pre>
+
+        <h4>Pivot — Rotating Rows to Columns</h4>
+        <p>Pivot transforms distinct values in a column into separate columns. Useful for creating cross-tabs:</p>
+        <pre># Before pivot:
+# region | quarter | sales
+# East   | Q1      | 100
+# East   | Q2      | 150
+# West   | Q1      | 200
+
+df.groupBy("region").pivot("quarter").sum("sales")
+
+# After pivot:
+# region | Q1  | Q2
+# East   | 100 | 150
+# West   | 200 | NULL</pre>
+        <div class="callout warn"><span class="callout-icon">⚠️</span><div><strong>Performance warning:</strong> Pivot requires Spark to know all distinct values in the pivot column. For high-cardinality columns, explicitly pass values: <code>.pivot("quarter", ["Q1", "Q2", "Q3", "Q4"])</code> to avoid an extra scan.</div></div>
+
+        <h4>Common Aggregation Functions</h4>
+        <table>
+          <tr><th>Function</th><th>What It Does</th><th>Notes</th></tr>
+          <tr><td><code>F.count("col")</code></td><td>Count non-null values</td><td>Use <code>F.count("*")</code> for all rows including nulls</td></tr>
+          <tr><td><code>F.countDistinct("col")</code></td><td>Count unique values</td><td>Expensive — requires deduplication</td></tr>
+          <tr><td><code>F.sum("col")</code></td><td>Sum numeric values</td><td>Returns null if all values are null</td></tr>
+          <tr><td><code>F.avg("col")</code></td><td>Average</td><td>Ignores nulls</td></tr>
+          <tr><td><code>F.min("col") / F.max("col")</code></td><td>Minimum / Maximum</td><td>Works on dates and strings too</td></tr>
+          <tr><td><code>F.stddev("col")</code></td><td>Standard deviation</td><td>Sample stddev (use <code>stddev_pop</code> for population)</td></tr>
+          <tr><td><code>F.collect_list("col")</code></td><td>All values as array</td><td>⚠️ Can create huge arrays — use carefully</td></tr>
+          <tr><td><code>F.collect_set("col")</code></td><td>Unique values as array</td><td>Same warning as collect_list</td></tr>
+          <tr><td><code>F.first("col") / F.last("col")</code></td><td>First/last value in group</td><td>Non-deterministic without ordering!</td></tr>
+        </table>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> Aggregations in Spark work identically to SQL GROUP BY — same semantics, same functions. The performance insight: always combine multiple aggregations into a single <code>.agg()</code> call (one shuffle instead of many). And remember: groupBy triggers a shuffle — it's a wide transformation and creates a stage boundary.</div></div>
+    </div>
+
+    <div class="section-block">
+        <div class="section-heading"><span class="icon">🪟</span>Window Functions — Analytics Without Reducing Rows</div>
+        <div class="callout info">
+          <span class="callout-icon">ℹ️</span>
+          <div><strong>At a glance:</strong> Window functions compute per-row values over a group (rank, running total, lag/lead) WITHOUT reducing rows. Define with partitionBy + orderBy.</div>
+        </div>
+
+        <h4>The Problem Aggregations Can't Solve</h4>
+        <p>Regular aggregations (groupBy) REDUCE rows — 1M rows become 50 groups. But what if you need to compute something OVER a group while keeping every row?</p>
+        <p>Examples:</p>
+        <ul>
+          <li>"What rank is each employee's salary within their department?" (need each row + its rank)</li>
+          <li>"What's the running total of sales per customer over time?" (need each row + cumulative sum)</li>
+          <li>"What was this customer's previous order amount?" (need each row + the row before it)</li>
+        </ul>
+        <p>These require <strong>window functions</strong> — compute a value for each row based on a "window" of related rows, without collapsing the data.</p>
+
+        <h4>The Window Concept</h4>
+        <p>A window function operates over a "window" — a subset of rows related to the current row. You define the window by:</p>
+        <ol>
+          <li><strong>Partition By</strong> — Which rows form a group (like groupBy, but rows aren't collapsed)</li>
+          <li><strong>Order By</strong> — How rows are ordered within each partition</li>
+          <li><strong>Frame</strong> (optional) — Which rows around the current row to include (e.g., "3 rows before to current")</li>
+        </ol>
+        <pre>from pyspark.sql.window import Window
+
+# Define the window: partition by department, order by salary descending
+window_spec = Window.partitionBy("department").orderBy(F.desc("salary"))
+
+# Apply a window function — adds a column WITHOUT reducing rows
+df.withColumn("rank", F.rank().over(window_spec))
+
+# Input:                          Output:
+# dept   | name  | salary         dept   | name  | salary | rank
+# Eng    | Alice | 120K           Eng    | Alice | 120K   | 1
+# Eng    | Bob   | 100K           Eng    | Bob   | 100K   | 2
+# Mkt    | Carol | 110K           Mkt    | Carol | 110K   | 1
+# Mkt    | Dave  | 90K            Mkt    | Dave  | 90K    | 2</pre>
+        <p>Notice: ALL rows are preserved. The window function adds information (rank) without removing any data.</p>
+
+        <h4>Common Window Functions</h4>
+        <table>
+          <tr><th>Category</th><th>Function</th><th>What It Does</th><th>Requires Order?</th></tr>
+          <tr><td>Ranking</td><td><code>row_number()</code></td><td>Sequential number (1,2,3...) — no ties</td><td>Yes</td></tr>
+          <tr><td>Ranking</td><td><code>rank()</code></td><td>Rank with gaps for ties (1,2,2,4)</td><td>Yes</td></tr>
+          <tr><td>Ranking</td><td><code>dense_rank()</code></td><td>Rank without gaps (1,2,2,3)</td><td>Yes</td></tr>
+          <tr><td>Offset</td><td><code>lag(col, n)</code></td><td>Value from N rows BEFORE current</td><td>Yes</td></tr>
+          <tr><td>Offset</td><td><code>lead(col, n)</code></td><td>Value from N rows AFTER current</td><td>Yes</td></tr>
+          <tr><td>Aggregate</td><td><code>sum(col)</code></td><td>Running/cumulative sum</td><td>Yes (for running)</td></tr>
+          <tr><td>Aggregate</td><td><code>avg(col)</code></td><td>Moving average</td><td>Yes (for moving)</td></tr>
+          <tr><td>Aggregate</td><td><code>count(col)</code></td><td>Running count</td><td>Yes (for running)</td></tr>
+          <tr><td>Percentile</td><td><code>ntile(n)</code></td><td>Divide rows into N buckets</td><td>Yes</td></tr>
+        </table>
+
+        <h4>Practical Examples</h4>
+        <pre># Running total of sales per customer, ordered by date
+window_running = Window.partitionBy("customer_id").orderBy("order_date")
+df.withColumn("running_total", F.sum("amount").over(window_running))
+
+# Previous order amount (for comparison / change detection)
+df.withColumn("prev_amount", F.lag("amount", 1).over(window_running))
+
+# Percentage of department total (each row shows individual + dept context)
+window_dept = Window.partitionBy("department")
+df.withColumn("dept_total", F.sum("salary").over(window_dept)) \
+  .withColumn("pct_of_dept", F.col("salary") / F.col("dept_total"))
+
+# Top 3 employees per department
+window_rank = Window.partitionBy("department").orderBy(F.desc("salary"))
+df.withColumn("rank", F.row_number().over(window_rank)) \
+  .filter(F.col("rank") <= 3)</pre>
+
+        <h4>Window Frames — Controlling the "Window"</h4>
+        <p>By default, with an orderBy, the frame is "all rows from start of partition to current row" (running aggregate). You can customize:</p>
+        <pre># 7-day moving average
+window_7day = Window.partitionBy("store") \
+    .orderBy("date") \
+    .rowsBetween(-6, 0)  # Current row + 6 rows before = 7 days
+df.withColumn("moving_avg_7d", F.avg("sales").over(window_7day))
+
+# Frame options:
+# .rowsBetween(-3, 3)                    — 3 before to 3 after (7-row window)
+# .rowsBetween(Window.unboundedPreceding, 0)  — start of partition to current (running)
+# .rowsBetween(0, Window.unboundedFollowing)  — current to end of partition
+# .rangeBetween(-7, 0)                   — value-based range (e.g., 7 days)</pre>
+
+        <h4>Window Functions and Performance</h4>
+        <p>Window functions trigger a shuffle (partitionBy redistributes data by the partition key). Within each partition, data is sorted by the orderBy column. This is a wide transformation.</p>
+        <p><strong>Performance tips:</strong></p>
+        <ul>
+          <li>Choose partition keys with moderate cardinality (not too few → skew, not too many → overhead)</li>
+          <li>If you need multiple window functions with the SAME partitionBy/orderBy — define the window once and reuse it (Spark optimizes to one shuffle)</li>
+          <li>Different partitionBy keys = different shuffles (multiple stage boundaries)</li>
+        </ul>
+
+        <h4>Window Functions vs groupBy — When to Use Which</h4>
+        <table>
+          <tr><th>Need</th><th>Use</th><th>Result Rows</th></tr>
+          <tr><td>Summary statistics per group</td><td><code>groupBy().agg()</code></td><td>One row per group</td></tr>
+          <tr><td>Keep all rows + add group context</td><td>Window function</td><td>All original rows preserved</td></tr>
+          <tr><td>Top-N per group</td><td>Window (row_number) + filter</td><td>N rows per group</td></tr>
+          <tr><td>Running totals / moving averages</td><td>Window with frame</td><td>All rows with running value</td></tr>
+          <tr><td>Compare current row to previous</td><td>Window (lag/lead)</td><td>All rows with comparison column</td></tr>
+        </table>
+
+        <div class="callout info"><span class="callout-icon">💡</span><div><strong>Key Takeaway:</strong> Window functions let you compute aggregates, rankings, and row comparisons WITHOUT collapsing rows. Define a window with partitionBy + orderBy, then apply functions over it. They're essential for time-series analysis, ranking, and any "per-group, per-row" computation. Like joins, they trigger shuffles — so they're wide transformations with a performance cost.</div></div>
+    </div>
+    </div>
+
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 Partitioning & Shuffle</div><div class="card"><pre class="ascii-art">
+┌──────────── SHUFFLE (Data Redistribution) ────────────┐
+│                                                        │
+│  BEFORE shuffle (Stage 1):     AFTER shuffle (Stage 2):│
+│                                                        │
+│  Executor 1:                   Executor 1:             │
+│  ┌──────────┐                  ┌──────────┐           │
+│  │ A:10     │──────┐      ┌───│ A:10     │           │
+│  │ B:20     │──┐   │      │   │ A:40     │           │
+│  │ A:40     │──┼───┼──────┘   │ A:5      │ key=A     │
+│  └──────────┘  │   │          └──────────┘           │
+│                 │   │                                  │
+│  Executor 2:   │   │          Executor 2:             │
+│  ┌──────────┐  │   │          ┌──────────┐           │
+│  │ B:30     │──┼───┼──┐  ┌───│ B:20     │           │
+│  │ A:5      │──┘   │  │  │   │ B:30     │           │
+│  │ C:15     │──┐   │  └──┼───│ B:50     │ key=B     │
+│  │ B:50     │──┼───┼─────┘   └──────────┘           │
+│  └──────────┘  │   │                                  │
+│                 │   │          Executor 3:             │
+│                 │   │          ┌──────────┐           │
+│                 └───┼──────────│ C:15     │ key=C     │
+│                     │          └──────────┘           │
+│                     │                                  │
+├────────────────────────────────────────────────────────┤
+│  DATA SKEW:                                            │
+│  ┌─────┐ ┌─┐ ┌─┐ ┌─┐  ← Partition sizes after shuffle│
+│  │█████│ │█│ │█│ │█│  ← Key "A" has 90% of data      │
+│  │█████│ │ │ │ │ │ │  ← Task 1 takes 10x longer      │
+│  │█████│ │ │ │ │ │ │                                  │
+│  └─────┘ └─┘ └─┘ └─┘                                 │
+│   key A   B   C   D    ← Solution: SALT the hot key   │
+└────────────────────────────────────────────────────────┘
+</pre></div></div></div>
+    <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code Examples</div>
+<div class="code-block"><div class="code-header"><span class="code-label">Python — Partitioning Strategies</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+from pyspark.sql.functions import col, spark_partition_id
+
+spark = SparkSession.builder.appName("Partitioning").getOrCreate()
+
+# Create sample data
+df = spark.range(1000000).withColumn("dept", (col("id") % 5).cast("string"))
+
+# Check current partitioning
+print(f"Partitions: {df.rdd.getNumPartitions()}")  # depends on cores
+
+# Repartition by column (hash partitioning) — causes shuffle
+df_by_dept = df.repartition(5, "dept")
+# All rows with same dept value land in same partition
+df_by_dept.withColumn("part", spark_partition_id()) \
+          .groupBy("dept", "part").count().orderBy("dept").show()
+
+# Repartition by number only (round-robin) — causes shuffle
+df_rr = df.repartition(10)
+
+# Coalesce — reduce partitions WITHOUT shuffle (combine locally)
+df_small = df.coalesce(2)  # Only merges, never shuffles
+
+# Write partitioned output (Hive-style directory partitions)
+# df.write.partitionBy("dept").parquet("/output/by_dept/")</pre></div>
+
+<div class="code-block"><div class="code-header"><span class="code-label">Python — Detecting and Handling Skew</span><button class="code-copy">📋 Copy</button></div><pre># Data skew = uneven partition sizes = some tasks take much longer
+import random
+
+# Create skewed data: 90% of records have key "hot_key"
+skewed_data = [(("hot_key" if random.random() < 0.9 else f"key_{i%10}"), i) 
+               for i in range(100000)]
+skewed_df = spark.createDataFrame(skewed_data, ["key", "value"])
+
+# Check distribution — one partition will be massive
+skewed_df.groupBy("key").count().orderBy(col("count").desc()).show(5)
+
+# SOLUTION 1: Salt the hot key to spread it across partitions
+from pyspark.sql.functions import lit, concat, floor, rand
+
+salted = skewed_df.withColumn(
+    "salted_key",
+    concat(col("key"), lit("_"), floor(rand() * 10).cast("string"))
+)
+# Now groupBy salted_key distributes the hot key across 10 partitions
+result = salted.groupBy("salted_key").count()
+
+# SOLUTION 2: Use AQE (Spark 3.x) — automatically splits skewed partitions
+# spark.conf.set("spark.sql.adaptive.enabled", "true")
+# spark.conf.set("spark.sql.adaptive.skewJoin.enabled", "true")</pre></div>
+</div></div>
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Partition Inspector</div><p>Create a DataFrame with 1M rows and 3 partition columns. Check partition count, then use <code>spark_partition_id()</code> to see row distribution. Repartition by different columns and observe how distribution changes.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Shuffle Analysis</div><p>Perform a groupBy aggregation with 200 partitions (default shuffle partitions). Time it. Then set <code>spark.sql.shuffle.partitions=20</code> and time again. When does fewer partitions help vs hurt?</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Skew Simulation</div><p>Generate data where 95% belongs to one key. Run a groupBy + aggregation and observe the Spark UI — one task takes much longer. Apply the salt technique and verify tasks become balanced.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 4: Write Partitioning Strategy</div><p>Write the same DataFrame using <code>partitionBy("year", "month")</code> to Parquet. Then read it back with a filter on year=2024 and month=3. Use <code>explain()</code> to verify only that partition directory is scanned (partition pruning).</p></div>
+</div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Daily Assignments</div>
+<div class="card mb-12"><div class="card-title">📌 Assignment 1: Partition Strategy Design</div><p>Given a 500GB event log table with columns (event_time, user_id, event_type, country): design the optimal partitioning strategy for: (a) time-range queries, (b) per-user analytics, (c) country-specific reports. Document tradeoffs.</p></div>
+<div class="card mb-12"><div class="card-title">📌 Assignment 2: Skew Remediation</div><p>Create a join scenario where one side has a hot key (1M rows for key "X", 10 rows for other keys). Implement 3 solutions: salting, broadcast join of the small side, and AQE skew join. Compare execution times and shuffle bytes.</p></div>
+</div></div>
+    <div class="tab-pane" id="quiz">
+      <div class="section-heading"><span class="icon">📊</span>Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Which join type returns only left rows that have NO match?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) left_semi</div><div class="quiz-opt" data-correct="true">B) left_anti</div><div class="quiz-opt" data-correct="false">C) full_outer</div><div class="quiz-opt" data-correct="false">D) cross</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What is the fastest join strategy for a small + large table?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Sort-Merge Join</div><div class="quiz-opt" data-correct="false">B) Shuffle Hash Join</div><div class="quiz-opt" data-correct="true">C) Broadcast Hash Join</div><div class="quiz-opt" data-correct="false">D) Nested Loop Join</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What does pivot() do?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Filters rows</div><div class="quiz-opt" data-correct="true">B) Rotates distinct values from a column into separate columns</div><div class="quiz-opt" data-correct="false">C) Joins two DataFrames</div><div class="quiz-opt" data-correct="false">D) Sorts data</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Window functions differ from groupBy because they:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Reduce the number of rows</div><div class="quiz-opt" data-correct="true">B) Add columns without reducing rows</div><div class="quiz-opt" data-correct="false">C) Require a shuffle always</div><div class="quiz-opt" data-correct="false">D) Cannot use ORDER BY</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">How do you hint Spark to broadcast a DataFrame?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) df.broadcast()</div><div class="quiz-opt" data-correct="true">B) broadcast(df) from pyspark.sql.functions</div><div class="quiz-opt" data-correct="false">C) df.hint('sort_merge')</div><div class="quiz-opt" data-correct="false">D) spark.conf.set('broadcast', True)</div></div></div>
+      
+      <div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+
+    <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+      <div class="answer-item"><div class="answer-q">Q1: Which join type returns only left rows that have NO match?</div><div class="answer-correct">✅ B) left_anti</div><div class="answer-explain">Partitioning determines how data is distributed across tasks. Hash partitioning (repartition by column) ensures all rows with the same key land in the same partition — essential before joins or groupBy on that column. Round-robin partitioning distributes evenly regardless of values.</div></div>
+      <div class="answer-item"><div class="answer-q">Q2: What is the fastest join strategy for a small + large table?</div><div class="answer-correct">✅ C) Broadcast Hash Join</div><div class="answer-explain">repartition always triggers a full shuffle (data moves across the network) and can increase or decrease partition count. coalesce only merges adjacent partitions locally without moving data across nodes — it can only decrease partition count. Use coalesce after filtering when you have too many small partitions.</div></div>
+      <div class="answer-item"><div class="answer-q">Q3: What does pivot() do?</div><div class="answer-correct">✅ B) Rotates distinct values from a column into separate columns</div><div class="answer-explain">The default spark.sql.shuffle.partitions=200 was chosen for medium clusters. With large data (100GB+), you may need 1000+. With small data (<1GB), 200 creates too many tiny tasks with scheduling overhead. Rule of thumb: target 100-200MB per partition after shuffle.</div></div>
+      <div class="answer-item"><div class="answer-q">Q4: Window functions differ from groupBy because they:</div><div class="answer-correct">✅ B) Add columns without reducing rows</div><div class="answer-explain">Data skew means one partition has much more data than others. In a groupBy, the task processing the skewed key takes much longer while other tasks sit idle. The Spark UI shows this as one very long task in a stage. The salt technique splits the hot key across N partitions by appending a random suffix.</div></div>
+      <div class="answer-item"><div class="answer-q">Q5: How do you hint Spark to broadcast a DataFrame?</div><div class="answer-correct">✅ B) broadcast(df) from pyspark.sql.functions</div><div class="answer-explain">AQE (Adaptive Query Execution) in Spark 3.x can automatically detect and handle skew at runtime. When enabled, it monitors partition sizes after shuffles and splits oversized partitions into smaller ones. It also coalesces tiny post-shuffle partitions and can switch join strategies based on actual data sizes.</div></div>
+      
+    </div>
+
+    <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept of this topic<span class="iq-arrow">▶</span></div><div class="iq-body">Provide a clear, concise explanation suitable for a screening interview.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you apply this in production?<span class="iq-arrow">▶</span></div><div class="iq-body">Discuss real-world considerations, trade-offs, and best practices.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>What are the edge cases and failure modes?<span class="iq-arrow">▶</span></div><div class="iq-body">Discuss performance implications, failure scenarios, and mitigation strategies.</div></div>
+    </div>
+
+    <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Using repartition() When coalesce() Suffices</div><p><code>repartition(n)</code> always causes a full shuffle — expensive network I/O. When reducing partitions (e.g., after a filter removes 90% of data), use <code>coalesce(n)</code> which only merges adjacent partitions locally without network transfer.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Ignoring spark.sql.shuffle.partitions Default</div><p>The default 200 shuffle partitions works for medium data. With 1TB input, 200 partitions means 5GB per task (OOM risk). With 100MB input, 200 partitions means 500KB per task (scheduling overhead dominates). Always tune to target 128-256MB per partition.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Not Detecting Data Skew</div><p>A join or groupBy on a column with one dominant value (e.g., null, "unknown", or a hot key) causes one task to process 90%+ of data while others finish instantly. Check value distribution before joins: <code>df.groupBy("key").count().orderBy(desc("count")).show()</code>.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Over-Partitioning Write Output</div><p>Using <code>partitionBy("year","month","day","hour")</code> creates thousands of tiny files (one per unique combination per task). This causes "small file problem" — slow reads due to excessive file listing. Aim for partition files of 100MB-1GB each.</p></div>
+</div>
+    <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Day 5 Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item"><strong>Partitioning</strong>: How data is distributed across tasks. Hash partitioning (repartition by column) vs round-robin (repartition by number)</li>
+<li class="obj-item"><strong>repartition vs coalesce</strong>: repartition always shuffles (can increase/decrease). coalesce only merges locally (decrease only, no shuffle)</li>
+<li class="obj-item"><strong>Shuffle</strong>: Moving data between executors across the network. Most expensive Spark operation — minimize them</li>
+<li class="obj-item"><strong>spark.sql.shuffle.partitions</strong>: Default is 200. Too many = overhead per task. Too few = memory pressure. Tune to data size</li>
+<li class="obj-item"><strong>Data Skew</strong>: When one partition has disproportionately more data. Fix with: salting, broadcast join, or AQE skew handling</li>
+<li class="obj-item"><strong>Write partitioning</strong>: <code>partitionBy("col")</code> creates directory-based partitions enabling scan pruning on reads</li>
+</ul></div></div>
+    <div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table">
+<tr><th>Operation</th><th>Description</th></tr>
+<tr><td><code>repartition(n)</code></td><td>Shuffle to exactly n partitions (round-robin)</td></tr>
+<tr><td><code>repartition(n, "col")</code></td><td>Hash-partition by column into n buckets</td></tr>
+<tr><td><code>coalesce(n)</code></td><td>Reduce partitions without shuffle (merge only)</td></tr>
+<tr><td><code>spark_partition_id()</code></td><td>Returns partition number for each row</td></tr>
+<tr><td><code>spark.sql.shuffle.partitions</code></td><td>Number of partitions after shuffle (default 200)</td></tr>
+<tr><td><code>df.write.partitionBy("col")</code></td><td>Write with Hive-style directory partitioning</td></tr>
+<tr><td>Data Skew</td><td>Uneven partition sizes → some tasks much slower</td></tr>
+<tr><td>Salt technique</td><td>Append random suffix to hot key to distribute across partitions</td></tr>
+<tr><td>Bucketing</td><td>Pre-shuffle at write time: <code>.bucketBy(n, "col").saveAsTable()</code></td></tr>
+<tr><td>AQE skew join</td><td><code>spark.sql.adaptive.skewJoin.enabled=true</code> auto-splits skewed partitions</td></tr>
+</table></div></div>
+    <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button></div></div></div>
+
+    <div class="tab-pane" id="resources">
+      <div class="section-heading"><span class="icon">📚</span>Additional Resources</div>
+      <div class="grid-2" style="margin-top:16px">
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">📖 Official Docs</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://spark.apache.org/docs/latest/sql-ref-syntax-qry-select-join.html" target="_blank">Spark SQL — JOINs</a> — All join types in Spark SQL</li>
+            <li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/functions.html" target="_blank">PySpark — Functions</a> — Window and aggregate functions</li>
+            <li><a href="https://spark.apache.org/docs/latest/sql-ref-syntax-qry-select-window.html" target="_blank">Spark — Window Functions</a> — OVER, PARTITION BY, ORDER BY</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🌐 Free Learning</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://sparkbyexamples.com/pyspark/pyspark-join-explained/" target="_blank">Spark By Examples — Joins</a> — All join types with examples</li>
+            <li><a href="https://sparkbyexamples.com/pyspark/pyspark-window-functions/" target="_blank">Spark By Examples — Window Functions</a> — Analytics functions guide</li>
+            <li><a href="https://www.databricks.com/blog/2020/05/18/join-optimization-in-apache-spark.html" target="_blank">Databricks — Join Optimization</a> — Broadcast, sort-merge, shuffle hash</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🎬 Video</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://www.youtube.com/watch?v=fp53QhSfQcI" target="_blank">Spark Joins — Rock the JVM</a> — Join strategies and optimization</li>
+            <li><a href="https://www.youtube.com/watch?v=KRl9_2CxJX8" target="_blank">Window Functions in Spark — Data Engineering</a> — Practical analytics queries</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🛠 Tools</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://spark.apache.org/docs/latest/web-ui.html" target="_blank">Spark UI</a> — Identify join shuffle bottlenecks</li>
+            <li><a href="https://www.databricks.com/try-databricks" target="_blank">Databricks Community</a> — Test joins on real data</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="day-nav"><a href="day-04.html" class="btn btn-ghost prev-btn">← Day 4</a><a href="day-06.html" class="btn btn-primary next-btn">Day 6 →</a></div>
+  </div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "What is a broadcast hash join?", "a": "Small table is broadcast to all executors, then hash-joined locally — no shuffle needed"}, {"q": "What is left_anti join?", "a": "Returns left rows that have NO matching key in the right table (like NOT EXISTS)"}, {"q": "What does pivot do?", "a": "Rotates distinct values of a column into separate output columns (rows → columns)"}, {"q": "How do window functions work?", "a": "They compute a value over a window of rows (partitionBy + orderBy) without reducing rows"}, {"q": "Name 3 window functions", "a": "row_number(), rank(), lag(), lead(), sum() (running total)"}, {"q": "What is a sort-merge join?", "a": "Both sides sorted on join key, then merged — default for large-large joins"}, {"q": "When does Spark auto-broadcast?", "a": "When one side is smaller than spark.sql.autoBroadcastJoinThreshold (default 10MB)"}, {"q": "What is groupBy().agg()?", "a": "Groups rows by key columns and applies multiple aggregate functions in one pass"}];
+</script>
+<script src="../assets/js/curricula.js?v=5"></script>
+<script src="../assets/js/app.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-11';</script>
+</body>
+</html>

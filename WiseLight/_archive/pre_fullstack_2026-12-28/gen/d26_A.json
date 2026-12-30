@@ -1,0 +1,389 @@
+{
+ "subtitle": "Run async work in parallel, cancel it, keep pages responsive, and use browser APIs for live and offline apps.",
+ "read_minutes": 10,
+ "hook": "You open a dashboard that needs three API calls. One is slow, so the whole page waits. Another user scrolls a long list and the page freezes while a heavy loop runs. Today you learn the tools that fix both problems.",
+ "big_idea": "The browser runs your JavaScript on one thread, so you manage waiting with promises, cancel what you no longer need, and move heavy or watching work elsewhere.",
+ "objectives": [
+  {
+   "icon": "🤝",
+   "title": "Combine promises with the right tool",
+   "text": "You will choose between `Promise.all`, `allSettled`, `race` and `any` for a given situation."
+  },
+  {
+   "icon": "🛑",
+   "title": "Cancel and time out requests",
+   "text": "You will use `AbortController` to stop a fetch that takes too long or is no longer needed."
+  },
+  {
+   "icon": "🧵",
+   "title": "Predict the order code runs",
+   "text": "You will explain microtasks and macrotasks and know when a Web Worker is the better choice."
+  },
+  {
+   "icon": "🌐",
+   "title": "Pick the right browser API",
+   "text": "You will match observers, live connections, storage, history and device APIs to real app needs."
+  }
+ ],
+ "analogy": {
+  "text": "Picture a small cafe with one barista at the counter. Quick follow-ups from the customer being served, like \"add a lid\", are done before the next customer is called. A cook in the back kitchen handles slow jobs, and door sensors tell the barista when someone arrives or the room fills up.",
+  "limit": "The back-kitchen cook (a Web Worker) cannot touch the counter at all and can only pass notes, while a real kitchen shares tools."
+ },
+ "theory": [
+  {
+   "icon": "🤝",
+   "heading": "Promise combinators: all, allSettled, race, any",
+   "paragraphs": [
+    "On Day 24 you waited for one promise at a time. Real pages often need several results, such as a user, their posts and their todos. Waiting one after another wastes time, because the requests do not depend on each other.",
+    "A **promise combinator** is a built-in function that takes a list of promises and returns one new promise. You pick the combinator by how you want to treat success and failure.",
+    "Start all requests first, then wait for them together. The total time is close to the slowest request, not the sum of all of them."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "javascript",
+    "code": "// Start every request now, then wait for all outcomes together\nconst results = await Promise.allSettled([promiseA, promiseB, promiseC]);\n// Each item is { status: \"fulfilled\", value } or { status: \"rejected\", reason }"
+   },
+   "points": [
+    {
+     "term": "Promise.all",
+     "text": "Waits for every promise and gives an array of values. If any one rejects, the whole result rejects at once."
+    },
+    {
+     "term": "Promise.allSettled",
+     "text": "Waits for every promise to finish, success or failure, and reports each outcome. It never rejects."
+    },
+    {
+     "term": "Promise.race",
+     "text": "Settles as soon as the first promise settles, whether it succeeded or failed. Useful for timeouts."
+    },
+    {
+     "term": "Promise.any",
+     "text": "Fulfills with the first promise that succeeds and ignores failures. It rejects only if all fail, with an `AggregateError`."
+    }
+   ],
+   "table": {
+    "head": [
+     "Combinator",
+     "Fulfills when",
+     "Rejects when"
+    ],
+    "rows": [
+     [
+      "`all`",
+      "all fulfill",
+      "any one rejects"
+     ],
+     [
+      "`allSettled`",
+      "all have finished",
+      "never"
+     ],
+     [
+      "`race`",
+      "first to settle fulfills",
+      "first to settle rejects"
+     ],
+     [
+      "`any`",
+      "first to fulfill",
+      "all reject"
+     ]
+    ]
+   },
+   "callouts": [
+    {
+     "type": "info",
+     "text": "Use `all` when you need every result or nothing. Use `allSettled` for a dashboard where one failed widget should not break the others."
+    }
+   ]
+  },
+  {
+   "icon": "🛑",
+   "heading": "AbortController and fetch timeouts",
+   "paragraphs": [
+    "A request can hang for a long time, or the user may leave the page before it ends. Without a way to stop it, the browser keeps waiting and your code may update a screen that no one is looking at.",
+    "An `AbortController` is an object that can cancel work. It gives you a `signal`. You pass that signal to `fetch`, and when you call `controller.abort()`, the fetch stops and its promise rejects with an error named `AbortError`.",
+    "A **fetch timeout** is a limit on how long you will wait. Fetch has no timeout option of its own, so you build one: abort after a set time with `setTimeout`, or use `AbortSignal.timeout(ms)`, which makes a signal that aborts by itself. That one rejects with a `TimeoutError`.",
+    "A **retry** means trying again after a failure. Retry only for network errors or timeouts, wait a little longer each time, and stop after a few attempts."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "javascript",
+    "code": "const controller = new AbortController();\nconst timer = setTimeout(() => controller.abort(), 3000); // give up after 3 seconds\n\ntry {\n  const response = await fetch(url, { signal: controller.signal });\n  const data = await response.json();\n} catch (error) {\n  if (error.name === \"AbortError\") console.log(\"Cancelled or timed out\");\n} finally {\n  clearTimeout(timer); // always stop the timer\n}"
+   },
+   "points": [
+    {
+     "term": "signal",
+     "text": "The small object you hand to `fetch`. It listens for the abort call."
+    },
+    {
+     "term": "abort()",
+     "text": "Cancels every request that uses the controller's signal. Calling it twice does no harm."
+    },
+    {
+     "term": "One controller per request",
+     "text": "Once aborted, a controller stays aborted. Make a fresh one for each new attempt, including each retry."
+    },
+    {
+     "term": "Check the error name",
+     "text": "Tell a cancel (`AbortError`) or timeout (`TimeoutError`) apart from a real network failure before you show a message."
+    }
+   ],
+   "table": null,
+   "callouts": [
+    {
+     "type": "warn",
+     "text": "A 404 or 500 response does not reject a fetch. Check `response.ok` as you did on Day 25, and retry only when a retry could help."
+    }
+   ]
+  },
+  {
+   "icon": "⏱️",
+   "heading": "Async iteration and the event loop",
+   "paragraphs": [
+    "Some data arrives in pieces over time, like pages of results or lines from a stream. An **async iterable** hands out its items one at a time, and each item may take a while. You read it with `for await...of`, which waits for each item before running the loop body.",
+    "You can make an async iterable with an **async generator**, written `async function*`. It uses `yield` to hand out one value, then pauses until the loop asks for the next one. Use `for await...of` inside an `async` function or at the top of a module.",
+    "To predict the order your code runs, you need the **event loop**. The browser runs your current code to the end first. Then it empties the **microtask** queue, which holds promise callbacks and anything added with `queueMicrotask`. Only then does it take one **macrotask**, such as a `setTimeout` callback or a click event, and repeat.",
+    "This is why a promise `.then` always runs before a `setTimeout` of 0 milliseconds. It also means a never-ending chain of microtasks can freeze the page."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "javascript",
+    "code": "console.log(\"A: sync\");\nsetTimeout(() => console.log(\"D: macrotask\"), 0);\nqueueMicrotask(() => console.log(\"C: microtask\"));\nconsole.log(\"B: sync\");\n// Prints in order: A, B, C, D"
+   },
+   "points": [
+    {
+     "term": "for await...of",
+     "text": "A loop that waits for each item of an async iterable before moving on to the next."
+    },
+    {
+     "term": "Microtasks",
+     "text": "Promise callbacks and `queueMicrotask` jobs. They run right after the current code, before anything else."
+    },
+    {
+     "term": "Macrotasks",
+     "text": "Timers, events and similar jobs. The browser runs one at a time and may repaint the screen between them."
+    },
+    {
+     "term": "queueMicrotask",
+     "text": "Schedules a small function to run after the current code finishes but before the next macrotask."
+    }
+   ],
+   "table": null,
+   "callouts": [
+    {
+     "type": "info",
+     "text": "Paste the snippet above into JS Visualizer 9000 to watch the stack, the microtask queue and the macrotask queue take turns."
+    }
+   ]
+  },
+  {
+   "icon": "👀",
+   "heading": "Web Workers and the three observers",
+   "paragraphs": [
+    "A heavy loop on the main thread blocks clicks, scrolling and drawing, because there is only one thread for your page code. A **Web Worker** is a script that runs on a separate background thread. It has no access to the DOM. You talk to it by sending messages with `postMessage` and receiving them in an `onmessage` handler.",
+    "An **observer** is an object that watches something and calls your function when it changes. You no longer need scroll listeners or timers that keep checking. The browser tells you when something happens, which is cheaper and smoother.",
+    "Each observer is created with a callback, then told what to watch with `observe(element)`. Call `disconnect()` when you are done."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "javascript",
+    "code": "// Call a function when an element becomes visible\nconst observer = new IntersectionObserver((entries) => {\n  for (const entry of entries) {\n    if (entry.isIntersecting) {\n      console.log(\"Sentinel is on screen: load more\");\n    }\n  }\n});\nobserver.observe(sentinelElement); // a small empty element at the end of the list"
+   },
+   "points": [
+    {
+     "term": "Web Worker",
+     "text": "Moves slow calculations off the main thread so the page stays responsive. Data is copied between threads, not shared."
+    },
+    {
+     "term": "IntersectionObserver",
+     "text": "Reports when an element enters or leaves the visible area. Use it for infinite scroll and lazy-loading images."
+    },
+    {
+     "term": "MutationObserver",
+     "text": "Reports changes to the DOM, such as added or removed children or changed attributes."
+    },
+    {
+     "term": "ResizeObserver",
+     "text": "Reports when an element's own size changes, which window resize events cannot tell you."
+    }
+   ],
+   "table": null,
+   "callouts": [
+    {
+     "type": "info",
+     "text": "In the Performance panel of DevTools, record while a worker runs. You will see the worker on its own thread while the main thread stays free."
+    }
+   ]
+  },
+  {
+   "icon": "📡",
+   "heading": "Live data, storage and offline apps",
+   "paragraphs": [
+    "A normal fetch is one question and one answer. For chat, scores or notifications, the server must be able to push data to you. A **WebSocket** keeps one connection open so both sides can send messages at any time. You create it with `new WebSocket(\"wss://YOUR-SERVER/path\")`, listen for the `open` and `message` events, and call `send` to talk.",
+    "**Server-Sent Events** (SSE) are simpler. The server streams text to the browser in one direction only, using the `EventSource` object, and the browser reconnects by itself. Pick SSE for news feeds and progress bars, and WebSocket when the browser also sends often.",
+    "`IndexedDB` is a database built into the browser. It stores large amounts of structured data, including files, and works asynchronously. Use it when `localStorage` (Day 27) is too small or too slow. Most people use a small helper library on top of it.",
+    "A **Service Worker** is a background script that sits between your page and the network. It can answer requests from a cache, so the site works offline. A **PWA** (Progressive Web App) is a website with a service worker and a web app manifest file, so it can be installed like an app. Both need HTTPS."
+   ],
+   "steps": [],
+   "syntax": null,
+   "points": [
+    {
+     "term": "WebSocket",
+     "text": "A two-way, always-open connection. Open the DevTools Network tab, filter by WS, and click a connection to see each frame."
+    },
+    {
+     "term": "Server-Sent Events",
+     "text": "A one-way stream from server to browser through `EventSource`, with automatic reconnection."
+    },
+    {
+     "term": "IndexedDB",
+     "text": "Browser storage for big, structured data. Inspect it in DevTools under Application, then IndexedDB."
+    },
+    {
+     "term": "Service Worker",
+     "text": "Intercepts requests and serves cached files. See and unregister it under Application, then Service Workers."
+    },
+    {
+     "term": "PWA",
+     "text": "A site that can be installed and can work offline, built from HTTPS, a manifest and a service worker."
+    }
+   ],
+   "table": {
+    "head": [
+     "Tool",
+     "Direction",
+     "Best for"
+    ],
+    "rows": [
+     [
+      "`fetch`",
+      "ask, then answer",
+      "loading data once"
+     ],
+     [
+      "WebSocket",
+      "both ways, always open",
+      "chat, games"
+     ],
+     [
+      "SSE",
+      "server to browser",
+      "live feeds, progress"
+     ]
+    ]
+   },
+   "callouts": [
+    {
+     "type": "info",
+     "text": "The try-it runner has no WebSocket or SSE server to talk to. Practise reading those frames in DevTools on a real site that uses them."
+    }
+   ]
+  },
+  {
+   "icon": "🧭",
+   "heading": "History API, Clipboard and Geolocation",
+   "paragraphs": [
+    "Single-page apps change what you see without loading a new page, but the address bar should still change so links and the Back button work. The **History API** does this. `history.pushState(state, \"\", url)` adds a new entry and changes the address bar with no reload. When the user presses Back, the browser fires a `popstate` event and you redraw the right view.",
+    "The **Clipboard API** lets you copy and paste with `navigator.clipboard.writeText(text)` and `readText()`. Both return promises. They work only on HTTPS pages and usually after a user action such as a click.",
+    "The **Geolocation API** finds the device's position with `navigator.geolocation.getCurrentPosition(onSuccess, onError)`. The browser asks the user for permission first, and the user may say no. Always handle the error case."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "javascript",
+    "code": "// Change the address bar without reloading\nhistory.pushState({ page: 2 }, \"\", \"?page=2\");\n\n// Redraw when the user presses Back or Forward\nwindow.addEventListener(\"popstate\", (event) => {\n  console.log(\"Show state:\", event.state);\n});\n\n// Copy text, then ask for the device position\nawait navigator.clipboard.writeText(\"Copied!\");\nnavigator.geolocation.getCurrentPosition(\n  (position) => console.log(position.coords.latitude, position.coords.longitude),\n  (error) => console.log(\"Location not shared:\", error.message)\n);"
+   },
+   "points": [
+    {
+     "term": "pushState",
+     "text": "Adds a history entry and updates the URL without reloading the page. Your code must also update the screen."
+    },
+    {
+     "term": "popstate",
+     "text": "The event that fires when the user moves through history, so you can show the matching view."
+    },
+    {
+     "term": "Clipboard",
+     "text": "Promise-based copy and paste. It can fail if the user has not interacted with the page or denies permission."
+    },
+    {
+     "term": "Geolocation",
+     "text": "Gives coordinates only after the user allows it. Explain why you need them, and offer a fallback."
+    }
+   ],
+   "table": null,
+   "callouts": [
+    {
+     "type": "warn",
+     "text": "Treat location and clipboard contents as private. Ask only when the user clicks something that clearly needs them."
+    }
+   ]
+  }
+ ],
+ "key_terms": [
+  {
+   "term": "Promise combinator",
+   "def": "A built-in function such as `all` or `any` that turns a list of promises into one promise."
+  },
+  {
+   "term": "AbortController",
+   "def": "An object that creates a signal you can use to cancel a fetch or other async work."
+  },
+  {
+   "term": "Microtask",
+   "def": "A small job, such as a promise callback, that runs right after the current code and before the next macrotask."
+  },
+  {
+   "term": "Macrotask",
+   "def": "A larger job, such as a timer or an event handler, that the browser runs one at a time."
+  },
+  {
+   "term": "Web Worker",
+   "def": "A script that runs on a background thread and talks to the page with messages."
+  },
+  {
+   "term": "Observer",
+   "def": "An object that watches visibility, size or DOM changes and calls your function when something happens."
+  },
+  {
+   "term": "WebSocket",
+   "def": "A connection that stays open so the browser and server can send messages both ways."
+  },
+  {
+   "term": "Service Worker",
+   "def": "A background script that can handle network requests and serve cached files so a site works offline."
+  }
+ ],
+ "visual": {
+  "title": "Who runs next in the browser",
+  "caption": "The browser finishes your code, empties the microtasks, then takes one macrotask.",
+  "nodes": [
+   {
+    "kind": "src",
+    "label": "Running code",
+    "sub": "sync code on the stack"
+   },
+   {
+    "kind": "proc",
+    "label": "Microtasks",
+    "sub": "promise callbacks, first"
+   },
+   {
+    "kind": "proc",
+    "label": "Macrotasks",
+    "sub": "timers, events, one each"
+   },
+   {
+    "kind": "out",
+    "label": "Screen",
+    "sub": "browser can repaint"
+   }
+  ],
+  "text_version": "[Running code] --done--> [Microtasks: run ALL] --empty--> [One macrotask] --> [Repaint?] --> back to start\n(heavy work? send it to a Web Worker on its own thread)",
+  "how_to_see": "Paste the order example into JS Visualizer 9000 and step through it to watch microtasks run before macrotasks. In DevTools, open Network and the WS tab to see WebSocket and SSE frames, and Application to inspect IndexedDB and Service Workers. Record in the Performance panel to see a Web Worker on its own thread."
+ },
+ "checkpoint": {
+  "q": "Why does a promise `.then` callback run before a `setTimeout` callback set to 0 milliseconds, and what should you do if a loop is still freezing the page?",
+  "a": "Promise callbacks are microtasks, and the browser empties all microtasks before it takes the next macrotask, which is where the timer callback waits. If a heavy loop still freezes the page, the main thread is the problem, so move that work into a Web Worker and send the result back with `postMessage`."
+ }
+}

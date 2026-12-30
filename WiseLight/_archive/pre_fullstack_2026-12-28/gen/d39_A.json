@@ -1,0 +1,321 @@
+{
+ "subtitle": "Build new types from existing ones, model data with discriminated unions, and describe untyped libraries with `.d.ts` files.",
+ "read_minutes": 10,
+ "hook": "You have a `Product` type with ten fields. Now you need a version where every field is optional for an edit form, and another that lists only the field names. Copying and pasting types means two places to update every time something changes. Today you learn to let TypeScript derive those types for you.",
+ "big_idea": "Advanced types let you describe new types by transforming types you already have, so one source of truth feeds everything else.",
+ "objectives": [
+  {
+   "icon": "🔑",
+   "title": "Read types from existing values",
+   "text": "You will use `keyof`, the `typeof` type operator, indexed access types and index signatures to pull types out of your data."
+  },
+  {
+   "icon": "🧬",
+   "title": "Transform types with mapped types",
+   "text": "You will write mapped types, template literal types, and conditional types with `infer` to generate new types."
+  },
+  {
+   "icon": "🧭",
+   "title": "Model states with discriminated unions",
+   "text": "You will check every case of a union exhaustively with `never`, and use assertions, `as const`, `satisfies` and overloads safely."
+  },
+  {
+   "icon": "📄",
+   "title": "Describe untyped code with declarations",
+   "text": "You will write a `.d.ts` file, use `@types/*` packages, and set up `paths`, project references and ESLint."
+  }
+ ],
+ "analogy": {
+  "text": "Think of a photocopier with settings. You put one page in and press \"make every line highlighted\" or \"only copy the headings\". The original page stays the same, and the copy follows the rule. Mapped and conditional types work the same way: one original type goes in, a changed type comes out.",
+  "limit": "A photocopier makes real paper copies, but these types exist only while the compiler checks your code and disappear when the program runs."
+ },
+ "theory": [
+  {
+   "icon": "🔑",
+   "heading": "Reading types: `keyof`, `typeof`, indexed access and index signatures",
+   "paragraphs": [
+    "Often you already have an object, and you do not want to describe its shape a second time. TypeScript can read the type from the object itself.",
+    "The `typeof` type operator, used in a type position, gives you the type of a value. It is different from the JavaScript `typeof`, which returns a string at run time. The `keyof` operator turns an object type into a union (a choice between several types) of its key names.",
+    "An indexed access type reads the type of one property, written like `User[\"name\"]`. An index signature describes an object whose key names are not known in advance, such as a score for each student name."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "typescript",
+    "code": "const user = { id: 1, name: \"Asha\" };\n\ntype User = typeof user;              // { id: number; name: string }\ntype UserKey = keyof User;            // \"id\" | \"name\"\ntype NameType = User[\"name\"];         // string\ntype AnyValue = User[keyof User];     // string | number\n\n// index signature: any number of string keys, all values numbers\ntype Scores = { [studentName: string]: number };"
+   },
+   "points": [
+    {
+     "term": "`keyof T`",
+     "text": "Produces a union of the property names of `T`, so a function can accept only keys that really exist."
+    },
+    {
+     "term": "`typeof value`",
+     "text": "In a type position, copies the type TypeScript has already worked out for a variable."
+    },
+    {
+     "term": "Indexed access `T[K]`",
+     "text": "Looks up the type stored under key `K`; `K` can be a union, which gives a union of results."
+    },
+    {
+     "term": "Index signature",
+     "text": "Written `[key: string]: number`, it allows any key of that type, and every value must match."
+    }
+   ],
+   "table": null,
+   "callouts": [
+    {
+     "type": "info",
+     "text": "Types are erased when TypeScript compiles to JavaScript. `keyof` and indexed access cost nothing at run time."
+    }
+   ]
+  },
+  {
+   "icon": "🧬",
+   "heading": "Mapped types and template literal types",
+   "paragraphs": [
+    "A mapped type loops over the keys of a type and builds a new object type. It looks like `{ [K in keyof T]: ... }`. Here `K` stands for each key in turn, like the variable in a `for` loop.",
+    "You can add or remove modifiers while mapping. Add `readonly` to lock every property. Add `?` to make every property optional. Write `-?` to make them all required again. TypeScript's built-in `Partial`, `Readonly` and `Required` are mapped types written this way.",
+    "A template literal type builds string types with the same backtick syntax you know from template strings. If the parts are unions, you get every combination. Inside a mapped type, `as` after the key lets you rename each key, such as turning `title` into `getTitle`."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "typescript",
+    "code": "type Product = { id: number; title: string };\n\ntype Locked = { readonly [K in keyof Product]: Product[K] };\ntype Draft<T> = { [K in keyof T]?: T[K] };   // every field optional\n\n// rename keys with `as` and a template literal type\ntype Getters<T> = {\n  [K in keyof T as `get${Capitalize<string & K>}`]: () => T[K];\n};\n// Getters<Product> = { getId: () => number; getTitle: () => string }\n\ntype Route = `/api/${\"users\" | \"posts\"}`;     // \"/api/users\" | \"/api/posts\""
+   },
+   "points": [
+    {
+     "term": "`[K in keyof T]`",
+     "text": "The core of a mapped type: visit each key of `T` and decide the new property type."
+    },
+    {
+     "term": "Modifiers",
+     "text": "`readonly`, `?`, `-readonly` and `-?` switch those flags on or off for every property at once."
+    },
+    {
+     "term": "Key remapping",
+     "text": "`as` inside the brackets changes the key name, or drops a key by mapping it to `never`."
+    },
+    {
+     "term": "Template literal types",
+     "text": "Glue string types together; unions in the parts multiply into all combinations."
+    }
+   ],
+   "table": null,
+   "callouts": []
+  },
+  {
+   "icon": "❓",
+   "heading": "Conditional types and `infer`",
+   "paragraphs": [
+    "A conditional type chooses between two types, like the `? :` operator does for values. It reads `T extends U ? X : Y`, which means: if `T` fits inside `U`, use `X`, otherwise use `Y`.",
+    "The `infer` keyword lets you capture a piece of a type while checking it. You write `infer U` inside the `extends` part, and TypeScript fills in `U` for you. It is how you pull out the element type of an array, or the return type of a function.",
+    "When you give a conditional type a union, TypeScript checks each member separately and joins the results. This is called distribution. It is why a type like `NonNullable` can remove `null` from a union."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "typescript",
+    "code": "type IsString<T> = T extends string ? \"yes\" : \"no\";\ntype A = IsString<string>;   // \"yes\"\ntype B = IsString<number>;   // \"no\"\n\n// infer: capture the element type of an array\ntype ElementOf<T> = T extends (infer U)[] ? U : never;\ntype C = ElementOf<string[]>;   // string\n\n// infer: capture what a function returns\ntype Result<T> = T extends (...args: never[]) => infer R ? R : never;\ntype D = Result<() => number>;  // number"
+   },
+   "points": [
+    {
+     "term": "`T extends U ? X : Y`",
+     "text": "Picks `X` when `T` is assignable to `U`, otherwise `Y`; the check happens at compile time."
+    },
+    {
+     "term": "`infer`",
+     "text": "Declares a type variable inside the `extends` clause that TypeScript solves from the matching shape."
+    },
+    {
+     "term": "Distribution",
+     "text": "A bare type parameter checked against a union is split, checked one by one, and recombined."
+    },
+    {
+     "term": "`never`",
+     "text": "The empty type, often used as the \"nothing matches\" branch of a conditional type."
+    }
+   ],
+   "table": null,
+   "callouts": [
+    {
+     "type": "info",
+     "text": "Conditional types are powerful, but readers find them hard. Reach for them when a plain union or a generic would not do the job."
+    }
+   ]
+  },
+  {
+   "icon": "🧭",
+   "heading": "Discriminated unions and exhaustive checks with `never`",
+   "paragraphs": [
+    "Many programs deal with things that come in several shapes: a loading state, a success state, an error state. A discriminated union models this. Every member has the same property, the discriminant, holding a different literal value such as `\"circle\"` or `\"square\"`.",
+    "When you check the discriminant in an `if` or `switch`, TypeScript narrows the type, so inside each branch it knows exactly which members' properties are available.",
+    "You can ask the compiler to prove you handled every case. In the `default` branch, assign the value to a variable of type `never`. If you later add a new member and forget to handle it, that assignment becomes a compile error. This is called an exhaustive check."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "typescript",
+    "code": "type Shape =\n  | { kind: \"circle\"; radius: number }\n  | { kind: \"square\"; size: number };\n\nfunction area(shape: Shape): number {\n  switch (shape.kind) {\n    case \"circle\":\n      return Math.PI * shape.radius ** 2;   // radius is available here\n    case \"square\":\n      return shape.size ** 2;               // size is available here\n    default: {\n      const unreachable: never = shape;     // error if a kind is missing\n      return unreachable;\n    }\n  }\n}"
+   },
+   "points": [
+    {
+     "term": "Discriminant",
+     "text": "A shared property with a literal type, like `kind` or `status`, that tells the members apart."
+    },
+    {
+     "term": "Narrowing",
+     "text": "Checking the discriminant makes TypeScript treat the value as one specific member inside that branch."
+    },
+    {
+     "term": "Exhaustive check",
+     "text": "Assigning the leftover value to `never` fails to compile when a case is unhandled."
+    },
+    {
+     "term": "Why it beats optional fields",
+     "text": "Impossible combinations, such as an error message on a success state, cannot be written."
+    }
+   ],
+   "table": null,
+   "callouts": []
+  },
+  {
+   "icon": "🛠️",
+   "heading": "Assertions, `as const`, `satisfies`, assertion functions and overloads",
+   "paragraphs": [
+    "Sometimes you know more than the compiler does. A type assertion tells TypeScript to trust you. It changes only what the compiler believes, and does not convert or check the value at run time.",
+    "Other tools in this group help the compiler learn more, rather than overruling it. They keep your types narrow and precise, and let one function describe several call shapes."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "typescript",
+    "code": "// as and ! (you promise; nothing is checked)\nconst box = document.querySelector(\"#name\") as HTMLInputElement;\nconst title = document.getElementById(\"title\")!;   // not null\n\n// as const: freeze to the narrowest literal types\nconst roles = [\"admin\", \"user\"] as const;           // readonly [\"admin\", \"user\"]\n\n// satisfies: check against a type, keep the precise type\nconst palette = { red: [255, 0, 0], blue: \"#00f\" } satisfies Record<string, string | number[]>;\n\n// assertion function: throws, or tells TypeScript the value's type\nfunction assertString(value: unknown): asserts value is string {\n  if (typeof value !== \"string\") throw new Error(\"Not a string\");\n}\n\n// function overloads: several signatures, one implementation\nfunction toList(x: string): string[];\nfunction toList(x: number): number[];\nfunction toList(x: string | number): (string | number)[] {\n  return [x];\n}"
+   },
+   "points": [
+    {
+     "term": "`as` and `!`",
+     "text": "`value as Type` overrides the compiler; a trailing `!` says \"this is not null or undefined\". Both can hide real bugs."
+    },
+    {
+     "term": "`as const`",
+     "text": "Makes an object or array read-only with literal types, so `\"admin\"` stays `\"admin\"` and not `string`."
+    },
+    {
+     "term": "`satisfies`",
+     "text": "Checks a value against a type, catching typos, without widening the value's own more precise type."
+    },
+    {
+     "term": "Assertion function",
+     "text": "Its signature `asserts value is string` means: if the call returns, TypeScript treats `value` as a string."
+    },
+    {
+     "term": "Function overloads",
+     "text": "Several signatures describe which argument types give which result; only the last, implementation signature has a body."
+    }
+   ],
+   "table": null,
+   "callouts": [
+    {
+     "type": "warn",
+     "text": "Prefer narrowing with `if` checks over `as` and `!`. If the value is not what you promised, you get a crash at run time, not a compile error."
+    }
+   ]
+  },
+  {
+   "icon": "📄",
+   "heading": "Declaration files, `@types/*`, `paths`, project references and ESLint",
+   "paragraphs": [
+    "Plain JavaScript libraries carry no types. A declaration file, with the ending `.d.ts`, holds only type information and no running code. It tells TypeScript what a library's functions accept and return. The `declare` keyword says \"this exists somewhere else, trust this description\".",
+    "For popular libraries, the community publishes declarations as `@types/*` packages, such as `@types/node`. Install one with npm and TypeScript finds it automatically. Module augmentation lets you add to an existing module or to global types such as `Window`, by reopening it with `declare module` or `declare global`.",
+    "Two `tsconfig` features help larger projects. `paths` creates import aliases, so you write `@app/utils` instead of `../../../utils`. Project references split a big project into smaller ones that build in order and only rebuild what changed. Finally, ESLint with the typescript-eslint plugin checks style and risky patterns the compiler allows, such as unneeded `any` or non-null assertions."
+   ],
+   "steps": [],
+   "syntax": {
+    "lang": "typescript",
+    "code": "// legacy-lib.d.ts : describe an untyped library\ndeclare module \"legacy-lib\" {\n  export function greet(name: string): string;\n}\n\n// augment.d.ts : add to an existing type (a file needs an import or export)\nexport {};\ndeclare global {\n  interface Window {\n    appVersion: string;\n  }\n}\n\n// tsconfig.json (inside compilerOptions): \"paths\": { \"@app/*\": [\"src/*\"] }\n// tsconfig.json (top level): \"references\": [{ \"path\": \"./shared\" }]"
+   },
+   "points": [
+    {
+     "term": "`.d.ts` file",
+     "text": "Contains declarations only; it is erased and never turns into JavaScript."
+    },
+    {
+     "term": "`@types/*` packages",
+     "text": "Community-made type declarations for JavaScript libraries, installed as development dependencies."
+    },
+    {
+     "term": "`declare` and module augmentation",
+     "text": "`declare` describes something that exists elsewhere; augmentation extends an existing module or global type."
+    },
+    {
+     "term": "`paths`",
+     "text": "Maps import aliases to folders; your bundler or runtime must also understand the alias."
+    },
+    {
+     "term": "Project references",
+     "text": "Link several `tsconfig` projects, each marked `composite`, for faster and ordered builds."
+    }
+   ],
+   "table": null,
+   "callouts": []
+  }
+ ],
+ "key_terms": [
+  {
+   "term": "keyof",
+   "def": "A type operator that turns an object type into a union of its property names."
+  },
+  {
+   "term": "Indexed access type",
+   "def": "A type written `T[K]` that looks up the type of property `K` in `T`."
+  },
+  {
+   "term": "Mapped type",
+   "def": "A type that loops over the keys of another type to build a new object type."
+  },
+  {
+   "term": "Conditional type",
+   "def": "A type that picks one of two types depending on whether a check with `extends` passes."
+  },
+  {
+   "term": "Discriminated union",
+   "def": "A union of object types that share a literal-valued property used to tell them apart."
+  },
+  {
+   "term": "Type assertion",
+   "def": "A way to tell the compiler a value has a certain type, without any run-time check."
+  },
+  {
+   "term": "Declaration file",
+   "def": "A `.d.ts` file that describes the types of code written elsewhere, without any running code."
+  },
+  {
+   "term": "Module augmentation",
+   "def": "Reopening an existing module or global type to add new declarations to it."
+  }
+ ],
+ "visual": {
+  "title": "How a type is transformed",
+  "caption": "A type goes through an operator and comes out as a new type, all before your code runs.",
+  "nodes": [
+   {
+    "kind": "src",
+    "label": "Source type",
+    "sub": "Product: id, title, price"
+   },
+   {
+    "kind": "proc",
+    "label": "Type operator",
+    "sub": "keyof, mapped, conditional"
+   },
+   {
+    "kind": "out",
+    "label": "New type",
+    "sub": "Draft: all fields optional"
+   }
+  ],
+  "text_version": "[Source type]  --->  [Type operator]  --->  [New type]\n Product              keyof / mapped /        Draft<Product>\n {id,title,price}     conditional             {id?,title?,price?}",
+  "how_to_see": "Open the TS Playground and paste a type alias such as `type K = keyof Product`. Hover over the name to see the resolved type, or add `// ^?` under a line and the Playground prints the type there. Paste your code into the TS AST Viewer to see how the compiler reads a mapped or conditional type as a tree."
+ },
+ "checkpoint": {
+  "q": "Why would you write `type Draft<T> = { [K in keyof T]?: T[K] }` instead of copying a `Product` type and adding `?` to each field?",
+  "a": "A mapped type derives the new type from the original, so when `Product` gains or loses a field, `Draft` updates automatically. Copying means two types to maintain and a risk that they drift apart. It also works for any type, not only `Product`, because `T` is a generic parameter."
+ }
+}

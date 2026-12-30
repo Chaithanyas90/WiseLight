@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 9 Day 7 — JSON &amp; CSV at Scale | CDE Platform</title>
+<link rel="stylesheet" href="../assets/css/main.css?v=10">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb">
+    <a href="../index.html">🏠</a><span class="sep">›</span>
+      <a href="index.html">Phase 9 &mdash; Lakehouse &amp; Modern Data Storage</a> <span>&#8250;</span>
+    <span class="current">Day 7</span>
+    </div>
+    <div class="topbar-right">
+      <button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-09" data-day="day-07">○ Mark as Complete</button>
+      <button class="btn btn-sm" id="themeToggle">Theme</button>
+    </div>
+  </div>
+
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 7 of 8</span></div>
+      <div class="meta-item">⏱️ <span>~90 min</span></div>
+      <div class="meta-item">🎯 <span>Intermediate</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 7 — JSON &amp; CSV at Scale &mdash; Ingestion Pitfalls &amp; Quality Implications</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Understand what goes wrong when text formats meet production scale, and build robust ingestion strategies that handle schema drift, malformed records, and small-file problems.</p>
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+    </div>
+
+<div class="tab-pane active" id="objectives">
+    <div class="card">
+      <h2>Learning Objectives</h2>
+      <ul>
+        <li>Identify at least 6 common CSV ingestion pitfalls at production scale</li>
+        <li>Explain why nested JSON structures cause row count explosion and how to flatten them safely</li>
+        <li>Distinguish JSONL (newline-delimited JSON) from JSON arrays and explain the streaming advantage</li>
+        <li>Compare schema inference risks vs explicit schema enforcement for CSV and JSON</li>
+        <li>Implement a robust CSV reader with explicit schema, bad-record handling, and quarantine</li>
+        <li>Build a nested JSON flattener that handles missing fields, arrays, and schema drift</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- THEORY -->
+  <div class="tab-pane" id="theory">
+    <div class="section-block">
+      <h2>Why Text Formats Fail at Scale</h2>
+      <p>CSV and JSON are convenient at small scale &mdash; human-readable, widely supported, easy to generate. At production scale (billions of rows, hundreds of daily files, evolving upstream schemas), they become a reliability and performance hazard without careful engineering.</p>
+      <div class="callout info">
+        <strong>The core problem:</strong> Neither CSV nor JSON carries a formal schema contract. The consumer has no way to know what types, fields, or structure to expect without actually reading the data &mdash; and what it reads today may differ from what it reads tomorrow.
+      </div>
+    </div>
+
+    <div class="section-block">
+      <h2>CSV Pitfalls at Scale</h2>
+      <p><strong>1. No native schema:</strong> Every CSV reader must guess or be told the types. Schema inference reads the entire file (or a sample) before processing, adding latency and risk of wrong guesses.</p>
+      <p><strong>2. Delimiter ambiguity:</strong> Commas in string values break parsers unless properly quoted. Non-standard delimiters (semicolons, pipes, tabs) require explicit configuration &mdash; a wrong delimiter produces one giant column with no error.</p>
+      <p><strong>3. Quoting issues:</strong> Embedded newlines inside quoted fields create multi-line records that most line-based readers fail to parse. Inconsistent quoting between files from the same source is a common upstream problem.</p>
+      <p><strong>4. No null vs empty distinction:</strong> CSV cannot distinguish between a null field and an empty string. Both become NULL in Spark, causing silent data quality issues downstream.</p>
+      <p><strong>5. Header row instability:</strong> Sources may change column order, add columns in the middle, or change column names. Schema inference respects the header but produces different column names across file generations.</p>
+      <p><strong>6. Type inference errors:</strong> Leading zeros in numeric-looking fields (e.g., ZIP codes: 07030) are silently stripped. Date columns parsed as strings in one batch and as dates in another cause type conflicts in Delta tables.</p>
+      <div class="callout warn">
+        <strong>At scale:</strong> Schema inference on 10,000 CSV files triggers one full scan of each file before processing begins. For a 1 TB dataset this means 1 TB of reads just to infer the schema &mdash; then another 1 TB to actually process it.
+      </div>
+    </div>
+
+    <div class="section-block">
+      <h2>JSON Pitfalls at Scale</h2>
+      <p><strong>1. Nested structure explosion:</strong> Flattening a JSON object with arrays inside creates a Cartesian product &mdash; one JSON record with 10 nested items becomes 10 rows. A 1 TB JSON dataset can produce 5&ndash;20 TB of flattened data.</p>
+      <p><strong>2. Schema inference on complex JSON:</strong> Spark&apos;s JSON schema inference samples the dataset but infers complex nested types incorrectly when fields are optional or heterogeneous &mdash; structs become strings silently.</p>
+      <p><strong>3. Schema drift:</strong> The upstream API adds a new nested field. Spark&apos;s inference produces different struct definitions for old and new files. Merging them works for additive changes but breaks for type changes.</p>
+      <p><strong>4. Null vs missing field:</strong> In JSON, <code>{"key": null}</code> and <code>{}</code> (key absent) both map to NULL in DataFrame parsers &mdash; but they may have different business meanings.</p>
+      <p><strong>5. JSON array files (not JSONL):</strong> A file containing one large JSON array must be fully loaded into memory before parsing. A 50 GB JSON array file requires 50 GB of heap &mdash; a common OOM pattern.</p>
+      <div class="callout info">
+        <strong>JSONL (JSON Lines):</strong> Each line is a self-contained, complete JSON object. Spark reads JSONL line by line &mdash; constant memory usage regardless of file size. Always prefer JSONL over JSON arrays for large files and streaming outputs.
+      </div>
+      <p><strong>6. Small file problem:</strong> Streaming JSON pipelines (Kafka &rarr; S3) produce millions of tiny files. Each small file is a separate Spark task with full task overhead. Reading 1 million 5 KB files is 100x slower than reading 1,000 files of 5 MB each containing the same data.</p>
+    </div>
+
+    <div class="section-block">
+      <h2>Schema Inference vs Explicit Schema</h2>
+      <table class="comparison-table">
+        <thead><tr><th>Dimension</th><th>Schema Inference</th><th>Explicit Schema</th></tr></thead>
+        <tbody>
+          <tr><td>Setup effort</td><td>None &mdash; automatic</td><td>High &mdash; define upfront</td></tr>
+          <tr><td>Performance</td><td>Slow (full scan to infer)</td><td>Fast (no pre-scan needed)</td></tr>
+          <tr><td>Type accuracy</td><td>Best guess &mdash; often wrong</td><td>Exact &mdash; you define it</td></tr>
+          <tr><td>Schema drift behavior</td><td>Silently changes types</td><td>Fails loudly on mismatch</td></tr>
+          <tr><td>Error detection</td><td>Post-hoc (wrong types silently)</td><td>Upfront (parser rejects bad rows)</td></tr>
+          <tr><td>Best for</td><td>Dev/exploration only</td><td>All production pipelines</td></tr>
+        </tbody>
+      </table>
+      <div class="callout warn">
+        <strong>Rule:</strong> Never use schema inference in production. Always define an explicit schema in production pipelines.
+      </div>
+    </div>
+
+    <div class="section-block">
+      <h2>Bad Record Handling Modes</h2>
+      <ul>
+        <li><code>PERMISSIVE</code> (default) &mdash; parses what it can; puts malformed records in a <code>_corrupt_record</code> column. Silently continues.</li>
+        <li><code>DROPMALFORMED</code> &mdash; silently drops records that can&apos;t be parsed. Data loss with no visibility &mdash; dangerous.</li>
+        <li><code>FAILFAST</code> &mdash; throws an exception on the first malformed record. Good for discovery; too strict for production.</li>
+      </ul>
+      <div class="callout tip">
+        <strong>Production pattern:</strong> Use <code>PERMISSIVE</code> + capture the <code>_corrupt_record</code> column. Write rows where <code>_corrupt_record IS NOT NULL</code> to a quarantine table. Visibility without stopping the pipeline.
+      </div>
+    </div>
+
+    <div class="section-block">
+      <h2>Flattening Nested JSON Safely</h2>
+      <ul>
+        <li><code>from_json(col, schema)</code> &mdash; parse a JSON string column into a struct using an explicit schema</li>
+        <li><code>struct.field_name</code> &mdash; access struct fields after parsing</li>
+        <li><code>explode(array_col)</code> &mdash; expand an array column into multiple rows</li>
+        <li><code>explode_outer(array_col)</code> &mdash; same but keeps rows where array is null/empty</li>
+        <li><code>col("struct.*")</code> &mdash; expand all struct fields into top-level columns at once</li>
+      </ul>
+      <div class="callout warn">
+        <strong>Watch the cardinality:</strong> If a JSON record has an array with 100 items and you explode it, you get 100 rows. Understand your data cardinality before exploding arrays.
+      </div>
+    </div>
+
+    <div class="section-block">
+      <h2>Small File Problem &mdash; Causes and Solutions</h2>
+      <table class="comparison-table">
+        <thead><tr><th>Cause</th><th>Effect</th><th>Solution</th></tr></thead>
+        <tbody>
+          <tr><td>Streaming writes (1 file/sec)</td><td>Millions of tiny files, slow reads</td><td>Compact with OPTIMIZE or Auto Optimize</td></tr>
+          <tr><td>Over-partitioned writes</td><td>Thousands of partitions each with tiny files</td><td>Reduce partition cardinality</td></tr>
+          <tr><td>coalesce(1) on large data</td><td>One giant file, no parallelism on read</td><td>Let Spark choose or use repartition(N)</td></tr>
+          <tr><td>Many small source JSON files</td><td>One Spark task per file, high overhead</td><td>Use Auto Loader with file merging</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- VISUAL -->
+  <div class="tab-pane" id="visual">
+    <div class="card">
+      <h2>JSON Array vs JSONL</h2>
+      <div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:16px;">
+        <div style="flex:1;min-width:240px;">
+          <div style="background:#78350f;border-radius:8px;padding:14px;margin-bottom:8px;">
+            <div style="color:#fbbf24;font-weight:700;margin-bottom:8px;">&#10060; JSON Array (bad for large files)</div>
+            <div style="background:#0f172a;border-radius:6px;padding:12px;font-family:monospace;font-size:0.8rem;color:#94a3b8;line-height:1.8;">
+              [<br>
+              &nbsp;&nbsp;{"id":1,"name":"Alice"},<br>
+              &nbsp;&nbsp;{"id":2,"name":"Bob"},<br>
+              &nbsp;&nbsp;...<br>
+              &nbsp;&nbsp;{"id":N,"name":"Zara"}<br>
+              ]
+            </div>
+          </div>
+          <div style="color:#f87171;font-size:0.82rem;padding:8px;">Must load entire array into memory before parsing. A 50 GB file = 50 GB heap needed.</div>
+        </div>
+        <div style="flex:1;min-width:240px;">
+          <div style="background:#14532d;border-radius:8px;padding:14px;margin-bottom:8px;">
+            <div style="color:#34d399;font-weight:700;margin-bottom:8px;">&#10003; JSONL / JSON Lines (streaming-friendly)</div>
+            <div style="background:#0f172a;border-radius:6px;padding:12px;font-family:monospace;font-size:0.8rem;color:#94a3b8;line-height:1.8;">
+              {"id":1,"name":"Alice"}<br>
+              {"id":2,"name":"Bob"}<br>
+              ...<br>
+              {"id":N,"name":"Zara"}
+            </div>
+          </div>
+          <div style="color:#34d399;font-size:0.82rem;padding:8px;">One line = one record. Spark reads line by line &mdash; constant memory regardless of file size.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Nested JSON Flatten Flow</h2>
+      <div style="background:#0f172a;border-radius:10px;padding:20px;margin-top:12px;overflow-x:auto;">
+        <div style="display:flex;align-items:flex-start;gap:16px;min-width:600px;">
+          <div style="background:#1e3a5f;border-radius:8px;padding:14px;min-width:200px;">
+            <div style="color:#60a5fa;font-weight:700;margin-bottom:8px;">Raw JSON Record</div>
+            <div style="font-family:monospace;font-size:0.75rem;color:#94a3b8;line-height:1.8;">
+              {<br>
+              &nbsp;"order_id": "O1",<br>
+              &nbsp;"user": {<br>
+              &nbsp;&nbsp;"id": "U1",<br>
+              &nbsp;&nbsp;"tier": "Gold"<br>
+              &nbsp;},<br>
+              &nbsp;"items": [<br>
+              &nbsp;&nbsp;{"sku":"A","qty":2},<br>
+              &nbsp;&nbsp;{"sku":"B","qty":1}<br>
+              &nbsp;]<br>
+              }
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:1.5rem;color:#fbbf24;padding-top:40px;">&rarr;</div>
+          <div style="background:#1e293b;border-radius:8px;padding:14px;min-width:180px;">
+            <div style="color:#fbbf24;font-weight:700;margin-bottom:8px;">After Struct Flatten</div>
+            <div style="font-family:monospace;font-size:0.75rem;color:#94a3b8;line-height:1.8;">
+              order_id = "O1"<br>
+              user_id  = "U1"<br>
+              user_tier= "Gold"<br>
+              items    = [{A,2},{B,1}]<br>
+              <span style="color:#6b7280;">(still 1 row)</span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:1.5rem;color:#fbbf24;padding-top:40px;">&rarr;</div>
+          <div style="background:#065f46;border-radius:8px;padding:14px;min-width:180px;">
+            <div style="color:#34d399;font-weight:700;margin-bottom:8px;">After explode(items)</div>
+            <div style="font-family:monospace;font-size:0.75rem;color:#a7f3d0;line-height:1.8;">
+              Row 1: O1 | U1 | Gold | A | 2<br>
+              Row 2: O1 | U1 | Gold | B | 1<br>
+              <span style="color:#6ee7b7;">(2 rows from 1 JSON)</span>
+            </div>
+          </div>
+        </div>
+        <div style="text-align:center;margin-top:12px;color:#6b7280;font-size:0.82rem;">Always understand array cardinality before exploding &mdash; a 100-item array per record = 100x row expansion</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>CSV Common Pitfalls Map</h2>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px;">
+        <div style="background:#450a0a;border-radius:8px;padding:12px;">
+          <div style="color:#f87171;font-weight:700;font-size:0.85rem;">Delimiter Ambiguity</div>
+          <div style="font-family:monospace;font-size:0.75rem;color:#94a3b8;margin-top:6px;">name,city<br>"John, Jr",London  &larr; OK<br>John, Jr,London   &larr; BROKEN<br>(reads as 3 columns)</div>
+        </div>
+        <div style="background:#450a0a;border-radius:8px;padding:12px;">
+          <div style="color:#f87171;font-weight:700;font-size:0.85rem;">Type Inference Error</div>
+          <div style="font-family:monospace;font-size:0.75rem;color:#94a3b8;margin-top:6px;">zip_code<br>07030  &larr; inferred as int<br>07030  &rarr; stored as 7030<br>(leading zero lost!)</div>
+        </div>
+        <div style="background:#450a0a;border-radius:8px;padding:12px;">
+          <div style="color:#f87171;font-weight:700;font-size:0.85rem;">Null vs Empty</div>
+          <div style="font-family:monospace;font-size:0.75rem;color:#94a3b8;margin-top:6px;">id,name,email<br>1,,      &larr; empty / null?<br>2,"",    &larr; empty string<br>Both become NULL in Spark!</div>
+        </div>
+        <div style="background:#450a0a;border-radius:8px;padding:12px;">
+          <div style="color:#f87171;font-weight:700;font-size:0.85rem;">Header Instability</div>
+          <div style="font-family:monospace;font-size:0.75rem;color:#94a3b8;margin-top:6px;">Jan: id,name,amount<br>Feb: id,amount,name &larr; reordered!<br>Spark reads by position<br>&rarr; amount becomes name!</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CODE -->
+  <div class="tab-pane" id="code">
+    <div class="section-block">
+      <h3>Example 1 &mdash; CSV Ingestion Pitfalls &amp; Fixes (Simple)</h3>
+      <p>Demonstrate common CSV failures with schema inference and show the explicit schema fix.</p>
+      <div class="code-block"><pre>from pyspark.sql import SparkSession
+from pyspark.sql.types import (
+    StructType, StructField, IntegerType,
+    StringType, DoubleType
+)
+import os
+
+spark = SparkSession.builder.appName("CSVPitfalls").getOrCreate()
+
+# Write a CSV file with common pitfalls
+os.makedirs("/tmp/pitfalls", exist_ok=True)
+csv_rows = [
+    "order_id,customer,amount,zip_code,date",
+    "1,Alice,99.99,07030,2024-01-15",
+    '2,"Bob, Jr.",150.00,10001,2024-01-16',
+    "3,Carol,,02139,invalid-date",
+    "4,Dave,200.50,90210,2024-01-17",
+    "5,,75.00,30301,2024-01-18",
+]
+with open("/tmp/pitfalls/orders.csv","w") as f:
+    f.write("\n".join(csv_rows))
+
+# --- BAD: schema inference ---
+print("=== Schema Inference (BAD) ===")
+df_infer = spark.read \
+    .option("header","true") \
+    .option("inferSchema","true") \
+    .csv("/tmp/pitfalls/orders.csv")
+df_infer.printSchema()
+df_infer.show()
+# zip_code inferred as integer &rarr; 07030 becomes 7030!
+
+# --- GOOD: explicit schema ---
+print("\n=== Explicit Schema (GOOD) ===")
+schema = StructType([
+    StructField("order_id",  IntegerType(), True),
+    StructField("customer",  StringType(),  True),
+    StructField("amount",    DoubleType(),  True),
+    StructField("zip_code",  StringType(),  True), # String preserves leading zeros
+    StructField("date",      StringType(),  True), # String then cast explicitly
+    StructField("_corrupt_record", StringType(), True),
+])
+
+df_ok = spark.read \
+    .schema(schema) \
+    .option("header","true") \
+    .option("mode","PERMISSIVE") \
+    .option("columnNameOfCorruptRecord","_corrupt_record") \
+    .csv("/tmp/pitfalls/orders.csv")
+
+df_ok.show()
+print("ZIP code row 1:", df_ok.filter("order_id=1").first()["zip_code"])</pre></div>
+      <div class="output-block"><pre>=== Schema Inference (BAD) ===
+root
+ |-- zip_code: integer   &lt;-- inferred as int!
+
+|  1|   Alice| 99.99|    7030|2024-01-15|  &lt;-- 07030 &rarr; 7030!
+
+=== Explicit Schema (GOOD) ===
++--------+---------+------+--------+----------+
+|order_id| customer|amount|zip_code|      date|
++--------+---------+------+--------+----------+
+|       1|    Alice| 99.99|   07030|2024-01-15|   &lt;-- preserved!
+|       2| Bob, Jr.| 150.0|   10001|2024-01-16|
+|       3|    Carol|  null|   02139|invalid-d.|
+|       4|     Dave| 200.5|   90210|2024-01-17|
+|       5|     null|  75.0|   30301|2024-01-18|
++--------+---------+------+--------+----------+
+
+ZIP code row 1: 07030</pre></div>
+    </div>
+
+    <div class="section-block">
+      <h3>Example 2 &mdash; Nested JSON Flattening (Intermediate)</h3>
+      <p>Parse and flatten a nested JSON structure with struct fields and arrays, using explicit schema throughout.</p>
+      <div class="code-block"><pre>from pyspark.sql.functions import col, explode_outer
+from pyspark.sql.types import (
+    StructType, StructField, StringType,
+    IntegerType, ArrayType, DoubleType
+)
+import json, os
+
+# Write JSONL events (one record per line)
+events = [
+    {"event_id":"E001","user":{"id":"U1","tier":"Gold"},
+     "items":[{"sku":"A1","qty":2,"price":10.0},{"sku":"A2","qty":1,"price":5.0}]},
+    {"event_id":"E002","user":{"id":"U2","tier":"Silver"},
+     "items":[{"sku":"B1","qty":3,"price":8.0}]},
+    {"event_id":"E003","user":{"id":"U3","tier":"Bronze"},
+     "items":[]},   # empty array
+]
+os.makedirs("/tmp/nested", exist_ok=True)
+with open("/tmp/nested/events.jsonl","w") as f:
+    for e in events:
+        f.write(json.dumps(e) + "\n")
+
+# Explicit schema for nested structure
+item_schema = StructType([
+    StructField("sku",   StringType(),  True),
+    StructField("qty",   IntegerType(), True),
+    StructField("price", DoubleType(),  True),
+])
+event_schema = StructType([
+    StructField("event_id", StringType(), True),
+    StructField("user", StructType([
+        StructField("id",   StringType(), True),
+        StructField("tier", StringType(), True),
+    ]), True),
+    StructField("items", ArrayType(item_schema), True),
+])
+
+df = spark.read.schema(event_schema).json("/tmp/nested/events.jsonl")
+
+# Flatten struct, then explode array
+df_flat = df \
+    .withColumn("user_id",   col("user.id")) \
+    .withColumn("user_tier", col("user.tier")) \
+    .drop("user") \
+    .withColumn("item", explode_outer("items")) \
+    .drop("items") \
+    .withColumn("sku",   col("item.sku")) \
+    .withColumn("qty",   col("item.qty")) \
+    .withColumn("price", col("item.price")) \
+    .drop("item")
+
+df_flat.show()
+print(f"Input: {df.count()} records  |  Output: {df_flat.count()} rows")</pre></div>
+      <div class="output-block"><pre>+--------+-------+---------+----+----+-----+
+|event_id|user_id|user_tier| sku| qty|price|
++--------+-------+---------+----+----+-----+
+|    E001|     U1|     Gold|  A1|   2| 10.0|
+|    E001|     U1|     Gold|  A2|   1|  5.0|
+|    E002|     U2|   Silver|  B1|   3|  8.0|
+|    E003|     U3|   Bronze|null|null| null|  &lt;-- kept by explode_outer
++--------+-------+---------+----+----+-----+
+
+Input: 3 records  |  Output: 4 rows</pre></div>
+    </div>
+
+    <div class="section-block">
+      <h3>Example 3 &mdash; JSONL Bad Record Quarantine (Advanced)</h3>
+      <p>Production-grade JSONL reader that captures malformed records to a quarantine table instead of dropping or failing.</p>
+      <div class="code-block"><pre>from pyspark.sql.functions import col, current_timestamp, lit
+from pyspark.sql.types import (
+    StructType, StructField, StringType, DoubleType
+)
+import os
+
+# JSONL with some malformed records
+jsonl_rows = [
+    '{"order_id":"O001","amount":99.99,"status":"PENDING"}',
+    '{"order_id":"O002","amount":150.00,"status":"SHIPPED"}',
+    '{BROKEN JSON LINE}',
+    '{"order_id":"O004","amount":null,"status":"PENDING"}',
+    '{"order_id":"O005","amount":200.50}',
+    'NOT_JSON_AT_ALL',
+]
+os.makedirs("/tmp/jsonl", exist_ok=True)
+with open("/tmp/jsonl/orders.jsonl","w") as f:
+    f.write("\n".join(jsonl_rows))
+
+# Schema includes _corrupt_record capture column
+good_schema = StructType([
+    StructField("order_id",        StringType(), True),
+    StructField("amount",          DoubleType(), True),
+    StructField("status",          StringType(), True),
+    StructField("_corrupt_record", StringType(), True),
+])
+
+df = spark.read \
+    .schema(good_schema) \
+    .option("mode","PERMISSIVE") \
+    .option("columnNameOfCorruptRecord","_corrupt_record") \
+    .json("/tmp/jsonl/orders.jsonl")
+
+df_good = df.filter(col("_corrupt_record").isNull()).drop("_corrupt_record")
+df_bad  = df.filter(col("_corrupt_record").isNotNull()) \
+            .select("_corrupt_record") \
+            .withColumn("error_reason", lit("malformed_json")) \
+            .withColumn("ingested_at",  current_timestamp())
+
+print(f"Good records: {df_good.count()}")
+df_good.show()
+print(f"Quarantine records: {df_bad.count()}")
+df_bad.show(truncate=40)
+
+df_good.write.format("delta").mode("overwrite").save("/tmp/jsonl/orders_silver")
+df_bad.write.format("delta").mode("overwrite").save("/tmp/jsonl/quarantine")</pre></div>
+      <div class="output-block"><pre>Good records: 4
++--------+------+-------+
+|order_id|amount| status|
++--------+------+-------+
+|    O001| 99.99|PENDING|
+|    O002|150.00|SHIPPED|
+|    O004|  null|PENDING|
+|    O005|200.50|   null|   &lt;-- missing status = null (not quarantined)
++--------+------+-------+
+
+Quarantine records: 2
++----------------------------------------+-------------+
+|                      _corrupt_record   |error_reason |
++----------------------------------------+-------------+
+|                    {BROKEN JSON LINE}  |malformed_json|
+|                      NOT_JSON_AT_ALL   |malformed_json|
++----------------------------------------+-------------+</pre></div>
+    </div>
+
+    <div class="section-block">
+      <h3>Example 4 &mdash; Small File Compaction (Industry)</h3>
+      <p>Demonstrate the small file problem from streaming JSON writes and show how Delta OPTIMIZE fixes it.</p>
+      <div class="code-block"><pre>import json, os, time, glob
+
+# Simulate 20 micro-batch JSON files (as if from a Kafka consumer)
+json_dir = "/tmp/smallfiles/raw"
+os.makedirs(json_dir, exist_ok=True)
+for batch in range(1, 21):
+    path = f"{json_dir}/batch_{batch:03d}.jsonl"
+    records = [json.dumps({
+        "event_id": f"E{batch:03d}{i:04d}",
+        "type":     ["click","view","purchase"][i % 3],
+        "amount":   float(i * 1.5),
+    }) for i in range(100)]
+    with open(path,"w") as f:
+        f.write("\n".join(records))
+
+# Read all 20 small files
+t0 = time.time()
+df = spark.read.json(json_dir)
+count = df.count()
+t_read = int((time.time()-t0)*1000)
+print(f"Read 20 small files: {count} records in {t_read}ms")
+
+# Write to Delta (Bronze)
+df.write.format("delta").mode("overwrite").save("/tmp/smallfiles/delta")
+before = glob.glob("/tmp/smallfiles/delta/part-*.parquet")
+print(f"Delta files before OPTIMIZE: {len(before)}")
+
+# Compact with OPTIMIZE
+spark.sql("OPTIMIZE delta.`/tmp/smallfiles/delta`")
+after = glob.glob("/tmp/smallfiles/delta/part-*.parquet")
+print(f"Delta files after  OPTIMIZE: {len(after)}")
+
+t0 = time.time()
+spark.read.format("delta").load("/tmp/smallfiles/delta").count()
+t_after = int((time.time()-t0)*1000)
+print(f"Read time before OPTIMIZE: {t_read}ms")
+print(f"Read time after  OPTIMIZE: {t_after}ms")</pre></div>
+      <div class="output-block"><pre>Read 20 small files: 2000 records in 1840ms
+Delta files before OPTIMIZE: 20
+Delta files after  OPTIMIZE: 1     &lt;-- 20 files compacted to 1
+
+Read time before OPTIMIZE: 1840ms
+Read time after  OPTIMIZE:  380ms  &lt;-- ~5x faster after compaction</pre></div>
+    </div>
+  </div>
+
+  <!-- PRACTICE -->
+  <div class="tab-pane" id="practice">
+    <div class="card">
+      <h3>Exercise 1 &mdash; CSV Schema Enforcement</h3>
+      <p>Generate a CSV file with 5 known pitfalls: (1) delimiter in a quoted field, (2) ZIP code starting with 0, (3) empty vs null ambiguity, (4) invalid date in one row, (5) an extra column added halfway through. Write an explicit schema reader with PERMISSIVE mode. Verify that the ZIP code preserves its leading zero and that malformed rows are isolated in a quarantine table.</p>
+    </div>
+    <div class="card">
+      <h3>Exercise 2 &mdash; Nested JSON Pipeline</h3>
+      <p>Create 100 JSONL records representing e-commerce orders with nested structure: order header fields + a nested <code>customer</code> object (id, tier, country) + a nested <code>items</code> array (sku, quantity, unit_price). Flatten the customer struct and explode the items array. Verify total row count, that customers with no items still appear (use explode_outer), and that all fields are correctly typed.</p>
+    </div>
+    <div class="card">
+      <h3>Exercise 3 &mdash; Schema Drift Simulation</h3>
+      <p>Write JSONL V1 with fields: user_id, event, timestamp. Write V2 adding session_id and device. Write V3 renaming event to event_type (breaking change). Read V1+V2+V3 together with mergeSchema. Write a comment explaining how you would handle the V3 event&rarr;event_type rename in a production pipeline without data loss.</p>
+    </div>
+  </div>
+
+  <!-- ASSIGNMENTS -->
+  <div class="tab-pane" id="assignments">
+    <div class="card">
+      <div class="badge badge-green">&#127810; Mini Assignment</div>
+      <h3>Robust CSV Reader Function</h3>
+      <p>Build a CSV ingestion function that accepts a file path and returns (df_good, df_bad). It must: use an explicit schema, handle PERMISSIVE mode, capture corrupt records, add _ingest_ts and _source_file audit columns, and log row counts for both. Test it with a file containing at least 3 different error types.</p>
+    </div>
+    <div class="card">
+      <div class="badge badge-yellow">&#127809; Medium Assignment</div>
+      <h3>Streaming JSON Bronze Pipeline</h3>
+      <p>Simulate a Kafka-style streaming pipeline: write 50 JSONL files with 200 records each (total 10K events) in micro-batches. Each file has slightly different field presence (optional fields appear in some batches). Build a Bronze ingestion job that reads incrementally with explicit schema + mergeSchema=true for new optional fields, writes to Delta, and runs OPTIMIZE after all batches. Compare file count and query time before/after optimization.</p>
+    </div>
+    <div class="card">
+      <div class="badge badge-red">&#127808; Advanced Assignment</div>
+      <h3>Production JSON Ingestion with Full Error Handling</h3>
+      <p>Build a production-grade JSON ingestion system with: (1) explicit schema + _corrupt_record capture, (2) quarantine with error classification (malformed_json, type_mismatch, missing_required_field), (3) schema drift detection &mdash; if a new field appears that isn&apos;t in the schema, log it to a schema_drift_log table, (4) OPTIMIZE after every 10 batches, (5) a pipeline_run_log table recording rows_ingested, rows_quarantined, schema_drift_count, and run_duration per batch.</p>
+    </div>
+  </div>
+
+  <!-- QUIZ -->
+  <div class="tab-pane" id="quiz">
+    <div class="quiz-q">
+      <div class="quiz-num">1</div>
+      <div class="quiz-text">Your source CSV has a ZIP code column. After Spark reads it with schema inference, all ZIP codes starting with 0 (e.g., 07030) are stored as 7030. What is the root cause?</div>
+      <div class="quiz-opts">
+        <div class="quiz-opt" data-correct="false">A. Spark strips leading zeros as a bug in the CSV parser</div>
+        <div class="quiz-opt" data-correct="true">B. Schema inference guessed the column as IntegerType, which discards leading zeros</div>
+        <div class="quiz-opt" data-correct="false">C. The ZIP column needs NOT NULL to preserve leading zeros</div>
+        <div class="quiz-opt" data-correct="false">D. PERMISSIVE mode strips leading zeros from numeric-looking strings</div>
+      </div>
+    </div>
+    <div class="quiz-q">
+      <div class="quiz-num">2</div>
+      <div class="quiz-text">You have a JSON file where each event has an <code>items</code> array averaging 15 elements. After <code>explode(items)</code>, row count goes from 1M to 15M. What is this called and when is it a problem?</div>
+      <div class="quiz-opts">
+        <div class="quiz-opt" data-correct="false">A. Schema drift &mdash; the schema changes unexpectedly</div>
+        <div class="quiz-opt" data-correct="false">B. Small file problem &mdash; too many tiny rows</div>
+        <div class="quiz-opt" data-correct="true">C. Row explosion &mdash; a single source record produces many output rows; problematic when cardinality is much higher than expected or when joining after exploding</div>
+        <div class="quiz-opt" data-correct="false">D. Corrupt record issue &mdash; the parser created duplicate rows</div>
+      </div>
+    </div>
+    <div class="quiz-q">
+      <div class="quiz-num">3</div>
+      <div class="quiz-text">What Spark read mode should you use in production CSV/JSON ingestion to capture malformed records for investigation without stopping the pipeline?</div>
+      <div class="quiz-opts">
+        <div class="quiz-opt" data-correct="false">A. FAILFAST &mdash; stops immediately on any bad record</div>
+        <div class="quiz-opt" data-correct="false">B. DROPMALFORMED &mdash; silently removes bad records</div>
+        <div class="quiz-opt" data-correct="true">C. PERMISSIVE &mdash; captures malformed records in _corrupt_record while continuing</div>
+        <div class="quiz-opt" data-correct="false">D. STRICT &mdash; validates all fields against schema and logs mismatches</div>
+      </div>
+    </div>
+    <div class="quiz-q">
+      <div class="quiz-num">4</div>
+      <div class="quiz-text">What is the key difference between <code>explode()</code> and <code>explode_outer()</code>?</div>
+      <div class="quiz-opts">
+        <div class="quiz-opt" data-correct="false">A. explode() works on arrays; explode_outer() works on structs</div>
+        <div class="quiz-opt" data-correct="false">B. explode() is faster; explode_outer() is safer for production</div>
+        <div class="quiz-opt" data-correct="true">C. explode() drops rows where the array is null or empty; explode_outer() keeps them as a row with NULLs</div>
+        <div class="quiz-opt" data-correct="false">D. explode() flattens nested structs; explode_outer() only expands arrays</div>
+      </div>
+    </div>
+    <div class="quiz-q">
+      <div class="quiz-num">5</div>
+      <div class="quiz-text">A streaming JSON pipeline writes one small file per Kafka consumer poll (every 5 seconds), resulting in 17,280 files per day. What is the primary performance impact on downstream queries?</div>
+      <div class="quiz-opts">
+        <div class="quiz-opt" data-correct="false">A. JSON files cannot be read in parallel, causing sequential reads</div>
+        <div class="quiz-opt" data-correct="false">B. Each file must be decompressed separately, increasing CPU cost</div>
+        <div class="quiz-opt" data-correct="true">C. Each small file becomes a separate Spark task with full overhead, dramatically increasing scan time vs fewer large files</div>
+        <div class="quiz-opt" data-correct="false">D. Delta Lake cannot handle more than 10,000 files in a single table</div>
+      </div>
+    </div>
+    <div class="quiz-actions">
+      <button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+      <button class="btn btn-ghost" id="quizReset">Reset</button>
+    </div>
+    <div class="quiz-result" id="quizResult"></div>
+  </div>
+
+  <!-- ANSWERS -->
+  <div class="tab-pane" id="answers">
+      <div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+      <div class="answer-item">
+        <div class="answer-q">Q1: Your source CSV has a ZIP code column. After Spark reads it with schema inference, all ZIP codes starting with 0 (e.g., 07030) are stored as 7030. What is the root cause?</div>
+        <div class="answer-correct">✅ B. Schema inference guessed the column as IntegerType, which discards leading zeros</div>
+        <div class="answer-explain">Schema inference sampled the column, determined all values looked like integers, and inferred IntegerType. Integers don&apos;t have leading zeros, so 07030 becomes 7030. Fix: always use explicit schema with StringType for ZIP codes, phone numbers, and any &ldquo;numeric-looking code&rdquo; field.</div>
+      </div>
+      <div class="answer-item">
+        <div class="answer-q">Q2: You have a JSON file where each event has an <code>items</code> array averaging 15 elements. After <code>explode(items)</code>, row count goes from 1M to 15M. What is this called and when is it a problem?</div>
+        <div class="answer-correct">✅ C. Row explosion &mdash; a single source record produces many output rows; problematic when cardinality is much higher than expected or when joining after exploding</div>
+        <div class="answer-explain">Each array element becomes a separate row &mdash; the outer row is duplicated. 1M records &times; 15 items = 15M rows. Problematic when cardinality is unexpectedly high, when downstream joins create Cartesian products, or when storage costs are calculated on the flattened table.</div>
+      </div>
+      <div class="answer-item">
+        <div class="answer-q">Q3: What Spark read mode should you use in production CSV/JSON ingestion to capture malformed records for investigation without stopping the pipeline?</div>
+        <div class="answer-correct">✅ C. PERMISSIVE &mdash; captures malformed records in _corrupt_record while continuing</div>
+        <div class="answer-explain">It continues processing and stores malformed records in the _corrupt_record column. DROPMALFORMED causes invisible data loss. FAILFAST is too strict for production. STRICT is not a valid Spark mode.</div>
+      </div>
+      <div class="answer-item">
+        <div class="answer-q">Q4: What is the key difference between <code>explode()</code> and <code>explode_outer()</code>?</div>
+        <div class="answer-correct">✅ C. explode() drops rows where the array is null or empty; explode_outer() keeps them as a row with NULLs</div>
+        <div class="answer-explain">explode() drops rows where the array is null or empty &mdash; silent data loss. explode_outer() keeps them as rows where all array-derived columns are NULL. Always use explode_outer() in pipelines to preserve all records.</div>
+      </div>
+      <div class="answer-item">
+        <div class="answer-q">Q5: A streaming JSON pipeline writes one small file per Kafka consumer poll (every 5 seconds), resulting in 17,280 files per day. What is the primary performance impact on downstream queries?</div>
+        <div class="answer-correct">✅ C. Each small file becomes a separate Spark task with full overhead, dramatically increasing scan time vs fewer large files</div>
+        <div class="answer-explain">Each Spark task has fixed overhead for scheduling and coordination regardless of file size. 17,280 files = ~17,280 tasks. The same data in 100 files completes in a fraction of the time. Fix: Delta OPTIMIZE to compact, or Auto Optimize in Databricks.</div>
+      </div>
+    </div>
+    <div class="tab-pane" id="interview">
+    <div class="card"><span class="iq-badge basic">Basic</span><h3>What are the main risks of using schema inference in production CSV pipelines?</h3><p>Schema inference reads the full file before processing (doubling I/O), guesses types incorrectly (leading-zero codes become integers, dates become strings), and silently changes when upstream schemas drift. Always use explicit schema in production; keep schema inference for exploration only.</p></div>
+    <div class="card"><span class="iq-badge basic">Basic</span><h3>What is JSONL and why is it preferred over JSON arrays for large files?</h3><p>JSONL (JSON Lines) stores one complete JSON object per line. Spark reads it line by line with constant memory usage. A JSON array file must be fully loaded into memory before parsing &mdash; a 50 GB JSON array needs 50 GB of heap per executor. JSONL also supports incremental processing and maps naturally to Kafka&apos;s record-by-record output.</p></div>
+    <div class="card"><span class="iq-badge inter">Intermediate</span><h3>How would you handle the small file problem in a streaming JSON pipeline?</h3><p>Short-term: buffer writes and flush on a size or time threshold. Medium-term: write to Delta Lake and schedule periodic OPTIMIZE jobs (or enable Auto Optimize in Databricks) to compact small files. Long-term: use Spark Structured Streaming with a trigger interval (e.g., 5 minutes) to batch micro-writes, reducing file count by orders of magnitude vs per-message writes.</p></div>
+    <div class="card"><span class="iq-badge adv">Advanced</span><h3>Describe your approach to a production JSON ingestion pipeline with schema drift.</h3><p>Use an explicit schema for known fields with PERMISSIVE mode + _corrupt_record. Mark optional fields nullable. For schema drift, use from_json with the known schema &mdash; unknown fields are silently dropped. Detect drift by comparing a sample&apos;s inferred schema to the known schema and logging new field names to a schema_drift_log table. For production evolution, add new fields explicitly via ALTER TABLE or Delta mergeSchema. Never let inference silently change a production table&apos;s schema.</p></div>
+  </div>
+
+  <!-- MISTAKES -->
+  <div class="tab-pane" id="mistakes">
+    <div class="card"><h3>&#10060; Using schema inference in production</h3><p>Schema inference reads the entire dataset before processing (doubling I/O), infers wrong types silently (leading zeros lost, dates as strings), and breaks when upstream schemas change. Always define an explicit schema for production pipelines.</p></div>
+    <div class="card"><h3>&#10060; Using DROPMALFORMED mode</h3><p>DROPMALFORMED silently discards records with zero visibility. In production, every dropped record is a data quality incident you don&apos;t know about. Use PERMISSIVE + _corrupt_record + quarantine table for full audit trail without stopping the pipeline.</p></div>
+    <div class="card"><h3>&#10060; Using explode() instead of explode_outer() on nullable arrays</h3><p>explode() drops entire rows when the array is null or empty &mdash; data loss with no error. Use explode_outer() to keep all records; rows with null/empty arrays appear with NULL item fields and can be handled appropriately downstream.</p></div>
+    <div class="card"><h3>&#10060; Letting streaming write millions of small JSON files</h3><p>A streaming pipeline writing one file per poll cycle can create 50K+ files per day. Querying 50K files is 50&ndash;100x slower than querying 100 equivalent-size files. Compact regularly with Delta OPTIMIZE or buffer writes before flushing.</p></div>
+    <div class="card"><h3>&#10060; Assuming null and missing field are equivalent in JSON</h3><p>Both <code>{"key": null}</code> (explicit null) and <code>{}</code> (absent key) become NULL in Spark DataFrames &mdash; but they may have different business meanings. If the distinction matters, use get_json_object() on the raw JSON string to check field presence before schema parsing.</p></div>
+  </div>
+
+  <!-- SUMMARY -->
+  <div class="tab-pane" id="summary">
+    <div class="card">
+      <h2>Day 7 Summary</h2>
+      <ul>
+        <li>CSV pitfalls: delimiter ambiguity, type inference errors (leading zeros), null vs empty, header instability</li>
+        <li>Always use explicit schema in production &mdash; never schema inference (wrong types, double I/O, silent drift)</li>
+        <li>Bad record modes: PERMISSIVE (_corrupt_record) for production; FAILFAST for discovery; never DROPMALFORMED</li>
+        <li>JSON pitfalls: nested explosion, schema drift, null vs absent, JSON array memory problem</li>
+        <li>JSONL (JSON Lines) is always preferred over JSON arrays for large files and streaming</li>
+        <li>explode() drops null/empty arrays; explode_outer() preserves rows as NULL &mdash; always use outer in pipelines</li>
+        <li>Schema drift: capture _corrupt_record, log drift to schema_drift_log, evolve schema explicitly</li>
+        <li>Small file problem: streaming creates millions of tiny files; fix with Delta OPTIMIZE or Auto Optimize</li>
+        <li>Flatten nested JSON: from_json with explicit schema &rarr; col("struct.*") &rarr; explode_outer for arrays</li>
+        <li>Production pipeline: explicit schema + PERMISSIVE + quarantine + audit metadata + OPTIMIZE</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- CHEATSHEET -->
+  <div class="tab-pane" id="cheatsheet">
+    <div class="grid-2">
+      <div class="card">
+        <h3>CSV Read &mdash; Production Pattern</h3>
+        <pre>schema = StructType([
+  StructField("id",  IntegerType()),
+  StructField("zip", StringType()),  # NOT int
+  StructField("_corrupt_record",
+              StringType(), True)
+])
+
+df = spark.read \
+  .schema(schema) \
+  .option("header","true") \
+  .option("mode","PERMISSIVE") \
+  .option("columnNameOfCorrupt
+    Record","_corrupt_record") \
+  .csv("/path")</pre>
+      </div>
+      <div class="card">
+        <h3>JSON / JSONL Read &mdash; Production</h3>
+        <pre>df = spark.read \
+  .schema(my_schema) \
+  .option("mode","PERMISSIVE") \
+  .option("columnNameOfCorrupt
+    Record","_corrupt_record") \
+  .json("/path/to/jsonl")
+
+# Split good/bad
+df_good = df.filter(
+  col("_corrupt_record").isNull())
+df_bad = df.filter(
+  col("_corrupt_record").isNotNull())</pre>
+      </div>
+      <div class="card">
+        <h3>Nested JSON Flattening</h3>
+        <pre># Parse JSON string column
+df.withColumn("parsed",
+  from_json(col("raw"), schema))
+
+# Access struct fields
+.withColumn("user_id",
+  col("struct_col.id"))
+
+# Expand all struct fields
+.select("id", "struct_col.*")
+
+# Explode array (keep nulls)
+.withColumn("item",
+  explode_outer(col("items")))</pre>
+      </div>
+      <div class="card">
+        <h3>Bad Record Modes</h3>
+        <pre># Production (capture + continue)
+.option("mode","PERMISSIVE")
+.option("columnNameOfCorrupt
+  Record","_corrupt_record")
+
+# Dev &mdash; stop on first bad row
+.option("mode","FAILFAST")
+
+# NEVER in production
+# .option("mode","DROPMALFORMED")
+# (silent data loss)</pre>
+      </div>
+      <div class="card">
+        <h3>Small File Fix</h3>
+        <pre># Compact with Delta OPTIMIZE
+spark.sql(
+  "OPTIMIZE delta.`/path/to/table`")
+
+# With Z-ORDER on filter column
+spark.sql(
+  "OPTIMIZE delta.`/path/to/table`"
+  " ZORDER BY (user_id)")</pre>
+      </div>
+      <div class="card">
+        <h3>explode vs explode_outer</h3>
+        <pre>from pyspark.sql.functions import (
+    explode, explode_outer)
+
+# DROPS null/empty rows
+df.withColumn("item",
+  explode(col("items")))
+
+# KEEPS null rows (use this!)
+df.withColumn("item",
+  explode_outer(col("items")))</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLASHCARDS -->
+  <div class="tab-pane" id="flashcards">
+      <div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+      <p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+      <div class="flashcard-area">
+    <div class="flashcard-wrap">
+      <div id="flashcardArea"></div>
+    </div>
+    <div class="fc-nav">
+      <button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button>
+      <span class="fc-counter" id="fcCounter">1 / 10</span>
+      <button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button>
+    </div>
+    <div class="fc-actions">
+      <button class="btn btn-ghost btn-sm btn-known" id="fcKnown">&#10003; Known</button>
+      <button class="btn btn-ghost btn-sm btn-review" id="fcReview">&#8635; Review Again</button>
+    </div>
+  </div>
+    </div>
+
+  
+
+    <div class="day-nav">
+    <a href="day-06.html" class="btn btn-ghost prev-btn">← Day 6: Parquet, ORC &amp; Avro</a>
+    <a href="day-08.html" class="btn btn-primary next-btn">Day 8: Format Selection &amp; Workshop →</a>
+  </div>
+  </div>
+
+<script>
+window.FLASHCARD_DATA = [
+  {q:"Why should you never use schema inference in production CSV pipelines?", a:"Schema inference reads the full dataset before processing (doubling I/O), guesses types incorrectly (leading zeros lost, dates as strings), and silently drifts when upstream schemas change. Always use explicit schema in production."},
+  {q:"What is JSONL and why is it preferred over JSON arrays?", a:"JSONL stores one JSON object per line, enabling line-by-line reading with constant memory. A JSON array file must load the entire array into memory first. JSONL is always preferred for large files and streaming output."},
+  {q:"What Spark read mode captures bad records without stopping the pipeline?", a:"PERMISSIVE mode stores malformed records in a _corrupt_record column. Write records where _corrupt_record IS NOT NULL to a quarantine table for investigation."},
+  {q:"What is the difference between explode() and explode_outer()?", a:"explode() drops rows where the array is null or empty (silent data loss). explode_outer() keeps those rows with NULL values. Always use explode_outer() in production."},
+  {q:"What causes the small file problem in streaming JSON pipelines?", a:"Writing one file per Kafka consumer poll creates thousands of tiny files. Each becomes a Spark task with full overhead. Reading 17,280 tiny files is 100x slower than the same data in fewer large files."},
+  {q:"How do you flatten all struct fields to top-level columns at once?", a:"Use .select('id', 'struct_col.*') — the star expansion promotes all struct fields. Combine with from_json(col, schema) for parsed JSON string columns."},
+  {q:"What does DROPMALFORMED mode do and why avoid it?", a:"DROPMALFORMED silently discards records that can't be parsed — invisible data loss with no audit trail. Use PERMISSIVE + _corrupt_record + quarantine instead."},
+  {q:"How does schema inference cause type errors on CSV files?", a:"If sampling sees only integers in a column, it infers IntegerType. Decimal or string values in later rows fail to parse and become null — silent data loss with no error message."},
+  {q:"How do you fix the small file problem in Delta Lake?", a:"Run OPTIMIZE: spark.sql('OPTIMIZE delta.`/path`'). This compacts small files into larger ones. In Databricks, enable Auto Optimize to run this automatically after writes."},
+  {q:"What is the null vs absent field ambiguity in JSON?", a:"Both {key: null} (explicit null) and {} (key absent) map to NULL in Spark DataFrames. If the distinction matters, use get_json_object() on the raw JSON string to check field presence."}
+];
+</script>
+<script src="../assets/js/curricula.js?v=10"></script>
+<script src="../assets/js/app.js?v=10"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-09';</script>
+</main>
+</body>
+</html>

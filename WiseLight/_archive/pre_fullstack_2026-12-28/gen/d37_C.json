@@ -1,0 +1,72 @@
+{
+ "examples": [
+  {
+   "title": "Group code in a namespace",
+   "why": "A namespace puts related names under one label, so they do not mix with the rest of your program. Older TypeScript code uses namespaces a lot, so you need to be able to read them.",
+   "steps": [
+    "`namespace Shop { ... }` makes a named box. Only members marked `export` can be used from outside the box.",
+    "A namespace can sit inside another one. `Shop.Format` is a nested namespace, and you reach it with dots: `Shop.Format.money`.",
+    "The second `namespace Shop` block has the same name, so TypeScript merges it with the first block. This is how a namespace can grow across several blocks. In a multi-file project, the other blocks would live in other files, joined with `/// <reference path=\"...\" />` comments. Exported members are shared between blocks, so `receipt` can call `total` directly.",
+    "`import money = Shop.Format.money;` makes a short alias (a second name) for a long path. It is not a module import, even though it starts with `import`.",
+    "Run it. The Pen costs 2, the Book costs 10, and the total is 12 plus 20% tax."
+   ],
+   "lang": "typescript",
+   "code": "namespace Shop {\n  export interface Item {\n    title: string;\n    price: number;\n  }\n\n  export const taxRate = 0.2;\n\n  export namespace Format {\n    export function money(amount: number): string {\n      return \"$\" + amount.toFixed(2);\n    }\n  }\n\n  export function total(items: Item[]): number {\n    const sum = items.reduce((running, item) => running + item.price, 0);\n    return sum * (1 + taxRate);\n  }\n}\n\nnamespace Shop {\n  export function receipt(items: Shop.Item[]): string {\n    return \"Total with tax: \" + Format.money(total(items));\n  }\n}\n\nimport money = Shop.Format.money;\n\nconst cart: Shop.Item[] = [\n  { title: \"Pen\", price: 2 },\n  { title: \"Book\", price: 10 },\n];\n\nconsole.log(\"Pen: \" + money(2));\nconsole.log(Shop.receipt(cart));",
+   "output": "Pen: $2.00\nTotal with tax: $14.40"
+  },
+  {
+   "title": "Export and import with modules",
+   "why": "In modern TypeScript, every file that has an `import` or `export` is its own module. Modules keep names private to the file, and you choose what to share.",
+   "steps": [
+    "In `shapes.ts`, the word `export` shares a name. `circle`, `square` and the `Shape` interface are named exports. The `export default` function is the file's main export.",
+    "In `main.ts`, `import describe, { circle, square, type Shape } from \"./shapes\";` takes the default export, two named exports, and one type. `type Shape` is erased when the code compiles.",
+    "`import * as shapes from \"./shapes\";` is a namespace import. It gives you one object that holds every export of the file. Here we only list its keys, sorted, so you can see that `default` is one of them.",
+    "Loading modules: the browser or runner reads `./shapes` once, runs it once, and keeps the result. Every file that imports it gets the same copy. In a web page you load the first file with `<script type=\"module\" src=\"main.js\"></script>`. You can also load a module later, on demand, with `await import(\"./shapes\")`.",
+    "Run it. The two shapes are described, then the export names are listed."
+   ],
+   "lang": "typescript",
+   "code": "// file: shapes.ts\nexport interface Shape {\n  kind: string;\n  area(): number;\n}\n\nexport function circle(radius: number): Shape {\n  return { kind: \"circle\", area: () => Math.PI * radius * radius };\n}\n\nexport function square(side: number): Shape {\n  return { kind: \"square\", area: () => side * side };\n}\n\nexport default function describe(shape: Shape): string {\n  return `${shape.kind} area ${shape.area().toFixed(2)}`;\n}\n\n// file: main.ts\nimport describe, { circle, square, type Shape } from \"./shapes\";\nimport * as shapes from \"./shapes\";\n\nconst list: Shape[] = [circle(2), square(3)];\n\nfor (const shape of list) {\n  console.log(describe(shape));\n}\n\nconsole.log(Object.keys(shapes).sort().join(\", \"));",
+   "output": "circle area 12.57\nsquare area 9.00\ncircle, default, square"
+  },
+  {
+   "title": "Read what a namespace compiles to",
+   "why": "Seeing the JavaScript that TypeScript writes shows you how a namespace really works. It also explains why modules replaced namespaces in most projects.",
+   "steps": [
+    "The TypeScript source was `namespace Counter { let count = 0; export function next(): number { return ++count; } }`. The code below is what the compiler emits for it.",
+    "`var Counter;` and the function that runs right away form an IIFE (immediately invoked function expression). It creates a private space, so `count` stays hidden.",
+    "`Counter.next = next;` is the `export`. Each exported member is attached to the shared `Counter` object.",
+    "This points to the limitations of namespaces. The result is one global variable. Files must load in the right order. Tools cannot easily drop unused code. And you cannot import a namespace by name from a file.",
+    "A module compiles to a real ES module with `export` and `import`, and the file itself is the private space. That is why modules are the better choice for new code. Use a namespace mainly to read old code or to describe old global scripts."
+   ],
+   "lang": "javascript",
+   "code": "var Counter;\n(function (Counter) {\n    let count = 0;\n    function next() {\n        return ++count;\n    }\n    Counter.next = next;\n})(Counter || (Counter = {}));\n\nconsole.log(Counter.next());\nconsole.log(Counter.next());\nconsole.log(typeof Counter.count);",
+   "output": "1\n2\nundefined"
+  }
+ ],
+ "tryit": {
+  "title": "Cart built with module and namespace",
+  "intro": "This program works out a cart total twice: once with a module (`cart.ts`) and once with a namespace in `main.ts`. Compare the two totals and the list of module exports.",
+  "code": "// file: cart.ts\nexport interface Item {\n  title: string;\n  price: number;\n}\n\nexport const taxRate = 0.2;\n\nexport function totalWithTax(items: Item[]): number {\n  const sum = items.reduce((running, item) => running + item.price, 0);\n  return sum * (1 + taxRate);\n}\n\nexport function formatMoney(amount: number): string {\n  return \"$\" + amount.toFixed(2);\n}\n\n// file: main.ts\nimport { totalWithTax, formatMoney, type Item } from \"./cart\";\nimport * as cart from \"./cart\";\n\nnamespace CartNS {\n  export const taxRate = 0.2;\n\n  export function totalWithTax(items: Item[]): number {\n    const sum = items.reduce((running, item) => running + item.price, 0);\n    return sum * (1 + taxRate);\n  }\n}\n\nconst items: Item[] = [\n  { title: \"Pen\", price: 2 },\n  { title: \"Book\", price: 10 },\n];\n\nconsole.log(\"Module total:\", formatMoney(totalWithTax(items)));\nconsole.log(\"Namespace total:\", formatMoney(CartNS.totalWithTax(items)));\nconsole.log(\"Module exports:\", Object.keys(cart).sort().join(\", \"));",
+  "expect": "Module total: $14.40",
+  "try_next": [
+   {
+    "text": "Add a third item, a Notebook that costs 3, to the `items` list in `main.ts`. Both totals now print `$18.00`.",
+    "pane": "code",
+    "code": "// file: cart.ts\nexport interface Item {\n  title: string;\n  price: number;\n}\n\nexport const taxRate = 0.2;\n\nexport function totalWithTax(items: Item[]): number {\n  const sum = items.reduce((running, item) => running + item.price, 0);\n  return sum * (1 + taxRate);\n}\n\nexport function formatMoney(amount: number): string {\n  return \"$\" + amount.toFixed(2);\n}\n\n// file: main.ts\nimport { totalWithTax, formatMoney, type Item } from \"./cart\";\nimport * as cart from \"./cart\";\n\nnamespace CartNS {\n  export const taxRate = 0.2;\n\n  export function totalWithTax(items: Item[]): number {\n    const sum = items.reduce((running, item) => running + item.price, 0);\n    return sum * (1 + taxRate);\n  }\n}\n\nconst items: Item[] = [\n  { title: \"Pen\", price: 2 },\n  { title: \"Book\", price: 10 },\n  { title: \"Notebook\", price: 3 },\n];\n\nconsole.log(\"Module total:\", formatMoney(totalWithTax(items)));\nconsole.log(\"Namespace total:\", formatMoney(CartNS.totalWithTax(items)));\nconsole.log(\"Module exports:\", Object.keys(cart).sort().join(\", \"));",
+    "expect": "Module total: $18.00"
+   },
+   {
+    "text": "Change the `formatMoney` call at the end of `main.ts` so it passes the string \"14\" instead of a number. The compiler stops the run with error TS2345, because the module exported `formatMoney` with a `number` parameter.",
+    "pane": "code",
+    "code": "// file: cart.ts\nexport interface Item {\n  title: string;\n  price: number;\n}\n\nexport const taxRate = 0.2;\n\nexport function totalWithTax(items: Item[]): number {\n  const sum = items.reduce((running, item) => running + item.price, 0);\n  return sum * (1 + taxRate);\n}\n\nexport function formatMoney(amount: number): string {\n  return \"$\" + amount.toFixed(2);\n}\n\n// file: main.ts\nimport { totalWithTax, formatMoney, type Item } from \"./cart\";\nimport * as cart from \"./cart\";\n\nnamespace CartNS {\n  export const taxRate = 0.2;\n\n  export function totalWithTax(items: Item[]): number {\n    const sum = items.reduce((running, item) => running + item.price, 0);\n    return sum * (1 + taxRate);\n  }\n}\n\nconst items: Item[] = [\n  { title: \"Pen\", price: 2 },\n  { title: \"Book\", price: 10 },\n];\n\nconsole.log(\"Module total:\", formatMoney(totalWithTax(items)));\nconsole.log(\"Namespace total:\", formatMoney(CartNS.totalWithTax(items)));\nconsole.log(\"Bad call:\", formatMoney(\"14\"));\nconsole.log(\"Module exports:\", Object.keys(cart).sort().join(\", \"));",
+    "expect": "TS2345"
+   },
+   {
+    "text": "In `cart.ts`, change `taxRate` to 0.1. The module total becomes `$13.20`, but the namespace total stays at `$14.40`, because the namespace has its own separate `taxRate`.",
+    "pane": "code",
+    "code": "// file: cart.ts\nexport interface Item {\n  title: string;\n  price: number;\n}\n\nexport const taxRate = 0.1;\n\nexport function totalWithTax(items: Item[]): number {\n  const sum = items.reduce((running, item) => running + item.price, 0);\n  return sum * (1 + taxRate);\n}\n\nexport function formatMoney(amount: number): string {\n  return \"$\" + amount.toFixed(2);\n}\n\n// file: main.ts\nimport { totalWithTax, formatMoney, type Item } from \"./cart\";\nimport * as cart from \"./cart\";\n\nnamespace CartNS {\n  export const taxRate = 0.2;\n\n  export function totalWithTax(items: Item[]): number {\n    const sum = items.reduce((running, item) => running + item.price, 0);\n    return sum * (1 + taxRate);\n  }\n}\n\nconst items: Item[] = [\n  { title: \"Pen\", price: 2 },\n  { title: \"Book\", price: 10 },\n];\n\nconsole.log(\"Module total:\", formatMoney(totalWithTax(items)));\nconsole.log(\"Namespace total:\", formatMoney(CartNS.totalWithTax(items)));\nconsole.log(\"Module exports:\", Object.keys(cart).sort().join(\", \"));",
+    "expect": "Module total: $13.20"
+   }
+  ]
+ }
+}

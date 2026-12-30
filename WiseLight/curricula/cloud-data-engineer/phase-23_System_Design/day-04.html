@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 23 Day 4 — Streaming Architecture | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 23 — System Design</a><span class="sep">›</span><span class="current">Day 4</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-04" data-phase="phase-23" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 4 of 8</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 4 — Streaming Architecture</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Event sourcing, CDC, exactly-once, windowing, Lambda vs Kappa architecture</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your order-processing pipeline drops duplicate payments during a network blip, and your dashboard shows yesterday's totals because late-arriving mobile events were silently discarded. This lesson gives you the tools to prevent both problems.</p><p class="wl-bigidea"><strong>Big idea:</strong> Streaming architecture is about guaranteeing correctness, not just speed.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Explain event sourcing and CDC patterns</strong>Knowing how state changes become events lets you build auditable, replayable pipelines.</div></div>
+<div class="obj-item"><span class="obj-icon">✅</span><div class="obj-text"><strong>Achieve exactly-once semantics in streaming</strong>Preventing duplicates and data loss is critical for financial and operational data.</div></div>
+<div class="obj-item"><span class="obj-icon">🪟</span><div class="obj-text"><strong>Choose the right windowing strategy</strong>Different aggregation needs require different window shapes to produce correct results.</div></div>
+<div class="obj-item"><span class="obj-icon">⚖️</span><div class="obj-text"><strong>Compare Lambda and Kappa architectures</strong>Choosing the simpler architecture reduces the operational burden your team carries long-term.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🔄 Event Sourcing and CDC</div><p>Imagine a shop that never erases anything from its ledger. If a customer's order changes, you add a new line instead of scratching out the old one. That is event sourcing: every change is stored as an unchangeable entry in a log.</p><p>A data engineer cares because that log doubles as a full audit trail. It also gives you a clean stream of changes to feed into other systems.</p><ol class="wl-steps"><li>Something changes in the source relational database, such as an insert, an update or a delete.</li><li>A CDC tool like Debezium reads the database's internal transaction log and spots that change.</li><li>Debezium publishes the change as an event to Kafka.</li><li>Downstream consumers pick up the event as it arrives and react to it.</li></ol>
+
+<ul class="wl-points"><li><strong>Immutable log:</strong> you only ever append events, never edit them. To know the current state of an order, replay <code>created → paid → shipped → delivered</code> from the start.</li><li><strong>Full audit trail:</strong> because every step is kept, you can replay history up to any moment you like. No extra tooling is needed.</li><li><strong>Change Data Capture (CDC):</strong> instead of asking the database what changed, a tool like Debezium reads its transaction log. Each insert, update or delete becomes its own event.</li><li><strong>Kafka as message bus:</strong> Debezium drops those events into Kafka. Consumers get changes in real time and never have to poll the database.</li><li><strong>No polling needed:</strong> consumers simply react when an event shows up. That keeps the load on the database low.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a bank statement. Your balance is not a stored number, it is the sum of every deposit and withdrawal. The analogy breaks down in one place: a bank statement is read-only reporting, while in event sourcing the log is your primary write model.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">✅ Delivery Guarantees and Exactly-Once</div><p>Picture a courier delivering parcels on a stormy day. Do you let them skip a parcel when things go wrong, or deliver some twice just to be safe? Streaming systems face this same choice when failures happen.</p><p>Every system must trade off data loss, duplicates and complexity. Knowing the three guarantees helps you pick the right one for your pipeline.</p>
+
+<ul class="wl-points"><li><strong>At-most-once:</strong> each event is sent a single time and never retried. It is fast, but if something fails, that event is gone.</li><li><strong>At-least-once:</strong> the sender keeps retrying until it gets an acknowledgement. Nothing is lost, but you may see the same event more than once.</li><li><strong>Idempotent consumers:</strong> to live safely with at-least-once, your consumer must give the same result whether it handles an event once or twice.</li><li><strong>Exactly-once in Kafka</strong> needs three things together: an idempotent producer, Kafka transactions, and a transactional consumer that commits offsets and writes atomically. A separate checkpointing step is not how it works.</li><li><strong>Idempotent producer:</strong> when a send is retried, the broker uses sequence numbers to spot the repeat at the log-write stage. The duplicate record is never appended a second time.</li><li><strong>Kafka transactions:</strong> the output write and the consumer offset commit happen together as one atomic unit, so either both land or neither does.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Guarantee</th><th>Data loss?</th><th>Duplicates?</th><th>Complexity</th></tr><tr><td>At-most-once</td><td>Yes</td><td>No</td><td>Low</td></tr><tr><td>At-least-once</td><td>No</td><td>Possible</td><td>Medium</td></tr><tr><td>Exactly-once</td><td>No</td><td>No</td><td>High</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Exactly-once across different systems, end to end, is very hard to guarantee. Many teams settle for at-least-once delivery and add a separate deduplication step.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🪟 Windowing Strategies and Watermarks</div><p>A stream never ends, so how do you ask a question like "how much did we sell?" You cut it into slices. Think of a supermarket till tape sliced into time-boxed receipts.</p><p>Those slices are called windows. Each one is a finite bucket of events you can aggregate over time.</p>
+
+<ul class="wl-points"><li><strong>Tumbling window:</strong> fixed-size buckets that never overlap, so each event lands in exactly one. Sales totals per 5-minute slot is the classic example.</li><li><strong>Sliding window:</strong> a fixed size, but the windows overlap. A 10-minute window that slides every 1 minute gives you a rolling average.</li><li><strong>Session window:</strong> driven by activity, not the clock. It closes after a configurable gap of inactivity, which suits user sessions well.</li><li><strong>Hopping window:</strong> a fixed size with a hop interval you set explicitly. It is similar to sliding, but the hop is spelled out.</li><li><strong>Watermark:</strong> a setting that tells the engine how far event time may lag behind before a window counts as complete.</li><li><strong>Late events:</strong> with a 10-minute watermark, events up to 10 minutes late are still included. Anything later than that is dropped.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Window type</th><th>Overlapping?</th><th>Use case</th><th>Example</th></tr><tr><td>Tumbling</td><td>No</td><td>Periodic totals</td><td>Sales per 5-min slot</td></tr><tr><td>Sliding</td><td>Yes</td><td>Rolling averages</td><td>10-min window, 1-min slide</td></tr><tr><td>Session</td><td>No</td><td>User activity</td><td>Close after 30-min gap</td></tr><tr><td>Hopping</td><td>Yes</td><td>Explicit hop control</td><td>10-min window, 2-min hop</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>A bigger watermark waits for stragglers, so results are more complete. The price is higher output latency. Pick a value based on how late your data sources usually are.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚖️ Lambda vs Kappa Architecture</div><p>Suppose you run a news site that wants live headline counts and also perfectly accurate daily totals. You could keep two kitchens, one fast and one careful, or try to cook everything in one. That is the Lambda versus Kappa choice.</p><p>Both are patterns for mixing real-time and historical processing in one system. They differ in how many pipelines you have to look after.</p>
+
+<ul class="wl-points"><li><strong>Lambda batch layer:</strong> on a schedule, it reprocesses all the historical data. The result is accurate and complete.</li><li><strong>Lambda speed layer:</strong> it works on the live stream and gives quick, approximate answers with low latency.</li><li><strong>Lambda serving layer:</strong> it merges the batch and speed views, so a query sees both historical accuracy and fresh real-time data.</li><li><strong>Lambda drawback:</strong> you keep two codebases that must agree with each other. That is a heavy operational burden.</li><li><strong>Kappa architecture:</strong> it removes the batch layer. One streaming pipeline handles live processing and historical reprocessing alike.</li><li><strong>Kappa reprocessing:</strong> to fix a bug or change logic, replay the event log from an earlier offset through the updated code.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Aspect</th><th>Lambda</th><th>Kappa</th></tr><tr><td>Pipelines</td><td>Two (batch + speed)</td><td>One (streaming only)</td></tr><tr><td>Codebases</td><td>Two to maintain</td><td>One</td></tr><tr><td>Reprocessing</td><td>Scheduled batch job</td><td>Replay event log offset</td></tr><tr><td>Complexity</td><td>Higher operational burden</td><td>Lower, but needs fast replay</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Kappa is simpler, but your streaming engine must replay large amounts of history at an acceptable speed. If your stream processor cannot keep up with replay, you may still need Lambda.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🚨 Backpressure, State, and Frameworks</div><p>Think of a restaurant where orders arrive faster than the kitchen can cook, and the order slips just keep piling up. Or a waiter who never forgets a single table and eventually can't carry any more. Those are backpressure and unbounded state.</p><p>They are the two most common reasons streaming jobs crash in production, so it pays to know them early.</p>
+
+<ul class="wl-points"><li><strong>Backpressure:</strong> a producer sends events faster than the consumer can process them, so the queue keeps growing without limit.</li><li><strong>Backpressure solutions:</strong> cap how much you read with <code>maxOffsetsPerTrigger</code> in Spark, add more consumer instances, or increase Kafka partitions.</li><li><strong>Stateful processing:</strong> counting events per user over a session window means holding data in memory. Without cleanup, the job eventually crashes.</li><li><strong>State expiration:</strong> line up state expiration with your watermark. Old state gets released and memory stays bounded.</li><li><strong>Kafka Streams:</strong> a lightweight library that lives inside your Java/Scala app. It works well for simple topologies.</li><li><strong>Apache Flink:</strong> known for low latency, true event-time processing and strong exactly-once support.</li><li><strong>Spark Structured Streaming:</strong> uses a micro-batch model and fits nicely with Delta Lake and your existing Spark jobs.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Framework</th><th>Model</th><th>Exactly-once?</th><th>Best for</th></tr><tr><td><code>Kafka Streams</code></td><td>Event-at-a-time</td><td>Yes</td><td>Simple topologies in JVM apps</td></tr><tr><td><code>Apache Flink</code></td><td>Event-at-a-time</td><td>Yes</td><td>Low-latency, event-time workloads</td></tr><tr><td><code>Spark Structured Streaming</code></td><td>Micro-batch</td><td>Yes (with Delta)</td><td>Teams already using Spark/Delta Lake</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Forgetting state expiration is a common mistake. State grows quietly until the job runs out of memory, sometimes hours or days later. Always tie your state TTL to your watermark.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Event Sourcing</dt><dd>A pattern where every state change is stored as an immutable event, allowing full replay and audit.</dd><dt>CDC (Change Data Capture)</dt><dd>Reading a database's transaction log to publish inserts, updates, and deletes as real-time events.</dd><dt>Exactly-Once Semantics</dt><dd>A delivery guarantee ensuring each event is processed precisely once, even after failures or retries.</dd><dt>Watermark</dt><dd>A threshold that tells the streaming engine how late an event can arrive and still be included in a window.</dd><dt>Idempotent</dt><dd>An operation that produces the same result whether applied once or many times; safe to retry.</dd><dt>Lambda Architecture</dt><dd>A design with a batch layer for accuracy and a speed layer for low latency, merged at serving time.</dd><dt>Kappa Architecture</dt><dd>A simpler design using a single streaming pipeline for both real-time processing and historical replay.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg693373t dg693373d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg693373t">Lambda vs Kappa Data Flow</title><desc id="dg693373d">Lambda splits data into two paths that must be merged; Kappa uses one streaming path for everything.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Event Source</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Kafka / CDC / CDC</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">log</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Stream Layer</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Flink / Spark</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">Streaming</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Delta / Store</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">Checkpointed output</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Serving Layer</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Dashboard / API</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">query</text></g></svg><figcaption><strong>Lambda vs Kappa Data Flow.</strong> Lambda splits data into two paths that must be merged; Kappa uses one streaming path for everything.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────────── Streaming Architecture ────────────────────────────┐
+│                                                                │
+│  ┌─── Lambda Architecture ───────────────────────────────────┐ │
+│  │  Sources ──┬──▶ Batch Layer (complete, slow) ──▶ Serving  │ │
+│  │            └──▶ Speed Layer (recent, fast)  ──▶ Serving   │ │
+│  │  Problem: two codebases, complex merging                  │ │
+│  └───────────────────────────────────────────────────────────┘ │
+│                                                                │
+│  ┌─── Kappa Architecture ────────────────────────────────────┐ │
+│  │  Sources ──▶ Stream (single path) ──▶ Serving             │ │
+│  │  Reprocess: replay from log offset                        │ │
+│  │  Simpler: one codebase, one truth                         │ │
+│  └───────────────────────────────────────────────────────────┘ │
+│                                                                │
+│  Delivery Guarantees:                                          │
+│  ├── At-most-once: fire and forget (may lose data)             │
+│  ├── At-least-once: retry on failure (may duplicate)           │
+│  └── Exactly-once: idempotent + transactional (most complex)   │
+│                                                                │
+│  Windowing:                                                    │
+│  ├── Tumbling: fixed, non-overlapping [|5m|5m|5m|]             │
+│  ├── Sliding: overlapping [5m window, 1m slide]                │
+│  ├── Session: activity-based gaps (user sessions)              │
+│  └── Global: entire stream (use with triggers)                 │
+└────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">What is the key operational advantage of Kappa architecture over Lambda architecture?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Kappa uses a single streaming codebase for both real-time and historical processing. Lambda requires two separate codebases — a batch layer and a speed layer — that must be kept consistent, which doubles maintenance effort.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to read a Kafka stream in Spark, parse JSON events, and compute a 5-minute tumbling window aggregation with watermark-based late-data handling. It demonstrates the full path from raw bytes to a Delta Lake write with exactly-once checkpointing.</p><ol class="wl-steps"><li>Read raw bytes from the Kafka topic 'clickstream' and cast the value column to a string.</li><li>Define a schema and use from_json to parse each message into typed columns (user_id, event_type, timestamp, page).</li><li>Apply a 10-minute watermark on the event timestamp, then group by a 5-minute tumbling window and event_type to count events and distinct users.</li><li>Write the result to Delta Lake in append mode with a checkpoint location so the job can resume without reprocessing or duplicating data after a restart.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · Spark Structured Streaming</span><button class="code-copy">📋 Copy</button></div><pre><code>from pyspark.sql.functions import *
+from pyspark.sql.types import *
+
+# Read from Kafka
+events = spark.readStream     .format("kafka")     .option("kafka.bootstrap.servers", "broker:9092")     .option("subscribe", "clickstream")     .option("startingOffsets", "latest")     .load()
+
+# Parse JSON events
+schema = StructType([
+    StructField("user_id", StringType()),
+    StructField("event_type", StringType()),
+    StructField("timestamp", TimestampType()),
+    StructField("page", StringType())
+])
+
+parsed = events.select(
+    from_json(col("value").cast("string"), schema).alias("data")
+).select("data.*")
+
+# Windowed aggregation: events per 5-minute tumbling window
+windowed = parsed     .withWatermark("timestamp", "10 minutes")     .groupBy(
+        window("timestamp", "5 minutes"),
+        "event_type"
+    ).agg(
+        count("*").alias("event_count"),
+        countDistinct("user_id").alias("unique_users")
+    )
+
+# Write to Delta Lake (exactly-once with checkpointing)
+query = windowed.writeStream     .format("delta")     .outputMode("append")     .option("checkpointLocation", "/checkpoints/clickstream_agg")     .trigger(processingTime="1 minute")     .start("/silver/clickstream_metrics/")</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates three important streaming patterns: enriching a click stream by joining it with a slowly-changing dimension table, deduplicating events using a watermark and dropDuplicates, and choosing the right trigger strategy for different latency and cost trade-offs.</p><ol class="wl-steps"><li>Join the clicks stream with a Delta Lake user-profiles stream on user_id to add segment and country fields to each click event.</li><li>Use withWatermark and dropDuplicates on event_id and timestamp to remove duplicate events that arrive within a 1-hour window.</li><li>The late-data comment explains the watermark trade-off: a wider watermark includes more late events but increases output latency.</li><li>The trigger options show four modes — periodic micro-batch, one-shot batch, availableNow (preferred new API), and experimental continuous mode — each suited to different freshness and cost requirements.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · Stream Processing Patterns</span><button class="code-copy">📋 Copy</button></div><pre><code># --- Pattern: Stream-to-Stream Join (enrichment) ---
+# Join clickstream with user profiles (slowly changing)
+user_profiles = spark.readStream.format("delta").load("/dim/users/")
+clicks = spark.readStream.format("kafka").option("subscribe", "clicks").load()
+
+enriched = clicks.join(
+    user_profiles,
+    clicks.user_id == user_profiles.user_id,
+    "left"
+).select(clicks["*"], user_profiles.segment, user_profiles.country)
+
+# --- Pattern: Deduplication in streaming ---
+deduped = parsed     .withWatermark("timestamp", "1 hour")     .dropDuplicates(["event_id", "timestamp"])
+
+# --- Pattern: Late data handling ---
+# Watermark of 10 minutes means:
+# - Events up to 10 min late are included in correct window
+# - Events &gt;10 min late are dropped (trade-off: completeness vs latency)
+# Increase watermark for higher completeness, decrease for lower latency
+
+# --- Pattern: Trigger strategies ---
+# .trigger(processingTime="30 seconds")  # micro-batch every 30s
+# .trigger(once=True)                     # process all available, then stop
+# .trigger(availableNow=True)             # process all, then stop (new API)
+# .trigger(continuous="1 second")         # true continuous (experimental)</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Tumbling Windows and Watermarks</h3><p>This simulation models a streaming engine processing clickstream events with a 5-minute tumbling window and a 10-minute watermark for late arrivals. Change WATERMARK_MINUTES or WINDOW_MINUTES to see how the trade-off between completeness and latency shifts.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Tumbling window aggregation with watermark (no pyspark needed)
+# Change these to experiment
+WINDOW_MINUTES = 5
+WATERMARK_MINUTES = 10
+
+import random
+from collections import defaultdict
+from datetime import datetime, timezone
+
+random.seed(42)
+
+# --- Generate synthetic clickstream events ---
+# Each event has a user_id, event_type, and an event_time (in minutes from epoch 0)
+EVENT_TYPES = ["click", "view", "purchase"]
+events = []
+for i in range(40):
+    event_time = random.randint(0, 25)  # minutes 0-25
+    # Simulate 6 late events arriving after their window would close
+    arrival_delay = random.choice([0, 0, 0, 0, 12, 15])  # minutes of delay
+    events.append({
+        "event_id": i,
+        "user_id": f"u{random.randint(1, 5)}",
+        "event_type": random.choice(EVENT_TYPES),
+        "event_time": event_time,
+        "arrival_time": event_time + arrival_delay,
+    })
+
+# Sort by arrival time (order the engine sees them)
+events.sort(key=lambda e: e["arrival_time"])
+
+# --- Simulate the streaming engine ---
+# Watermark: current_watermark = max(event_time_seen) - WATERMARK_MINUTES
+# A window is closed (emitted) when watermark passes the window end.
+
+max_event_time_seen = 0
+window_counts = defaultdict(lambda: defaultdict(int))  # window_start -&gt; event_type -&gt; count
+accepted = 0
+dropped_late = 0
+
+print(f"Settings: window={WINDOW_MINUTES}min, watermark={WATERMARK_MINUTES}min\n")
+print(f"{'ArrivalT':&gt;9} {'EventT':&gt;7} {'Type':&gt;9} {'Window':&gt;8} {'Status':&gt;10}")
+print("-" * 52)
+
+for e in events:
+    max_event_time_seen = max(max_event_time_seen, e["arrival_time"])
+    watermark = max_event_time_seen - WATERMARK_MINUTES
+    # Assign event to its tumbling window
+    window_start = (e["event_time"] // WINDOW_MINUTES) * WINDOW_MINUTES
+    window_end = window_start + WINDOW_MINUTES
+    # Drop if the window has already passed the watermark
+    if window_end &lt;= watermark:
+        status = "DROPPED"
+        dropped_late += 1
+    else:
+        status = "accepted"
+        window_counts[window_start][e["event_type"]] += 1
+        accepted += 1
+    print(f"{e['arrival_time']:&gt;9} {e['event_time']:&gt;7} {e['event_type']:&gt;9} "
+          f"[{window_start}-{window_end}]{status:&gt;10}")
+
+print("\n--- Window Aggregation Results ---")
+for ws in sorted(window_counts):
+    we = ws + WINDOW_MINUTES
+    totals = dict(window_counts[ws])
+    print(f"  Window [{ws:02d}-{we:02d} min]: {totals}")
+
+print(f"\nSummary: {accepted} accepted, {dropped_late} dropped as too late.")
+print(f"Trade-off: increase WATERMARK_MINUTES to accept more late events (higher latency).")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set WATERMARK_MINUTES = 0 to see how many events get dropped when no late arrivals are tolerated.</li><li>Increase WINDOW_MINUTES to 10 to watch fewer, broader windows absorb more events each.</li><li>Set WATERMARK_MINUTES = 20 to accept nearly all late events and observe the latency trade-off.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Lambda vs Kappa Decision</div><p>For a real-time dashboard (5-min aggregations + daily historical): design both Lambda and Kappa architectures. Compare: code complexity, operational overhead, data consistency, reprocessing cost. Recommend one.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Windowed Aggregation</div><p>Build a Spark Structured Streaming job: read from Kafka, parse JSON events, compute 5-minute tumbling window aggregations (count, distinct users), handle 10-minute late data with watermark. Write to Delta Lake.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Exactly-Once Semantics</div><p>Demonstrate exactly-once processing: write a stream with checkpointing to Delta Lake. Kill the job mid-batch. Restart. Verify: no duplicates, no data loss. Explain how Spark achieves this with checkpoints + WAL.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Backpressure Handling</div><p>Simulate a slow consumer: producer sends 10K events/sec, consumer processes 5K/sec. Observe backpressure. Implement solutions: increase partitions, add consumer instances, or use rate limiting. Measure recovery time.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Real-Time Anomaly Detection</div><p>Design a streaming system for fraud detection: 100K transactions/sec, must flag anomalies within 5 seconds. Include: ingestion (Kafka), processing (Flink/Spark), ML scoring, alerting, and storage for investigation. Address: exactly-once, late data, scaling.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Batch vs Stream Decision Framework</div><p>Create a decision framework: when to use batch, micro-batch, or true streaming. Consider: latency requirement, data volume, complexity, cost, exactly-once needs. Apply to 5 real scenarios and justify each choice.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">CDC captures:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Batch files</div><div class="quiz-opt" data-correct="true">B) Database changes as real-time events (inserts, updates, deletes)</div><div class="quiz-opt" data-correct="false">C) Schema only</div><div class="quiz-opt" data-correct="false">D) Queries</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Exactly-once is hard because:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Simple systems</div><div class="quiz-opt" data-correct="true">B) Distributed systems can have network failures and partial writes</div><div class="quiz-opt" data-correct="false">C) Streaming is slow</div><div class="quiz-opt" data-correct="false">D) Kafka is limited</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Lambda architecture has:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) One layer</div><div class="quiz-opt" data-correct="true">B) Batch layer (accuracy) + speed layer (real-time) merged at serving</div><div class="quiz-opt" data-correct="false">C) Three databases</div><div class="quiz-opt" data-correct="false">D) No streaming</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Kappa architecture advantage:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Two codebases</div><div class="quiz-opt" data-correct="true">B) Single streaming codebase — simpler to maintain than Lambda</div><div class="quiz-opt" data-correct="false">C) Batch only</div><div class="quiz-opt" data-correct="false">D) No replay</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Watermarks in streaming:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Delete old data</div><div class="quiz-opt" data-correct="true">B) Track event-time progress to handle late-arriving events</div><div class="quiz-opt" data-correct="false">C) Speed up processing</div><div class="quiz-opt" data-correct="false">D) Reduce memory</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: CDC captures:</div><div class="answer-correct">✅ B) Database changes as real-time events (inserts, updates, deletes)</div><div class="answer-explain">CDC stands for Change Data Capture, which reads a database's internal transaction log to publish every insert, update, and delete as a real-time event — option B. Options A and C are wrong because CDC is not about batch files or schema alone; it captures the actual row-level data changes as they happen.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Exactly-once is hard because:</div><div class="answer-correct">✅ B) Distributed systems can have network failures and partial writes</div><div class="answer-explain">Exactly-once is hard because distributed systems can experience network failures, partial writes, and node crashes that leave the system in an ambiguous state — option B. Option A is the opposite of the truth; it is precisely the complexity of distributed coordination that makes exactly-once difficult.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Lambda architecture has:</div><div class="answer-correct">✅ B) Batch layer (accuracy) + speed layer (real-time) merged at serving</div><div class="answer-explain">Lambda architecture has a batch layer that reprocesses all history for accuracy and a speed layer that processes the live stream for low latency, with results merged at the serving layer — option B. Option A is wrong because Lambda specifically has two layers, not one.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Kappa architecture advantage:</div><div class="answer-correct">✅ B) Single streaming codebase — simpler to maintain than Lambda</div><div class="answer-explain">Kappa's key advantage is a single streaming codebase that handles both real-time and historical reprocessing, making it simpler to maintain than Lambda's two-codebase approach — option B. Option A describes Lambda's disadvantage, not Kappa's advantage.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Watermarks in streaming:</div><div class="answer-correct">✅ B) Track event-time progress to handle late-arriving events</div><div class="answer-explain">Watermarks track event-time progress to determine how late an event can arrive and still be included in the correct window — option B. Option A is wrong because watermarks do not delete data; they define a threshold after which late events are excluded from aggregations, not erased from storage.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between event sourcing and CDC, and when would you use each?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Event sourcing</strong> is an application design pattern where you build your system to write state changes as immutable events from the start. <strong>CDC</strong> is a technique for extracting changes from an existing relational database that was not designed with event sourcing in mind, using tools like <code>Debezium</code> to read the transaction log. You use event sourcing for new systems where auditability and replay are first-class requirements, and CDC when you need to stream changes out of a legacy database without modifying the application.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How does Spark Structured Streaming achieve exactly-once semantics when writing to Delta Lake?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Spark uses a combination of <strong>checkpointing</strong> and Delta Lake's <strong>idempotent write</strong> support. The checkpoint stores the last committed Kafka offset and the write metadata to durable storage. If the job fails mid-batch, on restart Spark reads the checkpoint, determines which offsets were already committed, and replays only the uncommitted data. Delta Lake's transaction log ensures that a partial write is either fully committed or rolled back, so reprocessing the same batch produces no duplicates. The key is that <code>checkpointLocation</code> must be on reliable storage — losing the checkpoint breaks the exactly-once guarantee.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A team is debating Lambda vs Kappa for a pipeline that needs both a real-time fraud alert (sub-second) and a daily reconciliation report. Which would you recommend and why?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>This is one of the stronger cases for <strong>Lambda architecture</strong>, because the latency requirements differ by orders of magnitude. The fraud alert needs sub-second response, which a micro-batch streaming engine may not reliably deliver, while the reconciliation report benefits from a full batch recompute for accuracy. However, before committing to Lambda's two-codebase complexity, I would evaluate whether a powerful streaming engine like <strong>Apache Flink</strong> can handle both paths — Flink's low-latency event-time processing and large-scale replay capability make a <strong>Kappa approach viable</strong> if the team can operate it. The deciding factors are team expertise, replay throughput requirements, and whether the reconciliation logic can be expressed identically in streaming.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Using streaming when batch suffices</div><p>If business only needs daily reports, streaming adds complexity for no benefit. Streaming is justified when: latency requirement is &lt;5 minutes, data is naturally unbounded, or real-time action is needed (fraud, alerts). Default to batch.</p></div><div class="card mb-12"><div class="card-title">🚫 Ignoring late-arriving data</div><p>Events arrive late due to network delays, offline devices, retries. Without watermarks/late-handling, aggregations are wrong. Set watermarks based on business tolerance (trade-off: completeness vs latency).</p></div><div class="card mb-12"><div class="card-title">🚫 No backpressure handling</div><p>When producers outpace consumers, unbounded queues fill up and crash. Configure: Kafka consumer max.poll.records, Spark maxOffsetsPerTrigger, or reactive backpressure. Monitor consumer lag as key metric.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Stateful processing without state cleanup</div><p>Streaming aggregations accumulate state (window counts, session data). Without TTL or watermark-based cleanup, state grows unboundedly until OOM. Always configure state expiration aligned with your watermark.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Lambda (batch + speed layers) vs Kappa (stream-only with replay) — Kappa is simpler when stream processing handles all needs</li><li class="obj-item">Delivery guarantees: at-most-once (lossy), at-least-once (may dupe), exactly-once (idempotent writes + checkpointing)</li><li class="obj-item">Windowing: tumbling (fixed), sliding (overlapping), session (activity-based) — each serves different aggregation needs</li><li class="obj-item">Watermarks define late-data tolerance: higher watermark = more complete but higher latency</li><li class="obj-item">Default to batch unless latency requirement is &lt;5 minutes — streaming adds significant operational complexity</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Concept</th><th>Description</th></tr><tr><td>Lambda</td><td>Batch + speed layers (complex, two codebases)</td></tr><tr><td>Kappa</td><td>Stream-only + replay (simpler, one codebase)</td></tr><tr><td>Exactly-Once</td><td>Checkpoint + idempotent writes = no loss/dups</td></tr><tr><td>Watermark</td><td>Max tolerated event lateness</td></tr><tr><td>Tumbling Window</td><td>Fixed, non-overlapping time buckets</td></tr><tr><td>Session Window</td><td>Gap-based grouping (user activity)</td></tr><tr><td>Backpressure</td><td>Consumer signals producer to slow down</td></tr><tr><td>Consumer Lag</td><td>Offset diff between producer and consumer</td></tr><tr><td>Checkpoint</td><td>Persisted offset + state for recovery</td></tr><tr><td>Trigger</td><td>How often micro-batch executes</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Lambda: parallel batch (accurate, slow) + speed (fast, approximate) layers, merged at serving. Complex: two codebases. Kappa: single stream processing path, reprocess by replaying log. Simpler but requires replayable source (Kafka)." data-front="Lambda vs Kappa architecture?"></div>
+<div class="fc-item" data-back="Achieved via: (1) replayable source (Kafka offsets), (2) deterministic processing, (3) idempotent sink (Delta with checkpoint). On failure: restart from checkpoint, replay from last committed offset, write is idempotent." data-front="Exactly-once processing in Spark Streaming?"></div>
+<div class="fc-item" data-back="Threshold for how late data can arrive and still be included. Example: 10-min watermark means events up to 10 min late join correct window; later events are dropped. Trade-off: higher watermark = more complete but higher latency." data-front="What is a watermark in streaming?"></div>
+<div class="fc-item" data-back="Streaming: latency &lt;5 min needed, real-time actions (fraud, alerts), naturally unbounded data. Batch: daily/hourly reporting sufficient, simpler, cheaper, easier debugging. Default to batch; upgrade to streaming only when business requires it." data-front="When to use streaming vs batch?"></div>
+<div class="fc-item" data-back="Difference between latest produced offset and latest consumed offset. High lag = consumer falling behind. Monitor it! Causes: slow processing, under-provisioned consumers, large messages. Fix: scale consumers, increase partitions, optimize processing." data-front="What is consumer lag?"></div>
+<div class="fc-item" data-back="Stateless: each event independent (filter, map, enrich). Stateful: aggregations, joins, sessions (requires state store). Stateful is harder: state grows, needs cleanup (TTL/watermark), checkpoint for recovery. Prefer stateless when possible." data-front="Stateful vs stateless stream processing?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-03.html">← Day 3</a><a class="btn btn-primary next-btn" href="day-05.html">Day 5 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Event sourcing?", "a": "Store every state change as immutable event — full history, replay, audit trail"}, {"q": "CDC tools?", "a": "Debezium (Kafka Connect), AWS DMS, Azure CDC, Oracle GoldenGate"}, {"q": "Lambda architecture?", "a": "Batch (accuracy) + Speed (real-time) → Serving. Two codebases, complex merge"}, {"q": "Kappa architecture?", "a": "Streaming only — replay from log for corrections. One codebase, simpler"}, {"q": "Exactly-once pattern?", "a": "Idempotent producer + transactional consumer + offset commit in same transaction"}, {"q": "Watermark?", "a": "Tracks how far event-time has progressed — events before watermark are 'late'"}, {"q": "Session window?", "a": "Groups events by activity — new session after inactivity gap"}, {"q": "Streaming framework comparison?", "a": "Flink: lowest latency. Spark: micro-batch. Kafka Streams: lightweight library"}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-23';</script>
+</body></html>

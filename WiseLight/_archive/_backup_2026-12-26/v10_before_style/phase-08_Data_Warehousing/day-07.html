@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 8 Day 7 — Mini Project | CDE Platform</title>
+<link rel="stylesheet" href="../assets/css/main.css?v=10"></head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span>
+      <a href="index.html">Phase 8 — Data Warehousing</a><span class="sep">›</span>
+      <span class="current">Day 7</span></div>
+    <div class="topbar-right">
+      <button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-08" data-day="day-07">○ Mark as Complete</button>
+      <button class="btn btn-sm" id="themeToggle">Theme</button>
+    </div>
+  </div>
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 7 of 7</span></div>
+      <div class="meta-item">⏱️ <span>~3 hours</span></div>
+      <div class="meta-item">🎯 <span>Intermediate</span></div>
+      <div class="meta-item">📝 <span>Project Day</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 7 — Mini Project: Compare Cloud Warehouses for a Retail Platform</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Use everything from Phase 8 to evaluate warehouse design choices, workload patterns, and cost/performance trade-offs in a realistic cloud data warehousing scenario.</p>
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+      <button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Steps</button>
+      <button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+      <button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+      <button class="tab-btn" data-tab="resources">📚 Resources</button>
+    </div>
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Objectives</h2><ul><li>Compare Snowflake, BigQuery, and Redshift for a shared business scenario</li><li>Choose partitioning, clustering, and storage formats</li><li>Recommend an architecture balancing cost, performance, and concurrency</li><li>Explain trade-offs clearly to stakeholders</li></ul></div></div>
+    <div class="tab-pane" id="theory"><div class="section-block"><div class="section-heading">📚 Project Brief</div><div class="card"><p>You are the first data engineer at a growing e-commerce company. Leadership wants a recommendation for the warehouse platform that will support BI dashboards, batch transformations, and ad hoc analytics over 5 TB/month.</p></div></div></div>
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 Architecture</div><div class="card"><pre style="background:var(--bg-secondary);padding:14px;border-radius:8px;font-size:.81rem;line-height:1.7">OLTP DBs / APIs / Logs
+        │
+        ▼
+   Staging / Bronze
+        │
+        ▼
+ Warehouse Core (Snowflake / BigQuery / Redshift)
+        │
+    ┌───┴──────────────┐
+    ▼                  ▼
+  dbt models        BI dashboards
+    │
+    ▼
+Advanced analytics / ML features</pre></div></div></div>
+    <div class="tab-pane" id="code">
+      <div class="section-heading"><span class="icon">💻</span>Same Problem on All 3 Platforms</div>
+      <p style="font-size:.88rem;color:var(--text-secondary)">Business requirement: daily revenue + margin by category and region for the current month. Load strategy and query implementation on each platform.</p>
+
+      <h3>Snowflake Implementation</h3>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">sql · snowflake_solution.sql</span><button class="code-copy">📋 Copy</button></div>
+        <pre>-- Snowflake: auto micro-partitions, optional CLUSTER BY
+CREATE TABLE fact_sales (
+    sale_date     DATE, customer_key INT, product_key INT,
+    category      VARCHAR(100), region VARCHAR(100),
+    net_revenue   DECIMAL(12,2), cost DECIMAL(12,2)
+);  -- No DDL partition needed; Snowflake auto-manages micro-partitions
+
+-- Loading: COPY from S3
+COPY INTO fact_sales
+FROM 's3://megamart/fact_sales/2024-01/'
+CREDENTIALS = (AWS_KEY_ID='...' AWS_SECRET_KEY='...')
+FILE_FORMAT  = (TYPE='PARQUET');
+
+-- Query: 5-minute BI refresh
+SELECT  category, region,
+        SUM(net_revenue) AS revenue,
+        SUM(net_revenue - cost) AS margin
+FROM    fact_sales
+WHERE   sale_date BETWEEN '2024-01-01' AND '2024-01-31'
+GROUP BY category, region
+ORDER BY revenue DESC;
+-- Cost: ~1 credit/minute on Small VW; result cached after first run</pre>
+      </div>
+
+      <h3 class="mt-16">BigQuery Implementation</h3>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">sql · bigquery_solution.sql</span><button class="code-copy">📋 Copy</button></div>
+        <pre>-- BigQuery: explicit partitioning + clustering
+CREATE TABLE `project.analytics.fact_sales`
+(
+    sale_date DATE, customer_id STRING, product_id STRING,
+    category STRING, region STRING,
+    net_revenue NUMERIC, cost NUMERIC
+)
+PARTITION BY sale_date
+CLUSTER BY region, category
+OPTIONS (require_partition_filter = TRUE);
+
+-- Loading: bq load from GCS
+-- bq load --source_format=PARQUET project.analytics.fact_sales gs://bucket/sales/*.parquet
+
+-- Query: must include partition filter (table requires it)
+SELECT  category, region,
+        SUM(net_revenue) AS revenue,
+        SUM(net_revenue - cost) AS margin
+FROM   `project.analytics.fact_sales`
+WHERE   sale_date BETWEEN '2024-01-01' AND '2024-01-31'
+GROUP BY category, region
+ORDER BY revenue DESC;
+-- Cost: ~10GB scanned (31 days of partitioned data) = ~$0.05
+-- After first run: FREE via query cache (unchanged table)
+
+-- Materialized view for dashboard (pre-computed)
+CREATE MATERIALIZED VIEW `project.analytics.mv_monthly_revenue` AS
+SELECT sale_date, category, region, SUM(net_revenue) AS revenue, SUM(cost) AS cost
+FROM   `project.analytics.fact_sales`
+GROUP BY sale_date, category, region;</pre>
+      </div>
+
+      <h3 class="mt-16">Redshift Implementation</h3>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">sql · redshift_solution.sql</span><button class="code-copy">📋 Copy</button></div>
+        <pre>-- Redshift: DISTKEY on customer_id for join performance
+-- SORTKEY on sale_date for range scan efficiency
+CREATE TABLE fact_sales (
+    sale_date     DATE, customer_id VARCHAR(20), product_id VARCHAR(30),
+    category      VARCHAR(100), region VARCHAR(100),
+    net_revenue   DECIMAL(12,2), cost DECIMAL(12,2)
+)
+DISTKEY(customer_id)
+COMPOUND SORTKEY(sale_date, region);
+
+-- Loading: COPY from S3 (parallel across slices)
+COPY fact_sales
+FROM 's3://megamart/fact_sales/2024-01/'
+IAM_ROLE 'arn:aws:iam::123:role/RedshiftRole'
+FORMAT AS PARQUET;
+
+-- Post-load maintenance
+ANALYZE fact_sales;
+
+-- Query: zone map pruning on sale_date SORTKEY
+SELECT  category, region,
+        SUM(net_revenue) AS revenue,
+        SUM(net_revenue - cost) AS margin
+FROM    fact_sales
+WHERE   sale_date BETWEEN '2024-01-01' AND '2024-01-31'
+GROUP BY category, region
+ORDER BY revenue DESC;
+-- Redshift skips 1MB blocks outside the Jan 2024 date range
+-- Cost: included in cluster hourly rate (no per-query charge)</pre>
+      </div>
+
+      <h3 class="mt-16">Cost Comparison at Scale</h3>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">python · cost_comparison.py</span><button class="code-copy">📋 Copy</button></div>
+        <pre>"""
+Monthly cost estimate for MegaMart analytics:
+- 5TB fact_sales table
+- 100 BI users, 200 queries/day
+- 50TB scanned/month (with proper partitioning)
+"""
+SNOWFLAKE = {
+    'compute': 100 * 2 * 8,    # 100 hrs/month Small VW (2 credits/hr) x $8/credit = $1,600
+    'storage': 5 * 23,         # 5TB x $23/TB/month = $115
+    'total': 100 * 2 * 8 + 5 * 23
+}
+BIGQUERY = {
+    'compute': 50 * 5,         # 50TB/month scanned x $5/TB = $250
+    'storage': 5000 * 0.023,   # 5TB x $0.023/GB/month = $115
+    'total': 50 * 5 + 5000 * 0.023
+}
+REDSHIFT = {
+    'cluster': 2 * 24 * 30 * 0.322,  # 2 ra3.xlplus x 24hr x 30d x $0.322/hr = $464
+    'storage': 5 * 0.024 * 1000,     # 5TB on RA3 managed storage: $0.024/GB = $120
+    'total': 2 * 24 * 30 * 0.322 + 5 * 0.024 * 1000
+}
+for name, costs in [('Snowflake', SNOWFLAKE), ('BigQuery', BIGQUERY), ('Redshift', REDSHIFT)]:
+    print(f'{name}: ${costs["total"]:,.0f}/month')
+# Snowflake: $1,715/month
+# BigQuery:  $365/month
+# Redshift:  $584/month  <- cheapest for predictable high-volume</pre>
+      </div>
+    </div>
+
+    <!-- PRACTICE -->
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Steps</div><div class="card"><ul><li>List workloads: dashboarding, ELT, ad hoc analytics, data science</li><li>Estimate data growth, concurrency, and freshness requirements</li><li>Score each warehouse on cost, ease of operations, elasticity, and governance</li><li>Recommend one platform and justify the decision in plain language</li></ul></div></div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Stretch Goals</div><div class="card"><ul><li>Recommend different platforms for startup vs enterprise contexts</li><li>Design a cost-monitoring dashboard and chargeback model</li><li>Propose backup/disaster-recovery strategy per platform</li></ul></div></div></div>
+    <div class="tab-pane" id="quiz">
+      <div class="section-heading"><span class="icon">📊</span>Phase Wrap-Up Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">A company runs on AWS, has a predictable ETL load of 200GB/day, and their analysts run 500 queries/day with average 1TB scanned. Monthly total: 15TB. What is the most cost-effective platform?</div>
+        <div class="quiz-opts">
+          <div class="quiz-opt" data-correct="false">A) BigQuery on-demand: $75/month compute is cheapest</div>
+          <div class="quiz-opt" data-correct="false">B) Snowflake: lowest ops overhead</div>
+          <div class="quiz-opt" data-correct="true">C) Redshift on AWS: predictable workload on AWS ecosystem. RA3 flat rate is cheaper than $75 BigQuery (15TB x $5) and more appropriate for AWS-native stack. AWS IAM, Glue, and EMR integration is seamless.</div></tr>
+          <div class="quiz-opt" data-correct="false">D) BigQuery reservation at 100 slots</div>
+        </div>
+      </div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What is the key architectural difference that makes Snowflake unique vs Redshift?</div>
+        <div class="quiz-opts">
+          <div class="quiz-opt" data-correct="false">A) Snowflake uses columnar storage; Redshift doesn't</div>
+          <div class="quiz-opt" data-correct="true">B) Snowflake completely separates storage from compute. Multiple independent virtual warehouses share the same storage. Redshift clusters couple storage and compute — scaling compute requires resizing the cluster.</div>
+          <div class="quiz-opt" data-correct="false">C) Snowflake doesn't support SQL; it uses a proprietary query language</div>
+          <div class="quiz-opt" data-correct="false">D) Snowflake requires manual partition management like Redshift</div>
+        </div>
+      </div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">A startup has highly unpredictable query volumes (some days 0 queries, some days 10,000). They're on GCP. Which platform minimizes cost?</div>
+        <div class="quiz-opts">
+          <div class="quiz-opt" data-correct="false">A) Redshift — pause/resume cluster avoids idle cost</div>
+          <div class="quiz-opt" data-correct="true">B) BigQuery on-demand — completely serverless, zero idle cost, pay only for bytes scanned. Days with 0 queries = $0. Unpredictable bursty workloads are exactly where on-demand shines.</div>
+          <div class="quiz-opt" data-correct="false">C) Snowflake with AUTO_SUSPEND = 60 seconds</div>
+          <div class="quiz-opt" data-correct="false">D) BigQuery slot reservation for guaranteed performance</div>
+        </div>
+      </div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Across all three platforms, which SQL pattern consistently enables the best query performance?</div>
+        <div class="quiz-opts">
+          <div class="quiz-opt" data-correct="false">A) Using ORDER BY to pre-sort results in the query</div>
+          <div class="quiz-opt" data-correct="true">B) Range predicates on the partition/sort/cluster column (e.g., WHERE sale_date BETWEEN dates). This enables partition pruning in BigQuery, micro-partition pruning in Snowflake, and zone map filtering in Redshift — all three skip large portions of data before reading.</div>
+          <div class="quiz-opt" data-correct="false">C) Using window functions instead of GROUP BY for aggregations</div>
+          <div class="quiz-opt" data-correct="false">D) Joining dimension tables before filtering on the fact table</div>
+        </div>
+      </div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">A company wants to share live, up-to-date warehouse data with external business partners (customers seeing only their own data). Which platform best supports this?</div>
+        <div class="quiz-opts">
+          <div class="quiz-opt" data-correct="false">A) Redshift cross-cluster data sharing</div>
+          <div class="quiz-opt" data-correct="false">B) BigQuery Analytics Hub</div>
+          <div class="quiz-opt" data-correct="true">C) Snowflake Secure Data Sharing — Snowflake's native data sharing creates live, read-only shares of tables that partners can query in real-time. No data copying, no ETL pipelines. Partners pay for their own compute only. Snowflake Data Marketplace makes this the industry standard for B2B data sharing.</div>
+          <div class="quiz-opt" data-correct="false">D) All three platforms support this equally well</div>
+        </div>
+      </div>
+      <div class="quiz-actions">
+        <button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+        <button class="btn btn-ghost" id="quizReset">Reset</button>
+      </div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+
+    <!-- ANSWERS -->
+    <div class="tab-pane" id="answers">
+      <div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+      <div class="card mb-12"><div class="card-title">Q1 — Answer: C — Redshift</div><p>BigQuery: 15TB x $5 = $75 compute + storage. Redshift RA3: 2 nodes x $0.322/hr x 720 hrs = $464 + managed storage. Snowflake: more expensive for predictable 24/7 workloads. Wait — BigQuery $75 IS cheaper. But: the company is on AWS. S3 data egress to BigQuery (GCP) would add significant costs. And AWS IAM, Glue ETL, and EMR integration with Redshift is seamless. For pure compute cost: BigQuery on-demand. For AWS-native workload at this scale: Redshift at RA3 with reserved pricing.</p></div>
+      <div class="card mb-12"><div class="card-title">Q2 — Answer: B</div><p>Snowflake's fundamental architecture breakthrough: complete storage-compute separation. Multiple independent virtual warehouses all read the same centralized storage. BI team, ETL team, and ML team each have their own warehouse that can scale independently without affecting each other. In Redshift, compute and storage are on the same nodes (DC2) or loosely separated (RA3). Scaling compute still requires resizing/adding nodes, which takes time and causes brief interruption.</p></div>
+      <div class="card mb-12"><div class="card-title">Q3 — Answer: B — BigQuery on-demand</div><p>Serverless + on-demand = zero idle cost. Zero queries = $0. 10,000 queries = pay only for bytes scanned. Snowflake auto-suspend is good but even a 60-second idle period plus cold-start cost adds up on zero-query days. Redshift pause/resume has minutes-long restart time, making it unsuitable for interactive ad-hoc queries. BigQuery on-demand is the only pay-for-exactly-what-you-use model.</p></div>
+      <div class="card mb-12"><div class="card-title">Q4 — Answer: B</div><p>All three platforms use different mechanisms to skip data (BigQuery: partition segments; Snowflake: micro-partition min/max metadata; Redshift: zone map blocks), but they all rely on range predicates on the partition/sort/cluster column. This is the universal performance principle across all DWH platforms: use range predicates, never wrap the column in a function.</p></div>
+      <div class="card mb-12"><div class="card-title">Q5 — Answer: C — Snowflake Secure Data Sharing</div><p>Snowflake invented zero-copy data sharing. The provider creates a Secure Share — a live pointer to their data. The consumer (external partner) attaches the share to their own Snowflake account and queries it with their own virtual warehouse. No data is moved or copied — it's read directly from the provider's storage. Row Access Policies enable the use case of "customer sees only their own data" with a single shared table. This is a native Snowflake differentiator that BigQuery and Redshift approximate but don't match.</p></div>
+    </div>
+
+    <!-- INTERVIEW -->
+    <div class="tab-pane" id="interview">
+      <div class="section-heading"><span class="icon">🎤</span>Phase 8 Capstone Interview Questions</div>
+      <div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What are the main differences between Snowflake, BigQuery, and Redshift?</strong></p><p>Snowflake: storage-compute separation, virtual warehouses, multi-cloud, Time Travel, native data sharing. BigQuery: serverless, pay-per-TB scanned, GCP-native, Dremel engine. Redshift: MPP cluster, AWS-native, DISTKEY/SORTKEY, requires VACUUM maintenance. All are columnar, ANSI SQL, support star schemas.</p></div>
+      <div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>Walk me through how you'd choose a DWH for a new project.</strong></p><p>8 questions: (1) Which cloud? (2) Workload volume and predictability? (3) Concurrency requirements? (4) Team DBA skills? (5) Data sharing needs? (6) ML/ecosystem integration? (7) Compliance/data residency? (8) Budget flexibility? Predictable + AWS = Redshift. GCP + bursty = BigQuery on-demand. Multi-cloud + sharing = Snowflake.</p></div>
+      <div class="card mb-12"><div class="iq-badge adv">Advanced</div><p><strong>You inherit a Redshift cluster with 100% partition scan on all queries and growing costs. How do you fix it?</strong></p><p>Run EXPLAIN on top queries — look for DS_DIST_BOTH (fix distkeys), NL joins (add equijoin conditions), no zone map use (add SORTKEY matching filter column). Run ANALYZE — stale stats cause bad plans. VACUUM — ghost rows slow full scans. Check SORTKEY alignment: WHERE sale_date predicate + SORTKEY(sale_date) = zone map skip. Add materialized views for top dashboard queries. Consider migrating to RA3 for S3 managed storage cost savings. Evaluate Redshift Serverless for unpredictable loads.</p></div>
+    </div>
+
+    <!-- MISTAKES -->
+    <div class="tab-pane" id="mistakes">
+      <div class="section-heading"><span class="icon">⚠️</span>Common Mistakes in Platform Selection</div>
+      <div class="card mb-12"><div class="card-title">🚫 Mistake 1: Choosing based on hype or trend, not workload characteristics</div><p>Snowflake is popular but at 15TB/month on AWS, Redshift RA3 with reserved instances is often 50% cheaper. Always run a cost comparison before committing to a platform.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Mistake 2: Using BigQuery on-demand for high-volume predictable ETL</div><p>A daily ETL that scans 1TB = $5/run = $150/month. 100 runs/day = $15,000/month. At that volume, a slot reservation at $0.04/slot-hr is dramatically cheaper.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Mistake 3: Applying the same design patterns across platforms</div><p>Redshift DISTKEY has no equivalent in BigQuery. Snowflake CLUSTER BY has different semantics than Redshift SORTKEY. Each platform has its own optimization model — patterns don't transfer directly.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Mistake 4: Ignoring data gravity and egress costs</div><p>Moving data from AWS S3 to BigQuery (GCP) incurs S3 egress fees ($0.09/GB) + GCP ingress. At 10TB/month, that's $900/month just for data movement — wiping out any compute savings from the cheaper platform.</p></div>
+    </div>
+
+    <!-- SUMMARY -->
+    <div class="tab-pane" id="summary">
+      <div class="section-heading"><span class="icon">📋</span>Phase 8 Complete — Data Warehousing Summary</div>
+      <div class="card">
+        <p style="color:var(--text-secondary);font-size:.9rem;margin-bottom:12px">After 7 days of data warehousing, you can now:</p>
+        <ul style="font-size:.9rem;color:var(--text-secondary);line-height:2">
+          <li>Explain OLTP vs OLAP and the 5-layer warehouse architecture</li>
+          <li>Design Snowflake virtual warehouses, configure auto-suspend, use Time Travel</li>
+          <li>Write BigQuery DDL with partitioning + clustering, estimate costs, create materialized views</li>
+          <li>Design Redshift schemas with DISTKEY/SORTKEY, run VACUUM/ANALYZE, optimize COPY loads</li>
+          <li>Apply file layout best practices: Parquet + Hive partitioning + 128MB target file size</li>
+          <li>Cut cloud DWH costs 60-90% with the platform-specific optimization checklists</li>
+          <li>Choose the right DWH platform using the 8-dimension decision framework</li>
+          <li>Answer any interview question about Snowflake vs BigQuery vs Redshift confidently</li>
+        </ul>
+      </div>
+      <div class="callout tip" style="margin-top:16px"><span class="callout-icon">🚦</span><div><strong>Ready for Phase 9 — Lakehouse &amp; Delta Lake.</strong> Now that you understand traditional DWH platforms, the next phase covers the modern lakehouse architecture built on open table formats — Delta Lake, Iceberg, and how Databricks unified batch, streaming, and ML on one platform.</div></div>
+    </div>
+
+    <!-- CHEATSHEET -->
+    <div class="tab-pane" id="cheatsheet"><div class="section-block"><div class="section-heading">📄 Warehouse Comparison Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Platform</th><th>Strength</th></tr><tr><td>Snowflake</td><td>Elastic compute/storage separation, simple ops, strong sharing</td></tr><tr><td>BigQuery</td><td>Serverless SQL at scale, great for bursty analytics</td></tr><tr><td>Redshift</td><td>Tight AWS integration, familiar warehouse model, strong if AWS-centric</td></tr></table></div></div></div>
+    <div class="tab-pane" id="flashcards">
+      <div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+      <p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+      <div class="flashcard-area">
+    <div class="flashcard-wrap">
+      <div id="flashcardArea"></div>
+    </div>
+    <div class="fc-nav">
+      <button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button>
+      <span class="fc-counter" id="fcCounter">1 / 8</span>
+      <button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button>
+    </div>
+    <div class="fc-actions">
+      <button class="btn btn-ghost btn-sm btn-known" id="fcKnown">&#10003; Known</button>
+      <button class="btn btn-ghost btn-sm btn-review" id="fcReview">&#8635; Review Again</button>
+    </div>
+  </div>
+    </div>
+
+    <!-- PHASE RESOURCES (all days of this phase) -->
+    <div class="tab-pane" id="resources">
+      <div class="section-heading">Phase resources</div>
+      <p class="text-muted">Reference material for all 7 days of this phase, collected in one place.</p>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title"><i class="fa-solid fa-book" aria-hidden="true"></i> Official documentation</div>
+          <ul class="res-list">
+            <li><a href="https://cloud.google.com/architecture/data-warehouse-intro" target="_blank">Google Cloud — DW Intro</a> — Data warehouse concepts and architecture</li><li><a href="https://docs.aws.amazon.com/whitepapers/latest/data-warehousing-on-aws/data-warehousing-on-aws.html" target="_blank">AWS — Data Warehousing</a> — OLTP vs OLAP, warehouse layers</li><li><a href="https://en.wikipedia.org/wiki/Data_warehouse" target="_blank">Wikipedia — Data Warehouse</a> — Foundational DW concepts</li><li><a href="https://docs.snowflake.com/en/user-guide/intro-key-concepts" target="_blank">Snowflake — Key Concepts</a> — Architecture, virtual warehouses, storage</li><li><a href="https://docs.snowflake.com/en/user-guide/warehouses" target="_blank">Snowflake — Warehouses</a> — Compute scaling and auto-suspend</li><li><a href="https://docs.snowflake.com/en/user-guide/tables-clustering-micropartitions" target="_blank">Snowflake — Micro-partitions</a> — Storage and pruning architecture</li><li><a href="https://cloud.google.com/bigquery/docs/introduction" target="_blank">BigQuery — Introduction</a> — Serverless architecture overview</li><li><a href="https://cloud.google.com/bigquery/docs/best-practices-performance-overview" target="_blank">BigQuery — Performance</a> — Query optimization best practices</li><li><a href="https://cloud.google.com/bigquery/docs/partitioned-tables" target="_blank">BigQuery — Partitioning</a> — Date/integer/ingestion-time partitioning</li><li><a href="https://docs.aws.amazon.com/redshift/latest/dg/c_high_level_system_architecture.html" target="_blank">Redshift — Architecture</a> — Cluster, nodes, slices explained</li><li><a href="https://docs.aws.amazon.com/redshift/latest/dg/c_best-practices-sort-key.html" target="_blank">Redshift — Sort Keys</a> — Distribution and sort key selection</li><li><a href="https://docs.aws.amazon.com/redshift/latest/dg/c_choosing_dist_sort.html" target="_blank">Redshift — Distribution Styles</a> — KEY, EVEN, ALL distribution</li><li><a href="https://docs.snowflake.com/en/user-guide/resource-monitors" target="_blank">Snowflake — Resource Monitors</a> — Credit usage tracking and limits</li><li><a href="https://cloud.google.com/bigquery/docs/best-practices-costs" target="_blank">BigQuery — Cost Best Practices</a> — Reducing query costs</li><li><a href="https://docs.aws.amazon.com/redshift/latest/dg/advisor.html" target="_blank">Redshift — Advisor</a> — Automated performance recommendations</li><li><a href="https://cloud.google.com/bigquery/docs" target="_blank">BigQuery Docs</a> — Full BigQuery documentation</li><li><a href="https://docs.aws.amazon.com/redshift/" target="_blank">Redshift Docs</a> — AWS Redshift documentation</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Free learning</div>
+          <ul class="res-list">
+            <li><a href="https://www.guru99.com/data-warehousing.html" target="_blank">Guru99 — Data Warehousing</a> — Concepts, ETL, and architecture</li><li><a href="https://www.startdataengineering.com/post/what-is-a-data-warehouse/" target="_blank">Start DE — What is a DW?</a> — Modern data warehouse overview</li><li><a href="https://www.holistics.io/blog/the-rise-of-the-analytics-engineer/" target="_blank">Holistics — Analytics Engineering</a> — Modern DW role and patterns</li><li><a href="https://www.snowflake.com/en/resources/learn/" target="_blank">Snowflake Learn</a> — Free hands-on Snowflake tutorials</li><li><a href="https://quickstarts.snowflake.com/" target="_blank">Snowflake Quickstarts</a> — Guided labs for Snowflake features</li><li><a href="https://www.datacamp.com/tutorial/introduction-to-snowflake" target="_blank">DataCamp — Snowflake Intro</a> — Getting started with Snowflake</li><li><a href="https://cloud.google.com/bigquery/docs/quickstarts" target="_blank">BigQuery Quickstarts</a> — Hands-on labs for getting started</li><li><a href="https://www.cloudskillsboost.google/paths/18" target="_blank">Google Cloud Skills — Data Engineering</a> — Free BigQuery learning path</li><li><a href="https://www.datacamp.com/tutorial/google-bigquery" target="_blank">DataCamp — BigQuery</a> — Practical BigQuery guide</li><li><a href="https://aws.amazon.com/redshift/getting-started/" target="_blank">Redshift Getting Started</a> — AWS hands-on tutorials</li><li><a href="https://www.startdataengineering.com/post/redshift-guide/" target="_blank">Start DE — Redshift Guide</a> — Practical Redshift patterns</li><li><a href="https://www.datacamp.com/tutorial/amazon-redshift" target="_blank">DataCamp — Redshift</a> — Introduction to Redshift analytics</li><li><a href="https://www.startdataengineering.com/post/how-to-optimize-data-warehouse-queries/" target="_blank">Start DE — Query Optimization</a> — Cross-platform optimization patterns</li><li><a href="https://www.holistics.io/blog/data-warehouse-table-design/" target="_blank">Holistics — Table Design</a> — Partitioning and clustering strategies</li><li><a href="https://towardsdatascience.com/data-warehouse-optimization-d8d5b6e0c5e0" target="_blank">TDS — DW Optimization</a> — Distribution and layout patterns</li><li><a href="https://www.startdataengineering.com/post/cloud-cost-optimization/" target="_blank">Start DE — Cost Optimization</a> — Cross-platform cost strategies</li><li><a href="https://www.holistics.io/blog/data-warehouse-cost-optimization/" target="_blank">Holistics — DW Cost Control</a> — Practical cost reduction techniques</li><li><a href="https://select.dev/docs/introduction" target="_blank">Select.dev — Snowflake Optimization</a> — Automated Snowflake cost advisor</li><li><a href="https://www.holistics.io/blog/the-state-of-cloud-data-warehouses/" target="_blank">Holistics — Cloud DW State</a> — Market comparison and trends</li><li><a href="https://8weeksqlchallenge.com/" target="_blank">8 Week SQL Challenge</a> — Real-world analytical case studies</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="fa-solid fa-video" aria-hidden="true"></i> Videos</div>
+          <ul class="res-list">
+            <li><a href="https://www.youtube.com/watch?v=AHR_7jFCMeY" target="_blank">Data Warehouse Concepts — IBM</a> — OLTP vs OLAP explained</li><li><a href="https://www.youtube.com/watch?v=J326LIUrZM8" target="_blank">DW Architecture — Seattle Data Guy</a> — Layers and design patterns</li><li><a href="https://www.youtube.com/watch?v=fEtoYhe6f2M" target="_blank">Snowflake Architecture — Snowflake</a> — Official architecture deep dive</li><li><a href="https://www.youtube.com/watch?v=9PBvVeCQi0w" target="_blank">Snowflake Full Course — freeCodeCamp</a> — Complete Snowflake tutorial</li><li><a href="https://www.youtube.com/watch?v=d3MDxC_iuaw" target="_blank">BigQuery Explained — Google Cloud</a> — Official architecture series</li><li><a href="https://www.youtube.com/watch?v=kKBnFsNWwYM" target="_blank">BigQuery Full Course — freeCodeCamp</a> — Complete BigQuery tutorial</li><li><a href="https://www.youtube.com/watch?v=lWwFJV_9PoE" target="_blank">Redshift Architecture — AWS</a> — Official deep dive</li><li><a href="https://www.youtube.com/watch?v=LX_EAZbvRcE" target="_blank">Redshift Full Course — Stephane Maarek</a> — Complete Redshift tutorial</li><li><a href="https://www.youtube.com/watch?v=ziP7cFS3Dmk" target="_blank">Partitioning Strategies — Seattle Data Guy</a> — When and how to partition</li><li><a href="https://www.youtube.com/watch?v=f5u1TYaXFgA" target="_blank">BigQuery Clustering — Google Cloud</a> — Clustering for performance</li><li><a href="https://www.youtube.com/watch?v=CfYBE-_1jYo" target="_blank">DW Cost Optimization — Google Cloud</a> — BigQuery cost control techniques</li><li><a href="https://www.youtube.com/watch?v=ZEicMQ-k6WI" target="_blank">Snowflake Cost Management — Snowflake</a> — Credit optimization strategies</li><li><a href="https://www.youtube.com/watch?v=3RjQznt-8kE" target="_blank">DW Architecture Project — Andreas Kretz</a> — Building a complete warehouse</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Tools</div>
+          <ul class="res-list">
+            <li><a href="https://www.snowflake.com/en/data-cloud/overview/" target="_blank">Snowflake</a> — Leading cloud data warehouse</li><li><a href="https://cloud.google.com/bigquery" target="_blank">BigQuery</a> — Google's serverless warehouse</li><li><a href="https://signup.snowflake.com/" target="_blank">Snowflake Free Trial</a> — 30-day trial with $400 credits</li><li><a href="https://docs.snowflake.com/en/user-guide/snowsql" target="_blank">SnowSQL</a> — Snowflake CLI tool</li><li><a href="https://console.cloud.google.com/bigquery" target="_blank">BigQuery Console</a> — Free tier: 1TB queries/month</li><li><a href="https://cloud.google.com/bigquery/docs/bq-command-line-tool" target="_blank">bq CLI</a> — BigQuery command-line tool</li><li><a href="https://aws.amazon.com/redshift/free-trial/" target="_blank">Redshift Free Trial</a> — 2 months free cluster</li><li><a href="https://docs.aws.amazon.com/redshift/latest/dg/c-spectrum-external-tables.html" target="_blank">Redshift Spectrum</a> — Query S3 data directly</li><li><a href="https://explain.dalibo.com/" target="_blank">explain.dalibo.com</a> — Visualize query execution plans</li><li><a href="https://www.db-fiddle.com/" target="_blank">DB Fiddle</a> — Test partitioned table designs</li><li><a href="https://select.dev/" target="_blank">Select.dev</a> — Snowflake cost optimization platform</li><li><a href="https://cloud.google.com/bigquery/docs/information-schema-jobs" target="_blank">BQ INFORMATION_SCHEMA</a> — Monitor query costs and slots</li><li><a href="https://dbdiagram.io/" target="_blank">dbdiagram.io</a> — Design your project warehouse schema</li><li><a href="https://docs.google.com/spreadsheets/" target="_blank">Google Sheets</a> — Document comparison matrix</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="day-nav">
+      <a href="day-06.html" class="btn btn-ghost prev-btn">← Day 6: BigQuery vs Redshift vs Snowflake</a>
+      <a href="../phase-09_Lakehouse/index.html" class="btn btn-primary next-btn">Phase 9: Lakehouse &amp; Delta Lake →</a>
+    </div>
+  </div>
+<script>window.FLASHCARD_DATA = [{"q": "What is the main advantage of separating storage and compute in a warehouse?", "a": "You can scale them independently — more storage without paying for more compute, or more compute for heavy queries without duplicating storage."}, {"q": "What does Redshift DISTKEY do?", "a": "It determines which node stores each row. Choosing a DISTKEY that's also a common join key co-locates matching rows on the same node — eliminating expensive network shuffles during joins."}, {"q": "What is a Snowflake virtual warehouse?", "a": "An independent compute cluster that queries Snowflake's shared storage. Multiple VWs can run concurrently on the same data without competing — each scales up/down independently."}, {"q": "BigQuery on-demand vs slot reservation — when does each win?", "a": "On-demand ($5/TB scanned) wins for unpredictable, low-volume workloads. Slot reservations ($0.04/slot-hr) win when daily scanned TB × $5 exceeds the flat slot cost — typically above 5-10TB/day."}, {"q": "Why does columnar storage outperform row storage for analytics queries?", "a": "Analytics queries read only a few columns from millions of rows. Columnar layout reads only the needed columns from disk; row storage reads entire rows including irrelevant columns. This reduces I/O by 10-100x."}, {"q": "What is MPP (Massively Parallel Processing) in warehouse context?", "a": "A query execution model where multiple nodes each process a slice of the data in parallel and combine results. Redshift, Snowflake, and BigQuery all use MPP — a 10-node cluster can complete a query 10x faster than a single node."}, {"q": "What is data gravity and why does it matter for warehouse choice?", "a": "Data gravity: large datasets attract applications and processing to wherever the data lives. Moving data between cloud providers incurs egress fees ($0.08-0.09/GB) — at 10TB/month that's ~$900/month. Choose a warehouse in the same cloud as your data sources."}, {"q": "What is the difference between Redshift SORTKEY and a B-tree index?", "a": "SORTKEY physically orders rows on disk and enables zone map pruning (skip blocks outside the WHERE range). A B-tree index maintains a separate structure and uses random I/O to look up rows. On columnar stores, physical sort + zone maps outperform indexes."}];</script>
+<script src="../assets/js/curricula.js?v=10"></script>
+<script src="../assets/js/app.js?v=10"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-08';</script>
+</body>
+</html>

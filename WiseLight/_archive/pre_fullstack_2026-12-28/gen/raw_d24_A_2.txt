@@ -1,0 +1,233 @@
+{
+  "subtitle": "Run slow work without freezing your page, and find and fix a memory leak.",
+  "read_minutes": 10,
+  "hook": "You click a button and the whole page freezes while it waits for data. Later, a page you left open for an hour gets slower and slower. Both problems come from how JavaScript handles waiting and memory, and today you learn to control both.",
+  "big_idea": "JavaScript does one thing at a time, so slow work is handed off and finished later through callbacks, Promises or `async/await`, while the engine cleans up memory that nothing points to anymore.",
+  "objectives": [
+    {"icon": "⏳", "title": "Write code that waits safely", "text": "You will use callbacks, Promises and `async/await` to run work that finishes later."},
+    {"icon": "🔁", "title": "Predict the event loop order", "text": "You will say in which order synchronous code, microtasks and timers run."},
+    {"icon": "🧹", "title": "Explain garbage collection", "text": "You will describe how JavaScript frees memory that nothing can reach anymore."},
+    {"icon": "🔎", "title": "Find and fix a leak", "text": "You will spot a memory leak with DevTools heap snapshots and remove its cause."}
+  ],
+  "analogy": {
+    "text": "Think of a small cafe with one waiter. The waiter takes your order, passes it to the kitchen, and serves other tables while the food cooks. When the bell rings, the waiter picks up your dish. At closing time, someone clears away every plate that no table needs anymore.",
+    "limit": "A real cafe has many cooks, but your JavaScript code runs on one waiter, and only the browser's helpers work in the background."
+  },
+  "theory": [
+    {
+      "icon": "⏳",
+      "heading": "Why code has to wait: callbacks",
+      "paragraphs": [
+        "Some jobs take time: a timer, a file, a request to a server. If JavaScript stood still until each one finished, the whole page would freeze. So JavaScript starts the slow job, moves on, and comes back when the job is done. This style is called **asynchronous** code.",
+        "JavaScript runs your code on a single thread. A thread is one line of work: one step at a time, never two steps together. That is why waiting must never block it.",
+        "The oldest way to say what happens later is a **callback**. A callback is a function you give to another function, to be called when the work is finished. You have already used callbacks in event listeners on Day 21. The timer `setTimeout` is another example: it calls your function after a delay."
+      ],
+      "steps": [],
+      "syntax": {"lang": "javascript", "code": "// A function that finishes its work later\nfunction doSlowThing(input, callback) {\n  setTimeout(() => {\n    callback(result); // call the callback when ready\n  }, 100);\n}\n\ndoSlowThing(value, (result) => {\n  // this runs later, not now\n});"},
+      "points": [
+        {"term": "Asynchronous:", "text": "Work that starts now and finishes later, while the rest of your code keeps running."},
+        {"term": "Callback:", "text": "A function passed to another function so it can be called when the work is done."},
+        {"term": "Error-first callback:", "text": "A common habit where the callback receives `(error, result)`, so you check the error before using the result."},
+        {"term": "Callback nesting:", "text": "Doing step two after step one means a callback inside a callback, and the code drifts to the right and gets hard to read."}
+      ],
+      "table": null,
+      "callouts": [
+        {"type": "warn", "text": "The code after a `setTimeout` call does not wait. It runs first, and the callback runs later."}
+      ]
+    },
+    {
+      "icon": "🤝",
+      "heading": "Promises: a receipt for a result",
+      "paragraphs": [
+        "A **Promise** is an object that stands for a result that is not ready yet. Think of a receipt: it is not the item, but it is a reliable claim that the item will arrive or that you will be told why not.",
+        "A Promise starts as pending. Later it either becomes fulfilled with a value, or rejected with an error. After that it never changes again.",
+        "You attach steps with `then`, handle errors with `catch`, and run clean-up code with `finally`. Each of these returns a new Promise, so you can chain them in a flat line instead of nesting callbacks."
+      ],
+      "steps": [],
+      "syntax": {"lang": "javascript", "code": "const promise = new Promise((resolve, reject) => {\n  // do the slow work, then call one of these:\n  // resolve(value)  -> fulfilled\n  // reject(error)   -> rejected\n});\n\npromise\n  .then((value) => { /* use the value */ return nextValue; })\n  .catch((error) => { /* handle any error above */ })\n  .finally(() => { /* runs either way */ });"},
+      "points": [
+        {"term": "`then`:", "text": "Runs when the Promise is fulfilled. Whatever it returns goes to the next `then`."},
+        {"term": "`catch`:", "text": "Runs when any earlier step in the chain was rejected or threw an error."},
+        {"term": "`finally`:", "text": "Runs at the end whether the work succeeded or failed, which suits clean-up."},
+        {"term": "`Promise.all`:", "text": "Takes an array of Promises and gives back one Promise that fulfills when all of them do, or rejects if one fails."}
+      ],
+      "table": {
+        "head": ["State", "Meaning"],
+        "rows": [
+          ["pending", "The work has started and there is no result yet."],
+          ["fulfilled", "The work finished and the Promise holds a value."],
+          ["rejected", "The work failed and the Promise holds an error."]
+        ]
+      },
+      "callouts": [
+        {"type": "info", "text": "If a `then` step does not return anything, the next `then` receives `undefined`. Return the value you want to pass on."}
+      ]
+    },
+    {
+      "icon": "✨",
+      "heading": "async/await: Promises that read top to bottom",
+      "paragraphs": [
+        "`async/await` is a cleaner way to write Promise code. You put the word `async` before a function. Inside it, you put `await` before a Promise, and the function pauses at that line until the Promise settles.",
+        "The pause only affects that one function. The rest of the page keeps running, because the function hands control back while it waits.",
+        "An `async` function always returns a Promise. If it throws, that Promise is rejected. Inside it you can use a normal `try/catch/finally` block to handle errors, which many learners find easier to read than `.catch`."
+      ],
+      "steps": [],
+      "syntax": {"lang": "javascript", "code": "async function main() {\n  try {\n    const value = await somePromise;      // pause here\n    const [a, b] = await Promise.all([p1, p2]); // wait for both\n  } catch (error) {\n    // runs if any awaited Promise rejects\n  } finally {\n    // always runs\n  }\n}"},
+      "points": [
+        {"term": "`async`:", "text": "Marks a function so that it always returns a Promise and may use `await` inside."},
+        {"term": "`await`:", "text": "Pauses the async function until a Promise settles, then gives you its value or throws its error."},
+        {"term": "`try/catch`:", "text": "Catches a rejected Promise from an `await` line like an ordinary error."},
+        {"term": "Top-level await:", "text": "In modules, and in the try-it runner, you can use `await` outside a function."}
+      ],
+      "table": null,
+      "callouts": [
+        {"type": "warn", "text": "Writing `await` one after another runs the jobs one at a time. If they do not depend on each other, start them together with `Promise.all`."}
+      ]
+    },
+    {
+      "icon": "🔁",
+      "heading": "The event loop: who runs what, and when",
+      "paragraphs": [
+        "The **event loop** is the system that decides what your single thread does next. It works with a few parts. The **call stack** is the list of functions running right now. The **Web APIs** are helpers built into the browser, such as timers and network requests, which wait in the background.",
+        "When a background job finishes, its callback does not jump onto the call stack. It waits in a queue. There are two queues. The **microtask queue** holds Promise callbacks, including the code after an `await`. The **task queue** holds timers and events such as clicks.",
+        "The loop never interrupts running code. It waits until the call stack is empty, runs every microtask, then takes one task from the task queue and repeats. This is why a `setTimeout` with `0` still runs after all the code in your script and after every Promise callback."
+      ],
+      "steps": [
+        "Your script runs on the call stack until the stack is empty.",
+        "The event loop runs every waiting microtask, including ones added while it works.",
+        "The event loop takes one task from the task queue and runs it on the stack.",
+        "The loop goes back to step 2 and keeps going while the page is open."
+      ],
+      "syntax": null,
+      "points": [
+        {"term": "Call stack:", "text": "Where functions run. Only one function runs at a time, and the stack must be empty before queues are served."},
+        {"term": "Web APIs:", "text": "Browser features that do waiting work in the background, such as timers and network requests."},
+        {"term": "Microtask queue:", "text": "Holds Promise callbacks. It is emptied completely before the next task."},
+        {"term": "Task queue:", "text": "Holds timer callbacks and events. The loop takes one task per turn."}
+      ],
+      "table": {
+        "head": ["Kind of code", "Where it waits", "Runs"],
+        "rows": [
+          ["Normal lines of code", "Call stack", "Right away"],
+          ["`then`, `await`, `queueMicrotask`", "Microtask queue", "After the stack empties, before timers"],
+          ["`setTimeout`, click events", "Task queue", "One per turn, after microtasks"]
+        ]
+      },
+      "callouts": [
+        {"type": "warn", "text": "A long loop on the call stack blocks everything: clicks, timers and Promises all wait until it finishes."}
+      ]
+    },
+    {
+      "icon": "🧹",
+      "heading": "Memory management and garbage collection",
+      "paragraphs": [
+        "Every object, array and function you create needs space in the computer's memory. JavaScript keeps these in an area called the **heap**. You never ask for the space or give it back. The engine does it for you.",
+        "The cleaning job is called **garbage collection**. The engine starts from a few known places, such as global variables and the functions running now. It follows every **reference** (a link from one value to another) from there. Anything it can reach is still in use. Anything it cannot reach is garbage, and its memory is freed.",
+        "Reachable is the key word. An object is not freed because you stopped using it. It is freed when nothing can reach it. If a variable, an array, or a running timer still points to it, it stays."
+      ],
+      "steps": [],
+      "syntax": null,
+      "points": [
+        {"term": "Heap:", "text": "The area of memory where objects, arrays and functions live."},
+        {"term": "Reference:", "text": "A link from a variable or object to another value. Following references shows what is reachable."},
+        {"term": "Reachable:", "text": "A value the program can still get to by following references from the roots, so it must be kept."},
+        {"term": "Automatic:", "text": "You cannot force garbage collection from your code. You can only remove the references that keep things alive."}
+      ],
+      "table": null,
+      "callouts": [
+        {"type": "info", "text": "Setting a variable to `null` does not free the object by itself. It removes one reference, and the object is freed only if nothing else points to it."}
+      ]
+    },
+    {
+      "icon": "🔎",
+      "heading": "Memory leaks, closures and heap snapshots in DevTools",
+      "paragraphs": [
+        "A **memory leak** happens when your program keeps references to things it no longer needs, so garbage collection cannot free them. The page uses more and more memory and slowly gets sluggish.",
+        "Closures (Day 19) are a common cause. A function remembers the variables around it for as long as the function itself is reachable. If a long-lived function, such as a timer callback or an event listener, uses a big object, that object stays in memory as long as the function does. Other usual causes are a `setInterval` that is never cleared, a listener that is never removed, a cache that only grows, and removed DOM elements still held in a variable.",
+        "To find a leak, use **heap snapshots in DevTools**. A heap snapshot is a picture of every object on the heap at one moment. Take one, use the page for a while, take another, and compare. Objects that keep growing are your suspects, and the Retainers panel shows what is holding on to them."
+      ],
+      "steps": [
+        "Open DevTools and go to the Memory panel.",
+        "Choose Heap snapshot and press Take snapshot to record a starting point.",
+        "Repeat the action you suspect, for example open and close a panel ten times.",
+        "Take a second snapshot and switch the view to Comparison against the first one.",
+        "Select an object that keeps growing and read the Retainers panel to see which variable, timer or listener holds it.",
+        "Remove that reference, then repeat the snapshots to confirm the growth stopped."
+      ],
+      "syntax": null,
+      "points": [
+        {"term": "Growing collection:", "text": "A cache, array or Map that only receives items. Cap its size or delete old entries."},
+        {"term": "Forgotten timer:", "text": "A `setInterval` keeps its callback and everything it uses alive until you call `clearInterval`."},
+        {"term": "Forgotten listener:", "text": "An event listener keeps its function alive. Remove it with `removeEventListener` when it is no longer needed."},
+        {"term": "Performance panel:", "text": "Record with the Memory option on. A heap line that keeps climbing after garbage collection is a warning sign."}
+      ],
+      "table": null,
+      "callouts": [
+        {"type": "info", "text": "Memory that rises and then drops is normal. A leak is memory that keeps rising after the engine has tried to clean up."}
+      ]
+    }
+  ],
+  "key_terms": [
+    {"term": "Asynchronous", "def": "Code that starts work now and finishes it later, without stopping the rest of the program."},
+    {"term": "Callback", "def": "A function passed to another function so that it can be called when some work is done."},
+    {"term": "Promise", "def": "An object that stands for a result that is not ready yet and will become a value or an error."},
+    {"term": "async/await", "def": "Syntax that lets you write Promise-based code in a top-to-bottom style with `try/catch`."},
+    {"term": "Event loop", "def": "The system that moves waiting callbacks onto the call stack when the stack is empty."},
+    {"term": "Microtask queue", "def": "The queue for Promise callbacks, emptied completely before the next timer or event task runs."},
+    {"term": "Garbage collection", "def": "The engine's automatic job of freeing memory for values that can no longer be reached."},
+    {"term": "Memory leak", "def": "Memory that is kept because something still points to it, even though the program no longer needs it."}
+  ],
+  "visual": {
+    "title": "How the event loop moves work",
+    "caption": "Slow work waits in Web APIs, then queues, and the event loop feeds it back to the call stack.",
+    "nodes": [
+      {"kind": "src", "label": "Call stack", "sub": "runs your code now"},
+      {"kind": "proc", "label": "Web APIs", "sub": "timers and network wait"},
+      {"kind": "proc", "label": "Queues", "sub": "microtasks, then tasks"},
+      {"kind": "out", "label": "Event loop", "sub": "feeds jobs to the stack"}
+    ],
+    "text_version": "[Call stack] --setTimeout / request--> [Web APIs]\n[Web APIs] --job done--> [Queues: microtasks first, then tasks]\n[Queues] --stack is empty--> [Event loop] --next job--> [Call stack]",
+    "how_to_see": "Open JS Visualizer 9000 or Loupe, paste a small program with `setTimeout` and a Promise, and watch the call stack, Web APIs, microtask queue and task queue fill and empty. In DevTools, the Sources panel can show async call stacks. For memory, use the Memory panel for heap snapshots and the Performance panel flame chart to watch the heap rise."
+  },
+  "checkpoint": {
+    "q": "Why does a `setTimeout` with a delay of 0 run after the Promise callbacks, and why is an object not freed just because you stopped using it?",
+    "a": "The timer callback waits in the task queue, and the event loop empties the microtask queue (Promise callbacks) before it takes a task. An object is freed only when nothing can reach it, so any remaining reference, such as one held by a closure, a timer or an array, keeps it alive."
+  },
+  "examples": [
+    {
+      "title": "Chain two steps with callbacks",
+      "why": "Callbacks are the base of all asynchronous code. This example shows that the lines after a slow call run first, and how a second step ends up nested.",
+      "steps": [
+        "`getUser` and `getOrders` use `setTimeout` to pretend to be slow work, and call the callback when ready.",
+        "`console.log(\"Start\")` runs first, then `getUser` begins and returns at once.",
+        "`console.log(\"End\")` runs next, before any callback has run.",
+        "After 100 ms the first callback prints the user and starts `getOrders`, whose callback prints the orders after another 100 ms."
+      ],
+      "lang": "javascript",
+      "code": "function getUser(id, callback) {\n  setTimeout(() => {\n    callback({ id: id, name: \"Asha\" });\n  }, 100);\n}\n\nfunction getOrders(userId, callback) {\n  setTimeout(() => {\n    callback([\"Pen\", \"Book\"]);\n  }, 100);\n}\n\nconsole.log(\"Start\");\n\ngetUser(1, (user) => {\n  console.log(\"Got user \" + user.name);\n  getOrders(user.id, (orders) => {\n    console.log(\"Got orders: \" + orders.join(\", \"));\n  });\n});\n\nconsole.log(\"End\");",
+      "output": "Start\nEnd\nGot user Asha\nGot orders: Pen, Book"
+    },
+    {
+      "title": "Compare Promises with async/await",
+      "why": "The same shopping trip is written twice, so you can see how `then/catch/finally` and `async/await` with `try/catch/finally` do the same job.",
+      "steps": [
+        "`wait` returns a Promise that fulfills after a delay, and `failAfter` returns one that rejects with an error.",
+        "`shopWithPromises` chains `then`, `catch` and `finally`. The rejection skips to `catch`, and `finally` runs last.",
+        "`shopWithAsync` uses `await Promise.all` to buy two items at the same time, then `await failAfter` throws into the `catch` block.",
+        "`main` awaits the first function, then the second, so their output does not mix."
+      ],
+      "lang": "javascript",
+      "code": "function wait(ms, value) {\n  return new Promise((resolve) => {\n    setTimeout(() => resolve(value), ms);\n  });\n}\n\nfunction failAfter(ms, message) {\n  return new Promise((resolve, reject) => {\n    setTimeout(() => reject(new Error(message)), ms);\n  });\n}\n\nfunction shopWithPromises() {\n  return wait(100, \"Bread\")\n    .then((item) => {\n      console.log(\"Promise: bought \" + item);\n      return failAfter(50, \"Shop closed\");\n    })\n    .catch((error) => console.log(\"Promise: problem - \" + error.message))\n    .finally(() => console.log(\"Promise: done\"));\n}\n\nasync function shopWithAsync() {\n  try {\n    const [bread, milk] = await Promise.all([wait(100, \"Bread\"), wait(50, \"Milk\")]);\n    console.log(\"Async: bought \" + bread + \" and \" + milk);\n    await failAfter(50, \"Shop closed\");\n    console.log(\"This line is never printed\");\n  } catch (error) {\n    console.log(\"Async: problem - \" + error.message);\n  } finally {\n    console.log(\"Async: done\");\n  }\n}\n\nasync function main() {\n  await shopWithPromises();\n  await shopWithAsync();\n}\n\nmain();",
+      "output": "Promise: bought Bread\nPromise: problem - Shop closed\nPromise: done\nAsync: bought Bread and Milk\nAsync: problem - Shop closed\nAsync: done"
+    },
+    {
+      "title": "Fix a cache that leaks memory",
+      "why": "A cache that only grows is one of the most common leaks. This example shows the leaky version next to a fixed version that keeps only the newest items.",
+      "steps": [
+        "`leakyCache` is an array that receives an object for every request and never removes any, so everything stays reachable.",
+        "`fixedCache` is a `Map`. After each insert, if it holds more than `MAX_ITEMS`, the oldest key is deleted.",
+        "A Map remembers insertion order, so `fixedCache.keys().next().value` is the oldest key.",
+        "After ten requests the leaky cache holds all ten and the fixed cache holds only the newest three, so the old ones can be garbage collected."
+      ],
+      "lang": "javascript",
+      "code": "const leakyCache = [];\n\nfunction handleRequestLeaky(id) {\n  leakyCache.push({ id: id, data: new Array(1000).fill(\"x\") });\n}\n\nconst fixedCache = new Map();\nconst MAX_ITEMS = 3;\n\nfunction handleRequestFixed(id) {\n  fixedCache.set(id, { id: id

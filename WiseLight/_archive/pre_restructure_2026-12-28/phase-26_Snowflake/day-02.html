@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 11 Day 2 — Loading Data: Stages, File Formats &amp; Semi-structured Data | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 11 — Snowflake</a><span class="sep">›</span><span class="current">Day 2</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-02" data-phase="cde-snowflake" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 2 of 7</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 2 — Loading Data: Stages, File Formats &amp; Semi-structured Data</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Internal and external stages, COPY INTO, VARIANT, FLATTEN and error handling</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Raw files land in cloud storage every hour, but they are useless until they reach a Snowflake table. This lesson shows you how to move those files safely, handle bad rows, and query nested JSON without flattening it first.</p><p class="wl-bigidea"><strong>Big idea:</strong> Stages, COPY INTO, and VARIANT are the three tools that turn files into queryable data.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">📂</span><div class="obj-text"><strong>Choose the right stage type for your data</strong>Picking the correct stage keeps credentials out of SQL and makes pipelines easier to maintain.</div></div>
+<div class="obj-item"><span class="obj-icon">📋</span><div class="obj-text"><strong>Define reusable file formats for CSV and JSON</strong>A named file format stores parsing options once so every COPY command uses the same rules.</div></div>
+<div class="obj-item"><span class="obj-icon">⚙️</span><div class="obj-text"><strong>Bulk load files and handle row errors</strong>COPY INTO loads files in parallel and lets you skip bad rows instead of aborting the whole job.</div></div>
+<div class="obj-item"><span class="obj-icon">🔍</span><div class="obj-text"><strong>Query nested JSON with dot notation and FLATTEN</strong>VARIANT columns and LATERAL FLATTEN let you read deeply nested fields without pre-processing the JSON.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">📂 Stages: Where Files Wait</div><p>Picture a restaurant's back door. Deliveries pile up there before anyone puts them on the shelves. Snowflake has something similar for your data files.</p><p>That spot is called a stage. It is a named pointer to a file location where data waits before Snowflake loads it into a table. A data engineer cares because every load starts with deciding where the files wait.</p>
+
+<ul class="wl-points"><li><strong>Internal stages</strong> live in storage that Snowflake manages for you. You can push files in with the <code>PUT</code> command from SnowSQL, or just upload them through the Snowsight UI.</li><li><strong>Three internal flavors</strong> exist. Your own personal user stage is <code>@~</code>. A table stage is tied to one table, as in <code>@%table_name</code>. A named stage is one you create so a whole team can share it.</li><li><strong>External stages</strong> let you leave files where they already are. They point at a bucket or container you own on S3, ADLS, or GCS.</li><li><strong>Storage integration</strong> is a Snowflake object that holds the IAM role or service principal. Your SQL never has to show a cloud password or key.</li><li><strong>Dropping a stage</strong> is safe for your files. The files behind it stay put, because the stage only points to them and does not hold them.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Stage type</th><th>Notation / location</th><th>Best for</th></tr><tr><td>User stage</td><td><code>@~</code></td><td>Personal, single-user loads</td></tr><tr><td>Table stage</td><td><code>@%table_name</code></td><td>Files destined for one specific table</td></tr><tr><td>Named stage</td><td><code>@stage_name</code></td><td>Shared, reusable across teams</td></tr><tr><td>External stage</td><td>S3 / ADLS / GCS bucket</td><td>Files you already own in cloud storage</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a stage as a loading dock: goods show up there first, then staff move them to the shelves. The analogy breaks down because a dock holds real goods. A stage is only a pointer, and nothing has been copied into a Snowflake table yet.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📋 File Formats: Reusable Parsing Rules</div><p>Imagine telling a new colleague how to read a spreadsheet export every single morning. You would get tired of repeating yourself. You would write the instructions down once.</p><p>A file format is exactly that written note. It is a named object that records how Snowflake should parse a file: its type, delimiter, date format, and more. You write the rules once, and every load can follow them.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE OR REPLACE FILE FORMAT format_name
+  TYPE = 'CSV'              -- CSV | JSON | PARQUET | AVRO | ORC
+  FIELD_DELIMITER = ','
+  SKIP_HEADER = 1
+  NULL_IF = ('NULL', '')
+  DATE_FORMAT = 'YYYY-MM-DD';</pre></div>
+<ul class="wl-points"><li><strong>Define once, reuse everywhere</strong>: point any stage or <code>COPY INTO</code> command at the same file format by name.</li><li><strong>CSV options</strong> you will meet most are <code>FIELD_DELIMITER</code> (what separates columns), <code>SKIP_HEADER</code> (how many top rows to ignore), <code>NULL_IF</code> (which strings count as NULL), and <code>DATE_FORMAT</code> (how dates are written).</li><li><strong>JSON option</strong>: setting <code>STRIP_OUTER_ARRAY = TRUE</code> removes the outer array brackets. Each element inside then becomes its own row.</li><li><strong>Parquet option</strong>: <code>MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE</code> lines up file fields with table columns by their names, not by their position.</li><li><strong>One edit, many loads</strong>: change a rule in the file format object and every load that uses it picks up the change. You do not hunt through dozens of scripts.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>File type</th><th>Key option</th><th>What it does</th></tr><tr><td>CSV</td><td><code>SKIP_HEADER = 1</code></td><td>Skips the first header row</td></tr><tr><td>CSV</td><td><code>NULL_IF = ('NULL', '')</code></td><td>Treats those strings as SQL NULL</td></tr><tr><td>JSON</td><td><code>STRIP_OUTER_ARRAY = TRUE</code></td><td>Each array element becomes one row</td></tr><tr><td>Parquet</td><td><code>MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE</code></td><td>Maps fields by name, not position</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>A file format is like a recipe card. The card does not cook anything. It only records the steps, so any cook (any COPY command) who follows it gets the same result. The analogy stops at editing: a paper card gets copied around, but here there is one named object in Snowflake, so you change it in a single place.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ COPY INTO: Parallel and Idempotent</div><p>Suppose you are mailing a hundred parcels and you have a team of helpers. You would split the pile, and you would keep a log so nobody sends the same parcel twice.</p><p><code>COPY INTO</code> works like that. It reads files from a stage and inserts their rows into a table, many files at once. It also skips files it has already loaded.</p><ol class="wl-steps"><li>Snowflake looks at the files in the stage. If you gave a PATTERN, only the matching files are considered.</li><li>It checks the load history and drops any file already loaded within the last 64 days.</li><li>It reads the remaining files in parallel and inserts their rows into the target table.</li><li>If it hits a bad row, your ON_ERROR setting decides what happens next.</li></ol>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>COPY INTO target_table
+FROM @stage_name
+  FILE_FORMAT = (FORMAT_NAME = format_name)
+  PATTERN = '.*\.csv'      -- optional regex filter
+  ON_ERROR = 'ABORT_STATEMENT'; -- ABORT_STATEMENT | CONTINUE | SKIP_FILE</pre></div>
+<ul class="wl-points"><li><strong>Idempotency</strong> means you can safely run the same <code>COPY INTO</code> again on unchanged files. You will not get duplicate rows.</li><li><strong>Load history</strong> is remembered for 64 days. Any file loaded in that window is recognized and passed over.</li><li><strong>PATTERN</strong> takes a regular expression, so you can load only the files whose names match.</li><li><strong>ON_ERROR choices</strong>: <code>ABORT_STATEMENT</code> rolls everything back at the first error. <code>CONTINUE</code> skips just the bad rows. <code>SKIP_FILE</code> skips the entire file that contains an error.</li><li><strong>File sizing</strong> helps speed. Compressed files of roughly 100–250 MB give good parallelism without too much overhead.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>ON_ERROR value</th><th>Behaviour on a bad row</th></tr><tr><td><code>ABORT_STATEMENT</code></td><td>Rolls back the entire load</td></tr><tr><td><code>CONTINUE</code></td><td>Skips the bad row, loads the rest</td></tr><tr><td><code>SKIP_FILE</code></td><td>Skips the whole file containing the error</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Reach for <code>FORCE = TRUE</code> only when you truly must reload a file. It ignores the 64-day history check. If the table already holds that data, you will get duplicate rows.</div></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Thousands of tiny files slow things down, because Snowflake has to open and track each one. A single huge file cannot be shared among parallel workers. The 100–250 MB range lets Snowflake spread the work well.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗂️ VARIANT: Storing Semi-structured Data</div><p>Sometimes data arrives like a box of mixed items, not neat rows and columns. Think of a JSON order with nested details. You may not want to design a table for it before you have even looked inside.</p><p>The <code>VARIANT</code> type is made for this. It holds a self-describing value such as JSON, Avro, ORC, or Parquet, up to 16 MB per cell. You store the document now and decide how to read it later.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>SELECT
+  v:customer.name::STRING   AS customer_name,  -- colon notation + cast
+  v:order_id::NUMBER        AS order_id,
+  v:order_date::DATE        AS order_date
+FROM raw_table;</pre></div>
+<ul class="wl-points"><li><strong>No upfront schema</strong>: drop the raw document into one VARIANT column and pull out the fields when you query.</li><li><strong>Colon notation</strong> walks down into nested keys. For example, <code>v:customer.name</code> goes into the <code>customer</code> object and returns its <code>name</code> key.</li><li><strong>Casting</strong> uses the double colon <code>::</code> to turn a value into a real type, as in <code>v:order_id::NUMBER</code>. With no cast, the result stays a VARIANT.</li><li><strong>Automatic columnar extraction</strong>: Snowflake quietly pulls the most common paths into a hidden columnar structure. Queries run fast without re-reading the raw JSON each time.</li><li><strong>16 MB per cell</strong> is the ceiling. If a document is bigger, split it before you load it.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>In your staging layer, always cast VARIANT paths to real types such as <code>::NUMBER</code>, <code>::DATE</code>, and <code>::STRING</code>. If values stay as VARIANT, joins and aggregations can go wrong without any error to warn you.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔍 FLATTEN: Turning Arrays Into Rows</div><p>A shopping receipt is one document, yet it lists many items. If you want to count each item, you need one line per item.</p><p><code>LATERAL FLATTEN</code> does that for a JSON array stored in a VARIANT column. It turns the array into one row per element. Once you have rows, normal SQL works again.</p><ol class="wl-steps"><li>Put the source table in the <code>FROM</code> clause, then add <code>LATERAL FLATTEN</code> next to it and give it an alias, such as <code>i</code>.</li><li>Point its input at the array you want to unfold.</li><li>Read each element through <code>i.value</code>, which holds one array element as a VARIANT.</li><li>Cast the fields you need to proper types and use them like ordinary columns.</li></ol>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>SELECT
+  o.v:order_id::NUMBER      AS order_id,
+  i.value:sku::STRING       AS sku,       -- field from each array element
+  i.value:qty::NUMBER       AS quantity
+FROM orders o,
+  LATERAL FLATTEN(input =&gt; o.v:items) i;  -- alias i exposes i.value</pre></div>
+<ul class="wl-points"><li><strong>Table function</strong>: <code>LATERAL FLATTEN</code> belongs in the <code>FROM</code> clause, right beside the table that holds the array.</li><li><strong>The alias opens up <code>i.value</code></strong>, which is each array element as a VARIANT. You then reach into it and cast what you need.</li><li><strong>Parent values repeat</strong>: order-level columns appear again on every line-item row, like a receipt's header copied onto each item line in a spreadsheet.</li><li><strong>Normal SQL afterwards</strong>: once the array is flattened, you can join, filter, and aggregate at line-item level. You cannot do that while the items stay nested.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Column from alias</th><th>Contains</th></tr><tr><td><code>i.value</code></td><td>The full array element as VARIANT</td></tr><tr><td><code>i.index</code></td><td>Zero-based position of the element in the array</td></tr><tr><td><code>i.key</code></td><td>Key name when flattening an object instead of an array</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>LATERAL FLATTEN is like unfolding a receipt and writing each item on its own spreadsheet row, with the order details repeated on every row. The analogy stops at the paper: your original array stays untouched inside the VARIANT column, and the query simply returns the unfolded rows.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Stage</dt><dd>A named pointer to a file location — either inside Snowflake or in cloud storage — where data files wait before loading.</dd><dt>Storage integration</dt><dd>A Snowflake object that holds a cloud IAM role or service principal so credentials never appear in SQL.</dd><dt>File format</dt><dd>A named object storing parsing options (type, delimiter, date format) reused across stages and COPY commands.</dd><dt>COPY INTO</dt><dd>A Snowflake command that reads files from a stage and inserts rows into a table in parallel, skipping already-loaded files.</dd><dt>Idempotent</dt><dd>Running the same operation more than once produces the same result as running it once — no duplicates.</dd><dt>VARIANT</dt><dd>A Snowflake column type that stores self-describing semi-structured data such as JSON, up to 16 MB per value.</dd><dt>LATERAL FLATTEN</dt><dd>A table function that expands a JSON array inside a VARIANT column into one row per array element.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dge5e7e2t dge5e7e2d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dge5e7e2t">Files to Typed Table Rows</title><desc id="dge5e7e2d">Files move from cloud storage through a stage and COPY INTO a VARIANT table, then FLATTEN produces typed rows.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">S3 Bucket</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">raw JSON files, ~150</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">MB each</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">External Stage</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">storage integration,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">file format</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">ORDERS_JSON</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">VARIANT column, load</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">history</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">ORDER_LINES</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">typed cols via</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">FLATTEN + cast</text></g></svg><figcaption><strong>Files to Typed Table Rows.</strong> Files move from cloud storage through a stage and COPY INTO a VARIANT table, then FLATTEN produces typed rows.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">From files to tables</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">cloud storage (s3://raw/orders/2026/12/*.json)
+        │  storage integration (IAM role, no keys)
+        ▼
+  @RAW.SALES.ORDERS_STAGE   ← external stage + FILE_FORMAT = JSON
+        │  COPY INTO (parallel, idempotent for 64 days)
+        ▼
+  RAW.SALES.ORDERS_JSON (v VARIANT)
+        │  SELECT v:id, v:customer.name, f.value:sku FROM ..., LATERAL FLATTEN(v:items) f
+        ▼
+  STAGING.ORDER_LINES (typed columns)</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">You run COPY INTO on the same set of JSON files two days in a row. What happens on the second run, and why?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Snowflake checks its load history, sees those files were already loaded within the last 64 days, and skips them. No duplicate rows are inserted. This idempotent behaviour means you can safely schedule the same COPY command to run repeatedly without adding guards against re-loading.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows the full setup chain — file format, external stage, target table, and COPY command — that a data engineer builds once and then reuses for every daily load. It demonstrates how to capture metadata (file name, load time) alongside the payload and how to skip bad files rather than aborting the whole batch.</p><ol class="wl-steps"><li>Create a JSON file format with STRIP_OUTER_ARRAY = TRUE so a top-level JSON array is unwrapped into individual rows.</li><li>Create an external stage pointing at an S3 prefix, referencing the storage integration (no credentials in SQL) and the file format.</li><li>Create the target table with a VARIANT column for the JSON payload plus two metadata columns.</li><li>Run COPY INTO using a PATTERN to match only December 2026 files and ON_ERROR = SKIP_FILE to continue loading when one file is bad.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · stage_and_copy.sql</span></div><pre><code>CREATE FILE FORMAT RAW.SALES.JSON_FMT TYPE = JSON STRIP_OUTER_ARRAY = TRUE;
+
+CREATE STAGE RAW.SALES.ORDERS_STAGE
+  URL = 's3://acme-raw/orders/'
+  STORAGE_INTEGRATION = S3_INT
+  FILE_FORMAT = RAW.SALES.JSON_FMT;
+
+CREATE TABLE RAW.SALES.ORDERS_JSON (v VARIANT, file_name STRING, loaded_at TIMESTAMP_LTZ);
+
+COPY INTO RAW.SALES.ORDERS_JSON (v, file_name, loaded_at)
+FROM (SELECT $1, METADATA$FILENAME, CURRENT_TIMESTAMP() FROM @RAW.SALES.ORDERS_STAGE)
+PATTERN = '.*2026/12/.*[.]json'
+ON_ERROR = 'SKIP_FILE';</code></pre></div><p>Capturing METADATA$FILENAME makes every row traceable to its source file.</p><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to navigate a nested JSON document stored in a VARIANT column and how LATERAL FLATTEN turns an array of line items into individual rows that can be joined and aggregated like any relational table.</p><ol class="wl-steps"><li>Select scalar fields from the VARIANT column using colon notation and cast each to a concrete type (::NUMBER, ::STRING, ::INT).</li><li>Add LATERAL FLATTEN(input =&gt; v:items) with an alias to expand the items array into one row per element.</li><li>Reference each array element's fields through the alias value column, again casting to the required type.</li><li>Use LIMIT 5 to inspect a small sample before running the full query against millions of rows.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · flatten.sql</span></div><pre><code>SELECT v:order_id::NUMBER          AS order_id,
+       v:customer.email::STRING     AS email,
+       i.value:sku::STRING          AS sku,
+       i.value:qty::INT             AS qty
+FROM RAW.SALES.ORDERS_JSON,
+     LATERAL FLATTEN(input =&gt; v:items) i
+LIMIT 5;</code></pre></div><div class="output-block"><div class="output-label">OUTPUT</div>ORDER_ID | EMAIL          | SKU    | QTY
+1001     | a@example.com  | SKU-1  | 2
+1001     | a@example.com  | SKU-7  | 1</div><h3 class="mt-16">Try it in your browser — Stages, File Formats &amp; Semi-structured Data</h3><p>This console uses standard SQLite SQL to show the same idea: loading JSON payloads into a table, tracking which files have already been loaded, and querying nested fields — mirroring Snowflake's COPY INTO idempotency and LATERAL FLATTEN. Change the INSERT values or the json_extract paths to explore different shapes of semi-structured data.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE IF NOT EXISTS orders_json (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  v         TEXT,
+  file_name TEXT,
+  loaded_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS load_history (
+  file_name TEXT PRIMARY KEY,
+  loaded_at TEXT,
+  row_count INTEGER
+);
+
+-- Simulate first COPY run: load two files
+INSERT OR IGNORE INTO load_history (file_name, loaded_at, row_count)
+VALUES
+  ('orders_2026_12_01.json', '2026-12-01T08:00:00', 2),
+  ('orders_2026_12_02.json', '2026-12-02T08:00:00', 1);
+
+INSERT INTO orders_json (v, file_name, loaded_at) VALUES
+  ('{&quot;order_id&quot;:1,&quot;customer&quot;:{&quot;email&quot;:&quot;alice@acme.com&quot;},&quot;items&quot;:[{&quot;sku&quot;:&quot;A1&quot;,&quot;qty&quot;:2},{&quot;sku&quot;:&quot;A2&quot;,&quot;qty&quot;:1}]}', 'orders_2026_12_01.json', '2026-12-01T08:00:00'),
+  ('{&quot;order_id&quot;:2,&quot;customer&quot;:{&quot;email&quot;:&quot;bob@acme.com&quot;},&quot;items&quot;:[{&quot;sku&quot;:&quot;B3&quot;,&quot;qty&quot;:4}]}',                   'orders_2026_12_01.json', '2026-12-01T08:00:00'),
+  ('{&quot;order_id&quot;:3,&quot;customer&quot;:{&quot;email&quot;:&quot;cara@acme.com&quot;},&quot;items&quot;:[{&quot;sku&quot;:&quot;C5&quot;,&quot;qty&quot;:1}]}',                  'orders_2026_12_02.json', '2026-12-02T08:00:00');" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- 1. Check load history: see which files have already been ingested
+SELECT file_name,
+       loaded_at,
+       row_count
+FROM   load_history
+ORDER BY loaded_at;
+
+-- 2. Simulate idempotent COPY: insert a new file only if it is not in load history
+INSERT OR IGNORE INTO load_history (file_name, loaded_at, row_count)
+VALUES ('orders_2026_12_03.json', '2026-12-03T08:00:00', 1);
+
+INSERT INTO orders_json (v, file_name, loaded_at)
+SELECT '{"order_id":4,"customer":{"email":"dan@acme.com"},"items":[{"sku":"D7","qty":3}]}',
+       'orders_2026_12_03.json',
+       '2026-12-03T08:00:00'
+WHERE  EXISTS (
+         SELECT 1
+         FROM   load_history
+         WHERE  file_name = 'orders_2026_12_03.json'
+       )
+AND    NOT EXISTS (
+         SELECT 1
+         FROM   orders_json
+         WHERE  file_name = 'orders_2026_12_03.json'
+       );
+
+-- 3. Query top-level JSON fields (mirrors Snowflake v:order_id and v:customer.email)
+SELECT json_extract(v, '$.order_id')       AS order_id,
+       json_extract(v, '$.customer.email') AS email,
+       file_name
+FROM   orders_json
+ORDER BY order_id;
+
+-- 4. Flatten the items array: one row per item (mirrors LATERAL FLATTEN)
+WITH item_index(n) AS (
+  SELECT 0 UNION ALL SELECT 1 UNION ALL SELECT 2
+)
+SELECT json_extract(o.v, '$.order_id')                    AS order_id,
+       json_extract(o.v, '$.customer.email')              AS email,
+       json_extract(o.v, '$.items[' || i.n || '].sku')    AS sku,
+       json_extract(o.v, '$.items[' || i.n || '].qty')    AS qty
+FROM   orders_json o
+JOIN   item_index i
+WHERE  json_extract(o.v, '$.items[' || i.n || '].sku') IS NOT NULL
+ORDER BY order_id, sku;
+
+-- 5. Summarise total quantity loaded per SKU across all files
+WITH item_index(n) AS (
+  SELECT 0 UNION ALL SELECT 1 UNION ALL SELECT 2
+)
+SELECT json_extract(o.v, '$.items[' || i.n || '].sku') AS sku,
+       SUM(json_extract(o.v, '$.items[' || i.n || '].qty')) AS total_qty
+FROM   orders_json o
+JOIN   item_index i
+WHERE  json_extract(o.v, '$.items[' || i.n || '].sku') IS NOT NULL
+GROUP BY sku
+ORDER BY total_qty DESC;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a fifth order with three items and re-run the flatten query to see the new rows appear</li><li>Filter the flattened results to only SKUs where total quantity exceeds 2</li><li>Create a view called v_order_items that wraps the flatten logic so you can query it like a plain table</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Internal stage</div><p>Upload a CSV with <code>PUT file://orders.csv @~</code> (SnowSQL) or the Snowsight upload, then COPY it into a table.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Dry run</div><p>Run COPY with <code>VALIDATION_MODE = RETURN_ERRORS</code> on a file with one bad row and read the error output.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: JSON</div><p>Load a JSON file of orders into a VARIANT column and produce one row per order line using FLATTEN.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Load history</div><p>Query <code>INFORMATION_SCHEMA.LOAD_HISTORY</code> or <code>COPY_HISTORY()</code> to list loaded files, row counts and errors.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Landing design</div><p>Design stages, file formats and raw tables for three sources (CSV, JSON API dumps, Parquet exports), including naming and error handling.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Schema drift</div><p>Describe how you would handle a new JSON attribute appearing in source files without breaking downstream models.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Embedding cloud keys in stages</div><p>Use a storage integration. Credentials in SQL end up in query history.</p></div><div class="card mb-12"><div class="card-title">Expecting COPY to reload files</div><p>COPY skips files it already loaded. Use FORCE = TRUE only when you really want duplicates.</p></div><div class="card mb-12"><div class="card-title">Typing everything as STRING</div><p>Cast VARIANT paths to proper types (::NUMBER, ::DATE) in staging so comparisons and joins behave correctly.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What does an external stage point to?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A Snowflake table</div><div class="quiz-opt" data-correct="true">B) A cloud storage location such as S3</div><div class="quiz-opt" data-correct="false">C) A virtual warehouse</div><div class="quiz-opt" data-correct="false">D) A role</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Why use a storage integration?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Faster queries</div><div class="quiz-opt" data-correct="true">B) To avoid storing cloud credentials in SQL</div><div class="quiz-opt" data-correct="false">C) To compress files</div><div class="quiz-opt" data-correct="false">D) To create warehouses</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Running the same COPY INTO twice on unchanged files will:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Duplicate data</div><div class="quiz-opt" data-correct="true">B) Skip already-loaded files</div><div class="quiz-opt" data-correct="false">C) Fail</div><div class="quiz-opt" data-correct="false">D) Truncate the table</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Which function turns a JSON array into rows?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) PARSE_JSON</div><div class="quiz-opt" data-correct="true">B) FLATTEN</div><div class="quiz-opt" data-correct="false">C) ARRAY_AGG</div><div class="quiz-opt" data-correct="false">D) OBJECT_CONSTRUCT</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Recommended compressed file size for bulk loading is about:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 1 KB</div><div class="quiz-opt" data-correct="true">B) 100–250 MB</div><div class="quiz-opt" data-correct="false">C) 10 GB</div><div class="quiz-opt" data-correct="false">D) It does not matter</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: What does an external stage point to?</div><div class="answer-correct">B) A cloud storage location such as S3</div><p>External stages reference files in your own cloud storage.</p><div class="answer-explain">An external stage is a pointer to a location in cloud object storage such as an S3 bucket, ADLS container, or GCS bucket. It is not a table, a warehouse, or a role — those are separate Snowflake objects with different purposes.</div></div><div class="answer-item"><div class="answer-q">Q2: Why use a storage integration?</div><div class="answer-correct">B) To avoid storing cloud credentials in SQL</div><p>The integration delegates access to an IAM role so no keys appear in SQL.</p><div class="answer-explain">A storage integration holds the cloud IAM role or service principal inside Snowflake, so credentials never appear in SQL or query history. It does not affect query speed, file compression, or warehouse creation.</div></div><div class="answer-item"><div class="answer-q">Q3: Running the same COPY INTO twice on unchanged files will:</div><div class="answer-correct">B) Skip already-loaded files</div><p>Load metadata is kept for 64 days, so files are skipped.</p><div class="answer-explain">Snowflake records every file loaded by COPY INTO and keeps that record for 64 days. On a second run against the same unchanged files, it checks the history and skips them — no duplicate rows are inserted. Use FORCE = TRUE only when you deliberately want to reload.</div></div><div class="answer-item"><div class="answer-q">Q4: Which function turns a JSON array into rows?</div><div class="answer-correct">B) FLATTEN</div><p>LATERAL FLATTEN explodes arrays into one row per element.</p><div class="answer-explain">LATERAL FLATTEN is the function that expands a JSON array stored in a VARIANT column into one row per array element. PARSE_JSON converts a string to VARIANT but does not expand arrays; ARRAY_AGG and OBJECT_CONSTRUCT go in the opposite direction, building arrays and objects from rows.</div></div><div class="answer-item"><div class="answer-q">Q5: Recommended compressed file size for bulk loading is about:</div><div class="answer-correct">B) 100–250 MB</div><p>Mid-sized files allow parallel loading without overhead.</p><div class="answer-explain">Snowflake loads files in parallel across worker threads. Files of roughly 100–250 MB compressed give each thread a meaningful chunk of work. Thousands of tiny files create per-file overhead that slows the load, while a single huge file cannot be split across workers.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is a VARIANT column?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A semi-structured type that stores JSON-like values. Fields are accessed with colon and dot notation and cast with ::type.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you make loads idempotent?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Rely on COPY load metadata, keep source files immutable, record METADATA$FILENAME, and use MERGE for downstream upserts.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How would you handle bad records at scale?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use ON_ERROR = CONTINUE or SKIP_FILE with VALIDATE() to capture rejected rows into an error table, alert on rejection rates and reprocess after fixes.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Stages hold files before loading; external stages use storage integrations</li><li class="obj-item">File formats make parsing options reusable</li><li class="obj-item">COPY INTO is parallel and skips files already loaded</li><li class="obj-item">VARIANT stores JSON; use : and :: to read and cast</li><li class="obj-item">FLATTEN turns arrays into rows</li><li class="obj-item">Target 100–250 MB compressed files</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>CREATE FILE FORMAT ... TYPE=JSON</code></td><td>Reusable parsing options</td></tr><tr><td><code>CREATE STAGE ... STORAGE_INTEGRATION</code></td><td>External stage without keys</td></tr><tr><td><code>PUT file://x.csv @~</code></td><td>Upload to user stage</td></tr><tr><td><code>COPY INTO t FROM @s</code></td><td>Bulk load</td></tr><tr><td><code>VALIDATION_MODE=RETURN_ERRORS</code></td><td>Dry-run a load</td></tr><tr><td><code>ON_ERROR=SKIP_FILE</code></td><td>Skip files with errors</td></tr><tr><td><code>v:a.b::STRING</code></td><td>Read and cast JSON path</td></tr><tr><td><code>LATERAL FLATTEN(input=&gt;v:items)</code></td><td>Array to rows</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-01.html">← Day 1</a><a class="btn btn-primary next-btn" href="day-03.html">Day 3 — Micro-partitions, Pruning &amp; Clustering →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Three kinds of internal stage?", "a": "User (@~), table (@%t) and named internal stages."}, {"q": "What is METADATA$FILENAME?", "a": "A pseudo-column with the source file name during COPY or stage queries."}, {"q": "How long does COPY remember loaded files?", "a": "64 days."}, {"q": "Max size of a VARIANT value?", "a": "16 MB (compressed) per value."}, {"q": "How do you cast a JSON field?", "a": "Use :: e.g. v:price::NUMBER(10,2)."}, {"q": "What does STRIP_OUTER_ARRAY do?", "a": "Loads each element of a top-level JSON array as its own row."}, {"q": "Option to load Parquet by column names?", "a": "MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE."}, {"q": "How to dry-run a load?", "a": "COPY ... VALIDATION_MODE = RETURN_ERRORS."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=13"></script>
+<script src="../assets/js/sqlrunner.js?v=3"></script>
+
+<script>window.CDE_ACTIVE_PAGE = 'cde-snowflake';</script>
+</body></html>

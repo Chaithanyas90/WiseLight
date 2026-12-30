@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 23 Day 5 — Data Modeling for Scale | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 23 — System Design</a><span class="sep">›</span><span class="current">Day 5</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-05" data-phase="phase-23" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 5 of 8</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Data Modeling for Scale</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Denormalization, star schema at PB scale, slowly changing dimensions, and wide tables</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">At petabyte scale, a poorly chosen data model turns a two-second dashboard query into a ten-minute cluster meltdown. This lesson shows you how to pick and build the right model before that happens.</p><p class="wl-bigidea"><strong>Big idea:</strong> Model your data around how it will be read, not how it was written.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">⚖️</span><div class="obj-text"><strong>Decide when to denormalize for query speed</strong>Knowing the trade-off saves you from slow analytics or needlessly complex pipelines.</div></div>
+<div class="obj-item"><span class="obj-icon">⭐</span><div class="obj-text"><strong>Design star schemas that survive petabyte scale</strong>Partitioning and broadcasting are what make star schemas fast on massive datasets.</div></div>
+<div class="obj-item"><span class="obj-icon">🕰️</span><div class="obj-text"><strong>Implement SCD Types 1, 2, and 3 correctly</strong>Tracking how dimension data changes over time is essential for accurate historical reporting.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Evolve schemas without breaking downstream consumers</strong>Safe schema changes keep pipelines running while the business adds new data requirements.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">⚖️ Normalization vs Denormalization</div><p>Imagine a pizza shop that writes the customer's full address on every order slip. Nobody has to walk to the filing cabinet, but you are copying the same address again and again. That trade-off is the heart of this section.</p><p><strong>Normalization</strong> stores each fact once and connects tables with joins. <strong>Denormalization</strong> copies related data into one table so reads need no joins at all. A data engineer cares because at petabyte scale, joins can force huge amounts of data across the network.</p>
+<ul class="wl-points"><li><strong>Normalization</strong> keeps one copy of every fact, so nothing is duplicated. That suits transactional systems (OLTP), where rows are inserted and updated all day long.</li><li><strong>Denormalization</strong> spends extra storage on repeated data. In return, reads get faster because the network-shuffling joins disappear.</li><li><strong>Petabyte-scale joins</strong> get painful quickly. Join two billion-row tables and the cluster has to shuffle hundreds of gigabytes across the network.</li><li><strong>Read-heavy analytics</strong> usually favors denormalization. Data is mostly read, not changed, so the cost of updating redundant copies rarely shows up.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Approach</th><th>Redundancy</th><th>Join cost</th><th>Best for</th></tr><tr><td>Normalization</td><td>None</td><td>High at scale</td><td>OLTP, frequent updates</td></tr><tr><td>Denormalization</td><td>High</td><td>None</td><td>Analytics, read-heavy workloads</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Picture a library catalogue. The normalized version keeps author details in one separate drawer. The denormalized version prints the author's full address on every book label. The analogy stops working in one place: in a library, reprinting labels would be a real chore, but in a data warehouse you rarely update rows, so the update cost almost never matters.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⭐ Star Schema at Petabyte Scale</div><p>Think of a bicycle wheel. The hub in the middle is the thing everything connects to, and the spokes lead out to the details. A star schema is laid out the same way.</p><p>One central fact table sits in the middle, surrounded by dimension tables. It keeps queries simple while still saving storage. The trick at petabyte scale is helping the engine read as little data as possible.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Partition fact table by date
+CREATE TABLE fact_orders
+PARTITION BY (order_date)  -- only relevant partitions are scanned
+AS SELECT * FROM raw_orders;
+
+-- Broadcast a small dimension to every worker
+SELECT /*+ BROADCAST(dim_product) */
+  f.order_id,
+  p.category
+FROM fact_orders f
+JOIN dim_product p ON f.product_id = p.product_id;</pre></div>
+<ul class="wl-points"><li><strong>Fact table</strong> records the events you want to measure. You get one row per order, click, or transaction.</li><li><strong>Dimension tables</strong> describe the who, what, and where of those events. Typical ones are customers, products, stores, and dates.</li><li><strong>Partition by date</strong> so the engine can skip what it does not need. A query for last month reads only that month's partitions, not the whole table.</li><li><strong>Broadcast small dimensions</strong>, meaning those with a few million rows, by sending a copy to every worker node. Each worker can then join locally, with no network shuffle.</li><li><strong>Materialized views</strong> keep a ready-made summary of common queries. A dashboard reads that tiny table instead of scanning billions of raw rows.</li></ul>
+</div>
+<div class="section-block">
+<div class="section-heading">🕰️ Slowly Changing Dimensions Explained</div><p>A customer moves from the East region to the West. What should last year's sales report say? It depends on how you handle that change.</p><p>A Slowly Changing Dimension (SCD) is a dimension whose values change now and then. The strategy you pick decides whether historical reports stay accurate.</p><ol class="wl-steps"><li>A value changes in the source, for example customer 42 moves to the West region.</li><li>Insert a new row for that customer with a fresh surrogate key, the new value, and a <code>valid_from</code> date.</li><li>Close out the old row by filling in its <code>valid_to</code> date. In the example code, an <code>is_current</code> flag is also switched off so it is easy to find the latest version.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Type 2: insert a new version row when a value changes
+INSERT INTO dim_customer
+  (surrogate_key, customer_id, region, valid_from, valid_to, is_current)
+VALUES
+  (next_id, 42, 'West', '2024-06-01', NULL, TRUE);
+
+-- Expire the old row
+UPDATE dim_customer
+SET valid_to = '2024-05-31', is_current = FALSE
+WHERE customer_id = 42 AND is_current = TRUE;</pre></div>
+<ul class="wl-points"><li><strong>Type 1 — Overwrite</strong> swaps the old value for the new one. It is simple, but the history is gone for good.</li><li><strong>Type 2 — New row</strong> adds a row carrying <code>valid_from</code> and <code>valid_to</code> dates. Full history survives, and this is the most common approach.</li><li><strong>Type 3 — New column</strong> adds a column holding the previous value. You keep exactly one step of history and nothing more.</li><li><strong>Surrogate keys</strong> are system-generated integers, one for each version of a dimension row. Type 2 cannot work without them.</li><li><strong>Never use a natural key</strong> such as an email address as the foreign key in the fact table. One customer can own several dimension rows, so the email would not point to a single version.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Type</th><th>Strategy</th><th>History kept</th><th>Use when</th></tr><tr><td>Type 1</td><td>Overwrite old value</td><td>None</td><td>Fixing a typo; history irrelevant</td></tr><tr><td>Type 2</td><td>Insert new row with dates</td><td>Full</td><td>Most data warehouse SCDs</td></tr><tr><td>Type 3</td><td>Add previous-value column</td><td>One step</td><td>Only immediate prior state matters</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Type 2 depends on surrogate keys, which are system-generated integers that tag each version of a dimension row. Skip natural keys like an email address as a fact-table foreign key. The same customer can appear in the dimension many times, so the email would be ambiguous.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📐 Wide Tables and One Big Table</div><p>Some people hate walking between rooms to gather ingredients. They want everything laid out on one counter. That is the One Big Table (OBT).</p><p>An OBT pre-joins all dimensions into the fact table while the pipeline runs. The result is one flat table, and queries need no joins at all.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Build an OBT by pre-joining dimensions at pipeline time
+CREATE TABLE obt_orders AS
+SELECT
+  f.order_id,
+  f.order_date,
+  f.amount,
+  c.customer_name,   -- from dim_customer
+  p.category,        -- from dim_product
+  s.city             -- from dim_store
+FROM fact_orders f
+JOIN dim_customer c ON f.customer_id = c.surrogate_key
+JOIN dim_product  p ON f.product_id  = p.product_id
+JOIN dim_store    s ON f.store_id    = s.store_id;</pre></div>
+<ul class="wl-points"><li><strong>OBT queries</strong> are very easy to write. You only filter and aggregate, with no joins.</li><li><strong>Ideal consumers</strong> are dashboards, machine-learning feature stores, and analysts running ad-hoc SQL.</li><li><strong>Storage cost</strong> is the price you pay. An OBT takes two to three times more storage than a star schema.</li><li><strong>Dimension changes</strong> are expensive. If a customer renames their company, you have to rebuild the entire wide table.</li><li><strong>Use star schemas</strong> when dimensions change often, or when several teams need different views of the same facts.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Model</th><th>Query complexity</th><th>Storage cost</th><th>Best for</th></tr><tr><td>Star schema</td><td>Joins required</td><td>Lower</td><td>Frequently updated dimensions, multi-team BI</td></tr><tr><td>One Big Table</td><td>No joins</td><td>2–3× higher</td><td>Stable, read-heavy dashboards and ML features</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Don't try to build one model that serves everyone. Data scientists often want wide tables, BI tools tend to prefer star schemas, and ML pipelines need feature stores. Build several serving-layer tables from the same cleaned silver data.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Schema Evolution Without Breaking Consumers</div><p>Once a table has data and people depend on it, changing its shape is like renovating a restaurant while customers are still eating. Do it carelessly and someone's meal gets ruined.</p><p>Schema evolution means changing a table's structure after it has data and active consumers. Some changes quietly break downstream pipelines, so you need to know which ones.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Safe: add a nullable column (existing queries ignore it)
+ALTER TABLE orders ADD COLUMN discount_code STRING;
+
+-- Breaking: remove a column (downstream queries will fail)
+-- ALTER TABLE orders DROP COLUMN discount_code;  -- avoid without migration plan
+
+-- Use Delta Lake MERGE to apply schema changes safely
+MERGE INTO orders AS target
+USING updates AS source
+ON target.order_id = source.order_id
+WHEN MATCHED THEN UPDATE SET *
+WHEN NOT MATCHED THEN INSERT *;</pre></div>
+<ul class="wl-points"><li><strong>Adding a column</strong> is safe. Existing queries simply ignore it, and formats like Parquet and Avro handle it natively.</li><li><strong>Removing a column</strong> is a breaking change. Any query or pipeline that references that column will fail.</li><li><strong>Renaming a column</strong> breaks things for the same reason. Anything that used the old name can no longer find it.</li><li><strong>Schema registry</strong> acts as a gatekeeper. It versions schemas and validates them before they reach consumers.</li><li><strong>Delta Lake schema evolution</strong> lets you add columns during writes through the <code>mergeSchema</code> option. The <code>MERGE</code> statement by itself does not apply schema changes automatically.</li><li><strong>Treat table schemas like a public API</strong>. Additions are backwards-compatible, while deletions and renames need a versioned migration plan.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Change type</th><th>Safe?</th><th>Action required</th></tr><tr><td>Add column</td><td>Yes</td><td>None — existing queries unaffected</td></tr><tr><td>Remove column</td><td>No</td><td>Versioned migration plan + consumer communication</td></tr><tr><td>Rename column</td><td>No</td><td>Versioned migration plan + consumer communication</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Don't remove or rename a column without a migration plan. Downstream pipelines that reference it may fail silently or throw errors, and tracking down the breakage across many consumers takes a lot of time.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Normalization</dt><dd>Organizing data into separate tables to remove redundancy, linked by joins. Standard for transactional systems.</dd><dt>Denormalization</dt><dd>Combining related data into fewer tables, accepting redundancy to eliminate expensive joins at query time.</dd><dt>Fact table</dt><dd>The central table in a star schema storing measurable events like orders or clicks, typically very large.</dd><dt>Dimension table</dt><dd>A smaller table describing the context of facts — customers, products, dates — joined to the fact table.</dd><dt>Surrogate key</dt><dd>A system-generated integer used as a primary key in a dimension table, independent of any business identifier.</dd><dt>Slowly Changing Dimension (SCD)</dt><dd>A dimension whose attribute values change infrequently over time, requiring a strategy to track or discard history.</dd><dt>Schema evolution</dt><dd>Changing a table's column structure after it has data and active consumers, requiring careful backwards-compatibility management.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg9f115et dg9f115ed" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg9f115et">From Raw Data to Serving Layer</title><desc id="dg9f115ed">Raw transactional data is cleaned into silver, then modeled into either a star schema or a wide table depending on the consumer's query pattern.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Silver Tables</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Cleaned orders,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">customers</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Transform Job</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Join, partition, SCD</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">logic</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Star Schema</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Fact + dim tables,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">BI use</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Wide Table (OBT)</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Pre-joined,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">ML/dashboard</text></g></svg><figcaption><strong>From Raw Data to Serving Layer.</strong> Raw transactional data is cleaned into silver, then modeled into either a star schema or a wide table depending on the consumer's query pattern.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────────── Data Modeling at Scale ────────────────────────────┐
+│                                                                │
+│  ┌─── Denormalization for Analytics ─────────────────────────┐ │
+│  │  Normalized (OLTP)          Denormalized (OLAP)           │ │
+│  │  ┌──────┐ ┌────────┐       ┌──────────────────────┐      │ │
+│  │  │orders│→│products│       │fact_orders             │      │ │
+│  │  │      │→│customers│       │(order + product +     │      │ │
+│  │  │      │→│stores  │       │ customer + store cols)│      │ │
+│  │  └──────┘ └────────┘       └──────────────────────┘      │ │
+│  │  Many JOINs, flexible      Wide table, fast scans         │ │
+│  └───────────────────────────────────────────────────────────┘ │
+│                                                                │
+│  ┌─── Modeling Approaches ───────────────────────────────────┐ │
+│  │                                                           │ │
+│  │  Star Schema    Snowflake     Data Vault    One Big Table │ │
+│  │  ┌───┐          ┌───┐        ┌───┐         ┌───────────┐ │ │
+│  │  │Dim│──Fact──│Dim│──Sub   │Hub│──Sat     │ Wide flat  │ │ │
+│  │  │   │  table │   │  dim   │Lnk│──Sat     │ pre-joined│ │ │
+│  │  └───┘        └───┘        └───┘          └───────────┘ │ │
+│  │  Simple,      Flexible,    Auditable,      Fast reads,   │ │
+│  │  fast BI      normalized   scalable        simple queries│ │
+│  └───────────────────────────────────────────────────────────┘ │
+│                                                                │
+│  Scale Challenges:                                             │
+│  ├── Cardinality explosion (JOINs at TB scale = shuffle hell)  │
+│  ├── Schema evolution (adding columns to billion-row tables)   │
+│  └── Query performance (wrong model = full table scans)        │
+└────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">A customer changes their region. You need to keep the full history of which region they were in when each order was placed. Which SCD type do you use, and what does it add to the dimension table?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>You use SCD Type 2. It inserts a new row for the customer with updated region and sets valid_from and valid_to dates, while marking the old row as no longer current. The fact table rows for old orders still point to the old surrogate key, preserving the correct historical region.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to create a star schema in Delta Lake with a partitioned fact table and an SCD Type 2 dimension table, then query them together. It matters because the table design choices — surrogate keys, partitioning, is_current flag — are what make the schema both fast and historically accurate.</p><ol class="wl-steps"><li>The fact table uses a surrogate foreign key (customer_key) rather than a natural key, enabling SCD Type 2 in the dimension.</li><li>PARTITIONED BY (date_key) means queries filtered by date skip irrelevant partitions, scanning far less data.</li><li>The dim_customers table stores valid_from, valid_to, and is_current so each version of a customer is a separate row.</li><li>The query filters WHERE d.is_current = true to get only the latest customer attributes, joining on the surrogate key.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · Star Schema Implementation</span><button class="code-copy">📋 Copy</button></div><pre><code>-- Star Schema: optimized for analytics queries
+-- Fact table: events/transactions (large, append-heavy)
+CREATE TABLE gold.fact_orders (
+    order_id BIGINT,
+    customer_key BIGINT,      -- FK to dim_customers
+    product_key BIGINT,       -- FK to dim_products
+    store_key BIGINT,         -- FK to dim_stores
+    date_key INT,             -- FK to dim_date (YYYYMMDD)
+    order_amount DECIMAL(12,2),
+    quantity INT,
+    discount_pct DECIMAL(5,2),
+    order_date TIMESTAMP
+) USING DELTA
+PARTITIONED BY (date_key)
+TBLPROPERTIES ('delta.autoOptimize.optimizeWrite' = 'true');
+
+-- Dimension table: slowly-changing entity (small, SCD Type 2)
+CREATE TABLE gold.dim_customers (
+    customer_key BIGINT GENERATED ALWAYS AS IDENTITY,
+    customer_id STRING,       -- natural key
+    name STRING,
+    segment STRING,           -- Consumer/Corporate/SMB
+    region STRING,
+    is_current BOOLEAN,
+    valid_from DATE,
+    valid_to DATE
+) USING DELTA;
+
+-- Query: total revenue by segment and month (fast on star schema!)
+SELECT d.segment, dd.month_name, SUM(f.order_amount) as revenue
+FROM gold.fact_orders f
+JOIN gold.dim_customers d ON f.customer_key = d.customer_key
+JOIN gold.dim_date dd ON f.date_key = dd.date_key
+WHERE d.is_current = true AND dd.year = 2024
+GROUP BY d.segment, dd.month_name
+ORDER BY revenue DESC;</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example builds a One Big Table by pre-joining all dimension data into a single wide DataFrame at pipeline time, then writing it as a partitioned Delta table. It matters because it shows the concrete trade-off: the join cost is paid once in the batch job, not on every analyst query.</p><ol class="wl-steps"><li>Four silver tables are loaded and joined with left joins so fact rows are never dropped even if a dimension row is missing.</li><li>Only the needed columns from each dimension are selected and aliased to avoid column name collisions.</li><li>The result is written as a single Delta table partitioned by order_date, so date-range queries remain fast.</li><li>A comment explains the storage vs speed trade-off and lists the workloads where OBT wins (dashboards, ML) and where it loses (frequent dimension updates).</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · Wide Table (One Big Table) Pattern</span><button class="code-copy">📋 Copy</button></div><pre><code># One Big Table (OBT): pre-join everything for fast queries
+# Trade-off: more storage, but no JOINs at query time
+
+from pyspark.sql.functions import *
+
+# Build the wide table (run as batch job, daily)
+orders = spark.table("silver.orders")
+customers = spark.table("silver.customers")
+products = spark.table("silver.products")
+stores = spark.table("silver.stores")
+
+obt = orders     .join(customers, "customer_id", "left")     .join(products, "product_id", "left")     .join(stores, "store_id", "left")     .select(
+        orders["*"],
+        customers.name.alias("customer_name"),
+        customers.segment,
+        customers.region,
+        products.product_name,
+        products.category,
+        products.brand,
+        stores.store_name,
+        stores.city,
+        stores.country
+    )
+
+# Write as a single wide table (no JOINs needed for queries!)
+obt.write.format("delta")     .mode("overwrite")     .partitionBy("order_date")     .saveAsTable("gold.obt_orders")
+
+# Query is now trivial — no JOINs
+# SELECT segment, SUM(amount) FROM gold.obt_orders GROUP BY segment
+# vs Star Schema: requires 2 JOINs for same result
+
+# Trade-off: OBT uses 2-3x storage but queries are 3-5x faster
+# Best for: dashboards, ML feature stores, ad-hoc analytics
+# Avoid for: highly normalized updates (customer changes name → rebuild all)</code></pre></div><h3 class="mt-16">Try it in your browser — SCD Type 2 Simulation with SQLite</h3><p>This simulation shows how SCD Type 2 works by inserting customer dimension rows with effective dates and querying historical order revenue by region. Change the customer update events or add new orders to see how history is preserved.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: SCD Type 2 dimension management using sqlite3
+# Demonstrates surrogate keys, valid_from/valid_to, and historical joins
+
+import sqlite3
+from datetime import date
+
+con = sqlite3.connect(":memory:")
+cur = con.cursor()
+
+# --- Schema ---
+cur.executescript("""
+CREATE TABLE dim_customers (
+    customer_key INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id  TEXT,
+    name         TEXT,
+    region       TEXT,
+    is_current   INTEGER,
+    valid_from   TEXT,
+    valid_to     TEXT
+);
+CREATE TABLE fact_orders (
+    order_id      INTEGER PRIMARY KEY,
+    customer_key  INTEGER,
+    order_date    TEXT,
+    amount        REAL
+);
+""")
+
+# --- Helper: insert or update a customer (SCD Type 2) ---
+def upsert_customer(cid, name, region, as_of):
+    # Expire the current row if one exists
+    cur.execute("""
+        UPDATE dim_customers SET is_current=0, valid_to=?
+        WHERE customer_id=? AND is_current=1
+    """, (as_of, cid))
+    # Insert the new version
+    cur.execute("""
+        INSERT INTO dim_customers (customer_id, name, region, is_current, valid_from, valid_to)
+        VALUES (?, ?, ?, 1, ?, '9999-12-31')
+    """, (cid, name, region, as_of))
+
+# --- Seed dimension: customer C1 starts in North ---
+upsert_customer("C1", "Alice", "North", "2023-01-01")
+upsert_customer("C2", "Bob",   "South", "2023-01-01")
+
+# --- Orders placed while Alice is in North ---
+cur.execute("SELECT customer_key FROM dim_customers WHERE customer_id='C1' AND is_current=1")
+k1 = cur.fetchone()[0]
+cur.executemany("INSERT INTO fact_orders VALUES (?,?,?,?)", [
+    (1, k1, "2023-03-15", 200.0),
+    (2, k1, "2023-06-10", 150.0),
+])
+
+# --- Alice moves to East on 2024-01-01 (SCD Type 2 update) ---
+upsert_customer("C1", "Alice", "East", "2024-01-01")
+
+# --- New order placed after Alice moved ---
+cur.execute("SELECT customer_key FROM dim_customers WHERE customer_id='C1' AND is_current=1")
+k1_new = cur.fetchone()[0]
+cur.execute("INSERT INTO fact_orders VALUES (?,?,?,?)", (3, k1_new, "2024-03-01", 300.0))
+
+# --- Query: revenue by region (historical accuracy preserved) ---
+print("Revenue by region (historically accurate):")
+rows = cur.execute("""
+    SELECT d.region, SUM(f.amount) as revenue
+    FROM fact_orders f
+    JOIN dim_customers d ON f.customer_key = d.customer_key
+    GROUP BY d.region ORDER BY revenue DESC
+""").fetchall()
+for region, rev in rows:
+    print(f"  {region}: ${rev:.2f}")
+
+# --- Show all dimension rows to illustrate Type 2 history ---
+print("\nAll dim_customers rows (Type 2 history):")
+for row in cur.execute("SELECT customer_key, customer_id, name, region, is_current, valid_from, valid_to FROM dim_customers"):
+    print(f"  key={row[0]} id={row[1]} name={row[2]} region={row[3]} current={bool(row[4])} {row[5]} -&gt; {row[6]}")
+
+con.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a third upsert_customer call moving Alice to 'West' and observe a third history row appear.</li><li>Insert a Bob order after updating his region and watch revenue split across two regions.</li><li>Change Alice's move date to '2023-07-01' and see North revenue decrease while East revenue increases.</li></ul><h3 class="mt-16">SQL console version of this simulation</h3><p>The Python program above stores its state in an in-memory SQLite database. Here is the same database in the SQL console, so you can query it directly.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE dim_customers (
+    customer_key INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id  TEXT,
+    name         TEXT,
+    region       TEXT,
+    is_current   INTEGER,
+    valid_from   TEXT,
+    valid_to     TEXT
+);
+CREATE TABLE fact_orders (
+    order_id      INTEGER PRIMARY KEY,
+    customer_key  INTEGER,
+    order_date    TEXT,
+    amount        REAL
+);
+UPDATE dim_customers SET is_current=0, valid_to=&#x27;2023-01-01&#x27;
+        WHERE customer_id=&#x27;C1&#x27; AND is_current=1;
+INSERT INTO dim_customers (customer_id, name, region, is_current, valid_from, valid_to)
+        VALUES
+  (&#x27;C1&#x27;, &#x27;Alice&#x27;, &#x27;North&#x27;, 1, &#x27;2023-01-01&#x27;, &#x27;9999-12-31&#x27;);
+UPDATE dim_customers SET is_current=0, valid_to=&#x27;2023-01-01&#x27;
+        WHERE customer_id=&#x27;C2&#x27; AND is_current=1;
+INSERT INTO dim_customers (customer_id, name, region, is_current, valid_from, valid_to)
+        VALUES
+  (&#x27;C2&#x27;, &#x27;Bob&#x27;, &#x27;South&#x27;, 1, &#x27;2023-01-01&#x27;, &#x27;9999-12-31&#x27;);
+INSERT INTO fact_orders VALUES
+  (1,1,&#x27;2023-03-15&#x27;,200.0),
+  (2,1,&#x27;2023-06-10&#x27;,150.0);
+UPDATE dim_customers SET is_current=0, valid_to=&#x27;2024-01-01&#x27;
+        WHERE customer_id=&#x27;C1&#x27; AND is_current=1;
+INSERT INTO dim_customers (customer_id, name, region, is_current, valid_from, valid_to)
+        VALUES
+  (&#x27;C1&#x27;, &#x27;Alice&#x27;, &#x27;East&#x27;, 1, &#x27;2024-01-01&#x27;, &#x27;9999-12-31&#x27;);
+INSERT INTO fact_orders VALUES
+  (3,3,&#x27;2024-03-01&#x27;,300.0);" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- The database the Python simulation above builds, after it finishes.
+-- These are the queries it ran; edit them or add your own.
+
+SELECT customer_key FROM dim_customers WHERE customer_id='C1' AND is_current=1;
+
+SELECT d.region, SUM(f.amount) as revenue
+    FROM fact_orders f
+    JOIN dim_customers d ON f.customer_key = d.customer_key
+    GROUP BY d.region ORDER BY revenue DESC;
+
+SELECT customer_key, customer_id, name, region, is_current, valid_from, valid_to FROM dim_customers;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Click <strong>Tables</strong> to see the 2 table(s) the simulation created (<code>dim_customers</code>, <code>fact_orders</code>) and their row counts.</li><li>Add <code>SELECT COUNT(*) FROM dim_customers;</code> at the end and run: one result table per statement.</li><li>Change a query and run again: every run starts from the same freshly built database, so nothing you do here is permanent.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Star vs OBT Decision</div><p>Given: 1B fact rows, 5 dimension tables (10K-10M rows each), BI dashboards + ad-hoc SQL. Model as both star schema and OBT. Benchmark: query time, storage cost, update complexity. Document when each wins.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Schema Evolution</div><p>Your 100B-row fact table needs a new column. Compare approaches: (1) ALTER TABLE ADD COLUMN, (2) new table + backfill, (3) schema evolution in Delta. Measure: time, downtime, storage impact for each approach.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Data Vault Modeling</div><p>Model an e-commerce domain with Data Vault: identify Hubs (Customer, Product, Order), Links (Order-Product, Customer-Order), and Satellites (order details, customer history). Compare auditability vs star schema.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Handling Cardinality</div><p>You have a JOIN between two tables (100M × 50M rows). Observe shuffle/OOM. Solve with: (1) broadcast join for small table, (2) bucketing on join key, (3) pre-join to OBT. Benchmark each approach.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Modeling for a Ride-Sharing Platform</div><p>Design the analytical data model for a ride-sharing company: rides (1B/year), drivers (1M), riders (50M), pricing, ratings. Include: fact/dim tables, partitioning, SCD strategy, and a materialized wide table for the ML team.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Modeling Trade-offs Document</div><p>Create a decision guide: Star Schema vs Snowflake vs Data Vault vs OBT. For each: best use case, scale limits, maintenance cost, query patterns, tooling support. Include a flowchart for choosing the right model.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Denormalization is preferred when:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Always</div><div class="quiz-opt" data-correct="true">B) Read-heavy analytics where join cost exceeds redundancy cost</div><div class="quiz-opt" data-correct="false">C) Writing data</div><div class="quiz-opt" data-correct="false">D) Small datasets</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">SCD Type 2:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Overwrites values</div><div class="quiz-opt" data-correct="true">B) Adds new row with effective dates preserving full history</div><div class="quiz-opt" data-correct="false">C) Adds a column</div><div class="quiz-opt" data-correct="false">D) Deletes old data</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Star schema at PB scale needs:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) No partitioning</div><div class="quiz-opt" data-correct="true">B) Fact table partitioned by date + dimensions broadcast/replicated</div><div class="quiz-opt" data-correct="false">C) Single node</div><div class="quiz-opt" data-correct="false">D) Row storage</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Schema evolution risk:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Adding columns</div><div class="quiz-opt" data-correct="true">B) Removing or renaming columns (breaks downstream consumers)</div><div class="quiz-opt" data-correct="false">C) Adding rows</div><div class="quiz-opt" data-correct="false">D) Creating views</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Wide tables trade-off:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Perfect always</div><div class="quiz-opt" data-correct="true">B) Simpler queries but higher storage cost and sparse data</div><div class="quiz-opt" data-correct="false">C) Smaller storage</div><div class="quiz-opt" data-correct="false">D) Complex joins</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: Denormalization is preferred when:</div><div class="answer-correct">✅ B) Read-heavy analytics where join cost exceeds redundancy cost</div><div class="answer-explain">Denormalization is preferred specifically when reads vastly outnumber writes and join costs at scale outweigh the storage overhead of redundancy — that is, read-heavy analytics. Option A is wrong because denormalization is harmful for OLTP systems where rows are updated constantly, since every update must touch multiple redundant copies.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: SCD Type 2:</div><div class="answer-correct">✅ B) Adds new row with effective dates preserving full history</div><div class="answer-explain">SCD Type 2 inserts a new row for each change and records valid_from and valid_to dates, so every historical state of the dimension is preserved. Option A describes Type 1 (overwrite), which is simpler but destroys history.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Star schema at PB scale needs:</div><div class="answer-correct">✅ B) Fact table partitioned by date + dimensions broadcast/replicated</div><div class="answer-explain">At petabyte scale, partitioning the fact table by date limits how much data each query must scan, and broadcasting small dimension tables to every worker eliminates expensive network shuffles during joins. Option A (no partitioning) would force full table scans on every query.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Schema evolution risk:</div><div class="answer-correct">✅ B) Removing or renaming columns (breaks downstream consumers)</div><div class="answer-explain">Removing or renaming columns breaks any downstream query, pipeline, or application that references those columns by name. Adding columns is safe because existing queries simply ignore the new column, which is why it is the recommended way to extend a schema.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Wide tables trade-off:</div><div class="answer-correct">✅ B) Simpler queries but higher storage cost and sparse data</div><div class="answer-explain">Wide tables eliminate joins at query time, making reads faster and simpler, but they store the same dimension data repeatedly across many rows, increasing storage cost significantly. Option C is wrong — wide tables always use more storage than a normalized model, not less.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between a fact table and a dimension table in a star schema?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A <strong>fact table</strong> stores measurable events — one row per order, transaction, or click — and is typically very large. A <strong>dimension table</strong> stores descriptive context about those events, such as customer details or product categories, and is much smaller. The fact table holds <code>foreign keys</code> that join to each dimension, allowing queries to filter and group facts by any descriptive attribute.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A customer changes their sales region. You need historical reports to show the region they were in at the time of each order. How do you implement this?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>You implement <strong>SCD Type 2</strong>. When the region changes, you expire the current dimension row by setting its <code>valid_to</code> date and <code>is_current = false</code>, then insert a new row with the updated region and a new <code>valid_from</code> date. The fact table rows for old orders still reference the old <strong>surrogate key</strong>, so they automatically join to the old region. New orders reference the new surrogate key and the new region.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Your team wants to add a new column to a 500-billion-row fact table in production. What are the risks and how do you handle schema evolution safely?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Adding a column is generally safe — <strong>Parquet and Delta Lake</strong> support it without rewriting existing files, and existing queries ignore the new column. The risk is if the change is actually a rename or removal, which would break any downstream consumer referencing the old column name. Use a <strong>schema registry</strong> to version the change and validate it before deployment. With <strong>Delta Lake</strong>, <code>ALTER TABLE ADD COLUMN</code> is metadata-only and near-instant; backfilling values for existing rows is a separate, carefully scheduled job to avoid locking the table.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Normalizing analytical tables like OLTP</div><p>3NF is great for OLTP (avoid redundancy) but terrible for analytics (too many JOINs). Denormalize for OLAP: pre-join dimensions into facts, accept redundancy for query speed. Different workloads need different models.</p></div><div class="card mb-12"><div class="card-title">🚫 No surrogate keys in dimension tables</div><p>Using natural keys (email, product_code) directly in fact tables makes SCD impossible and complicates key changes. Use surrogate keys (auto-increment) in dimensions. Natural key stays as business key for lookups.</p></div><div class="card mb-12"><div class="card-title">🚫 Not considering query patterns when modeling</div><p>Designing the model without knowing how it will be queried leads to full table scans. Interview your consumers: What are the top 10 queries? What columns are filtered? What are JOIN patterns? Model backwards from queries.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 One model for all consumers</div><p>Data scientists need wide tables; BI tools prefer star schemas; ML needs feature stores. Build multiple serving layers from the same silver data. Materialized views or OBTs per consumer pattern.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Star schema (facts + dimensions) is the standard for BI/reporting — optimized for common aggregation queries with JOINs</li><li class="obj-item">One Big Table (OBT) pre-joins everything — fastest queries but higher storage cost and complex updates</li><li class="obj-item">Data Vault (Hubs + Links + Satellites) provides full auditability and handles schema evolution at enterprise scale</li><li class="obj-item">Denormalization trades storage for speed — acceptable in OLAP where reads vastly outnumber writes</li><li class="obj-item">Model backwards from query patterns: know your consumers (BI, ML, ad-hoc) before designing the schema</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Model</th><th>Best For</th></tr><tr><td>Star Schema</td><td>BI dashboards, standard aggregations</td></tr><tr><td>Snowflake Schema</td><td>Normalized dims, storage-constrained</td></tr><tr><td>One Big Table (OBT)</td><td>Fastest queries, ML features, ad-hoc</td></tr><tr><td>Data Vault</td><td>Enterprise audit, schema evolution</td></tr><tr><td>SCD Type 1</td><td>Overwrite (no history)</td></tr><tr><td>SCD Type 2</td><td>Full history (is_current, valid_from/to)</td></tr><tr><td>Surrogate Key</td><td>Auto-ID in dimensions (enables SCD)</td></tr><tr><td>Broadcast Join</td><td>Small table fits in memory (no shuffle)</td></tr><tr><td>Bucketing</td><td>Pre-partition by join key (no shuffle)</td></tr><tr><td>Materialized View</td><td>Pre-computed query result for speed</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Star: fact + dim tables, JOINs at query time, good for BI tools (Looker, Tableau), moderate storage. OBT: pre-joined wide table, no JOINs, fastest queries, 2-3x storage, complex updates. Use OBT for ML/ad-hoc; star for governed BI." data-front="Star Schema vs One Big Table?"></div>
+<div class="fc-item" data-back="Enterprise scale with: multiple source systems, frequent schema changes, audit/compliance needs, long history retention. Hubs (business keys), Links (relationships), Satellites (attributes + history). More complex but most flexible." data-front="When to use Data Vault modeling?"></div>
+<div class="fc-item" data-back="Track full dimension history: each row has surrogate_key, natural_key, attributes, is_current (bool), valid_from (date), valid_to (date). On change: close old row (is_current=false, valid_to=today), insert new row (is_current=true)." data-front="SCD Type 2 implementation?"></div>
+<div class="fc-item" data-back="1) Broadcast join: if one side &lt;1GB, broadcast to all executors. 2) Bucketing: pre-hash by join key, co-locate. 3) Pre-join to OBT: materialize result, avoid runtime JOIN. 4) Sort-merge: default for large-large, ensure good partitioning." data-front="How to handle large JOINs at scale?"></div>
+<div class="fc-item" data-back="OLAP queries scan millions of rows with GROUP BY. Each JOIN adds shuffle cost at scale. Denormalization embeds dimension data into facts — eliminates JOINs, enables columnar compression by column. Trade: more storage, simpler queries." data-front="Why denormalize for analytics?"></div>
+<div class="fc-item" data-back="BI team: star schema (Tableau, Looker native support). Data scientists: wide tables/OBT (pandas-friendly, all columns). ML pipeline: feature store (point lookups by entity key). Build multiple gold tables from the same silver layer." data-front="Modeling for different consumers?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4</a><a class="btn btn-primary next-btn" href="day-06.html">Day 6 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "When to denormalize?", "a": "Read-heavy analytics at scale where join cost > storage cost of redundancy"}, {"q": "SCD Type 2?", "a": "New row per change with valid_from/valid_to — full history preserved"}, {"q": "Star schema scaling?", "a": "Partition facts by date, broadcast small dims, pre-aggregate common queries"}, {"q": "Schema evolution safe changes?", "a": "Add nullable columns, add new tables — always backward compatible"}, {"q": "Wide vs narrow tables?", "a": "Wide: one row per entity (sparse). Narrow: normalized (many joins). Choose by query pattern"}, {"q": "Materialized views?", "a": "Pre-computed aggregates — fast reads, refresh on schedule or incrementally"}, {"q": "Semi-structured at scale?", "a": "Store as Parquet/Delta with nested structs; flatten only what's queried frequently"}, {"q": "Backward compatibility?", "a": "New schema can read old data; old consumers can read new data (with defaults)"}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script src="../../../assets/js/sqlrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-23';</script>
+</body></html>

@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 24 Day 11 — Cloud Analytics — Implementation | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 24 — End-to-End Projects</a><span class="sep">›</span><span class="current">Day 11</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-11" data-phase="phase-24" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 11 of 18</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 11 — Cloud Analytics — Implementation</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Cloud services integration: S3/ADLS + Glue/ADF + Redshift/Synapse</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">You have raw event data arriving from an API every second, but your warehouse query times out and tenants can see each other's records. This lesson shows you how to wire together cloud storage, ETL, a serverless warehouse, and a dashboard layer so that each piece handles exactly one job.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect ingestion, transformation, storage, and serving into one reliable pipeline.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">📥</span><div class="obj-text"><strong>Build a buffered, serverless ingestion pipeline</strong>A queue between the API and storage absorbs traffic spikes and lets you retry failed messages without losing data.</div></div>
+<div class="obj-item"><span class="obj-icon">⚙️</span><div class="obj-text"><strong>Run incremental Spark ETL with Glue or ADF</strong>Processing only new files instead of the full dataset cuts both cost and run time on large tables.</div></div>
+<div class="obj-item"><span class="obj-icon">🏛️</span><div class="obj-text"><strong>Query curated data via serverless warehouse</strong>External tables let the warehouse read Parquet files in place, so you avoid a separate load step.</div></div>
+<div class="obj-item"><span class="obj-icon">🔒</span><div class="obj-text"><strong>Enforce tenant isolation with row-level security</strong>Each tenant sees only their own rows, enforced automatically by the database rather than by application code.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">📥 Ingestion Layer: Buffer Before Storage</div><p>Picture a busy restaurant where waiters hang order slips on a ticket rail before the kitchen picks them up. If the kitchen stalls for a minute, the slips wait and nobody loses an order. Your ingestion layer works the same way.</p><p>A message queue sits between your API Gateway and your storage. If storage has an outage, incoming events pile up safely instead of vanishing. As a data engineer, you care because events that are dropped at this stage are often impossible to recreate.</p><ol class="wl-steps"><li>Your application sends an HTTP request, and the API Gateway receives it as the front door.</li><li>The gateway forwards the raw event into the queue (SQS on AWS, Event Hubs on Azure).</li><li>A Lambda or Azure Function picks the event up when it has capacity and checks the schema.</li><li>If the event is valid, the function writes the raw JSON to S3 or ADLS.</li><li>If the event fails validation, it goes to the dead-letter queue so you can inspect it later.</li></ol>
+<ul class="wl-points"><li><strong>API Gateway</strong> is the front door. It takes in HTTP requests from your app and passes the raw events along (API Management on Azure).</li><li><strong>Message queue</strong> is the waiting room. Events rest there safely until a compute function is free to handle them.</li><li><strong>Lambda or Azure Function</strong> is the worker. It pulls from the queue, checks the schema, then saves raw JSON to S3 or ADLS.</li><li><strong>Dead-letter queue</strong> is the lost-and-found box. Messages that fail validation land there, so nothing disappears without a trace.</li><li><strong>Decoupled design</strong> means every piece stands on its own. One part can break and recover without dragging the others down.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Component</th><th>AWS service</th><th>Azure service</th><th>Role</th></tr><tr><td>Front door</td><td><code>API Gateway</code></td><td><code>API Management</code></td><td>Receives HTTP requests</td></tr><tr><td>Queue</td><td><code>SQS</code></td><td><code>Event Hub</code></td><td>Buffers events safely</td></tr><tr><td>Compute</td><td><code>Lambda</code></td><td><code>Azure Function</code></td><td>Validates and writes JSON</td></tr><tr><td>Raw storage</td><td><code>S3</code></td><td><code>ADLS</code></td><td>Stores raw JSON files</td></tr><tr><td>Error handling</td><td><code>Dead-letter queue</code></td><td><code>Dead-letter queue</code></td><td>Captures failed messages</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of the queue as a post-office sorting room. Letters stack up safely even when the delivery van is busy. The analogy breaks down in one place: a queue or stream can let you replay messages, and a sorting room can't do that.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Transform Layer: Raw to Curated Parquet</div><p>Raw data is like vegetables fresh from the market: dirty and uneven. Before anyone can cook with it, you wash, trim and sort it.</p><p>The transform layer does that job. Managed Spark jobs read the raw JSON, clean it, and write partitioned Parquet or Delta files into a curated zone. You care because this step decides how fast and how cheap every later query will be.</p><ol class="wl-steps"><li>Spark reads the raw JSON files from the raw zone.</li><li>The clean step casts types, handles nulls and removes duplicates.</li><li>The job writes the result as Parquet or Delta, partitioned by tenant_id and date, into the curated zone.</li><li>A job bookmark (Glue) or watermark (ADF) records how far the job got.</li><li>On the next run, only the new files are read.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Pseudocode: Glue / ADF Spark transform pattern
+df = spark.read.json("s3://bucket/raw/")
+
+# Type casting and null handling
+df = df.withColumn("event_ts", col("event_ts").cast("timestamp")) \
+       .dropDuplicates(["event_id"]) \
+       .na.drop(subset=["tenant_id"])
+
+# Write partitioned Parquet to curated zone
+df.write \
+  .partitionBy("tenant_id", "date") \
+  .parquet("s3://bucket/curated/")</pre></div>
+<ul class="wl-points"><li><strong>Three-layer pattern</strong> goes raw, then clean, then aggregate. Each layer has its own purpose and its own level of quality.</li><li><strong>Type casting, null handling, and deduplication</strong> happen in the clean step, before you build any aggregates on top.</li><li><strong>Partitioning by tenant_id and date</strong> is like filing by drawer and folder. A query opens only the slice it needs, which lowers cost and wait time.</li><li><strong>Parquet and Delta</strong> store data in columns, so reads are efficient compared with scanning raw JSON.</li><li><strong>Job bookmarks (Glue)</strong> and <strong>watermarks (ADF)</strong> work like a bookmark in a novel. They record the last processed position, so the next run reads only new files.</li><li><strong>Incremental processing</strong> ties your bill to how much new data arrives, not to the whole history you've stored.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Mechanism</th><th>AWS (Glue)</th><th>Azure (ADF)</th><th>Purpose</th></tr><tr><td>Progress tracking</td><td><code>job bookmark</code></td><td><code>watermark</code></td><td>Skip already-processed files</td></tr><tr><td>Output format</td><td><code>Parquet</code> / <code>Delta</code></td><td><code>Parquet</code> / <code>Delta</code></td><td>Efficient columnar reads</td></tr><tr><td>Partitioning</td><td><code>tenant_id, date</code></td><td><code>tenant_id, date</code></td><td>Limit scan to relevant slice</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you forget to turn on job bookmarks or watermarks, every run reprocesses all files. As your data grows, compute costs multiply with it.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🏛️ Serving Layer: Serverless Warehouse</div><p>Imagine reading books straight off the library shelf instead of photocopying each one first. A serverless warehouse does this with your data.</p><p>It queries the Parquet files sitting in object storage directly through external tables, so you don't copy anything into the warehouse. You care because it saves storage, time and money.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Create an external table pointing to Parquet files
+CREATE EXTERNAL TABLE schema_name.table_name
+  -- columns inferred at query time (schema-on-read)
+STORED AS PARQUET
+LOCATION 's3://bucket/curated/table_name/';  -- or ADLS path
+
+-- Create a materialized view for repeated dashboard queries
+CREATE MATERIALIZED VIEW schema_name.mv_daily_summary AS
+SELECT tenant_id,
+       date,
+       SUM(metric_col) AS total_metric
+FROM   schema_name.table_name
+GROUP BY tenant_id, date;</pre></div>
+<ul class="wl-points"><li><strong>External tables</strong> point at the files and work out the columns when you run a query. This is called schema-on-read.</li><li><strong>Redshift Serverless</strong> (AWS) and <strong>Synapse Serverless SQL</strong> (Azure) can both build external tables over S3 or ADLS.</li><li><strong>Materialized views</strong> keep pre-computed totals ready. A dashboard that asks the same question again reads the stored answer instead of rescanning the raw files.</li><li><strong>Auto-scaling compute</strong> means you're billed only for the seconds your queries actually run.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Feature</th><th>AWS</th><th>Azure</th></tr><tr><td>Serverless warehouse</td><td><code>Redshift Serverless</code></td><td><code>Synapse Serverless SQL</code></td></tr><tr><td>Object storage</td><td><code>S3</code></td><td><code>ADLS</code></td></tr><tr><td>External table support</td><td>Yes</td><td>Yes</td></tr><tr><td>Materialized views</td><td>Yes</td><td>Yes</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Redshift Serverless and Synapse Serverless SQL both scale compute up and down with query load. When nobody is querying, idle time costs you nothing.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔒 Tenant Isolation with Row-Level Security</div><p>Think of an apartment building where each key opens only your own door. Row-level security (RLS) gives your database that kind of key.</p><p>The database automatically filters rows so each user sees only the ones that belong to their tenant. In a multi-tenant system, this is what keeps one customer's data away from another's.</p><ol class="wl-steps"><li>In the example, you write a predicate function that checks whether a row's tenant matches the current user.</li><li>You bind a policy to the table, such as <code>orders</code>, using that function.</li><li>Each database login is mapped to a tenant_id value.</li><li>When a tenant runs a query, the database quietly adds the matching filter.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- 1. Create a predicate function that returns the current tenant
+CREATE FUNCTION fn_tenant_predicate(tenant_id VARCHAR)
+RETURNS boolean
+LANGUAGE sql SECURITY DEFINER
+AS $$
+  SELECT tenant_id = current_user  -- maps login to tenant
+$$;
+
+-- 2. Bind the policy to the table
+CREATE POLICY rls_orders
+ON   orders
+USING (fn_tenant_predicate(tenant_id));
+
+-- Tenant A runs this; database silently adds WHERE tenant_id = 'A'
+SELECT * FROM orders;</pre></div>
+<ul class="wl-points"><li><strong>RLS policy</strong> is written once. The database enforces it on every query, and your application code stays unchanged.</li><li><strong>Database role or login</strong> is mapped to a tenant_id value, so the right filter is applied without anyone asking for it.</li><li><strong>Tenant A</strong> can run <code>SELECT * FROM orders</code> and still never see Tenant B's rows, even with hand-written SQL.</li><li><strong>Explicit testing</strong> is a must. A wrong setup can quietly return no rows at all, or rows from the wrong tenant.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Always test your RLS policies on purpose. A misconfigured one can silently give back zero rows or, worse, another tenant's rows.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📊 Dashboard Layer and Data Retention</div><p>Your users shouldn't have to leave your app to see their charts, and your storage bill shouldn't creep up on you. This last layer handles both.</p><p>Embedded dashboards render inside your own app's UI. Retention policies automatically move older files to cheaper storage tiers.</p>
+<ul class="wl-points"><li><strong>Embedded dashboards</strong> (Amazon QuickSight or Power BI) show charts inside your app, not on the BI vendor's site.</li><li><strong>White-labeled view</strong> means each tenant sees only their own data. The BI tool mirrors the RLS policy you set in the warehouse.</li><li><strong>Scheduled refresh</strong>, for example every hour, keeps dashboards up to date with no manual work.</li><li><strong>Storage tiering</strong> shifts older raw files to S3 Glacier or ADLS Cool after a set time, so costs stay flat.</li><li><strong>Legal retention window</strong> decides when files are deleted for good once the tiering period is over.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Concern</th><th>AWS option</th><th>Azure option</th></tr><tr><td>Embedded BI</td><td><code>Amazon QuickSight</code></td><td><code>Power BI Embedded</code></td></tr><tr><td>Cold storage tier</td><td><code>S3 Glacier</code></td><td><code>ADLS Cool</code></td></tr><tr><td>RLS in BI tool</td><td>Dataset per tenant or RLS rule</td><td>Dataset per tenant or RLS rule</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Set lifecycle rules in S3 or ADLS so files move and get deleted on their own. Manual cleanup gets forgotten, and the result is leftover data and surprise storage bills.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Message queue (SQS / Event Hub)</dt><dd>A durable buffer that holds messages between a producer and a consumer, enabling retry and decoupling.</dd><dt>Dead-letter queue</dt><dd>A separate queue that receives messages that failed processing, so they can be inspected without being lost.</dd><dt>Job bookmark / watermark</dt><dd>A saved marker of the last successfully processed file or timestamp, used to skip already-processed data on the next run.</dd><dt>External table</dt><dd>A warehouse table whose data stays in object storage; the warehouse reads it in place without copying it in.</dd><dt>Materialized view</dt><dd>A pre-computed query result stored inside the warehouse and refreshed on a schedule for fast repeated reads.</dd><dt>Row-level security (RLS)</dt><dd>A database policy that automatically filters rows to only those the authenticated user is allowed to see.</dd><dt>Embedded dashboard</dt><dd>A BI chart rendered inside a host application's UI, white-labeled and filtered per user or tenant.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg806c0et dg806c0ed" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg806c0et">End-to-End Cloud Analytics Pipeline</title><desc id="dg806c0ed">Data flows from the API through a queue and compute function into raw storage, then through Spark ETL into curated storage, and finally into the serverless warehouse and dashboard.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">API + Queue</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Gateway → SQS/Event</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">Hub</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Glue / ADF</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">Spark: raw→clean→agg</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">S3 / ADLS</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Parquet/Delta</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">curated</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Warehouse+BI</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Redshift/Synapse +</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">RLS</text></g></svg><figcaption><strong>End-to-End Cloud Analytics Pipeline.</strong> Data flows from the API through a queue and compute function into raw storage, then through Spark ETL into curated storage, and finally into the serverless warehouse and dashboard.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4">
+Lakehouse Implementation: Delta Lake + Spark
+• Ingest: Auto Loader (s3://raw/) → bronze
+• Transform: PySpark (MERGE) → silver/gold
+• Optimize: OPTIMIZE + Z-ORDER monthly
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why is a message queue placed between the API Gateway and the storage layer?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>The queue decouples the two sides so that a storage outage or slow write does not cause the API to drop messages. It also buffers traffic spikes and allows failed messages to be retried or routed to a dead-letter queue for inspection.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows a Delta Lake MERGE operation, which upserts rows into a Silver-layer table — updating existing records and inserting new ones in a single atomic step. This is the standard pattern for keeping a clean, deduplicated dataset as new data arrives from the Bronze layer.</p><ol class="wl-steps"><li>Open the existing Delta table at the Silver path using &lt;code&gt;DeltaTable.forPath&lt;/code&gt;.</li><li>Alias the target table as &lt;code&gt;t&lt;/code&gt; and the incoming updates DataFrame as &lt;code&gt;s&lt;/code&gt;.</li><li>Define the match condition (&lt;code&gt;t.id = s.id&lt;/code&gt;) so the engine knows which rows are updates versus inserts.</li><li>Call &lt;code&gt;whenMatchedUpdateAll&lt;/code&gt; to overwrite matching rows and &lt;code&gt;whenNotMatchedInsertAll&lt;/code&gt; to add new rows, then execute.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · MERGE Upsert Pattern</span><button class="code-copy">📋 Copy</button></div><pre><code>from delta.tables import *
+tgt = DeltaTable.forPath(spark, "s3://silver/users")
+tgt.alias("t").merge(updates.alias("s"), "t.id = s.id") \
+  .whenMatchedUpdateAll().whenNotMatchedInsertAll().execute()</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Tenant RLS and Incremental Load</h3><p>This simulation models two core ideas from the lesson: a watermark-based incremental load (only new rows are processed) and row-level security (each tenant sees only their own rows). Change the CURRENT_TENANT variable to 'B' to see how the filter changes the visible rows.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Incremental load with watermark + row-level security
+# Runs entirely in-memory with sqlite3. No cloud services required.
+import sqlite3, datetime, random
+
+random.seed(42)
+
+# --- Setup: in-memory warehouse ---
+conn = sqlite3.connect(":memory:")
+cur = conn.cursor()
+cur.execute("""
+    CREATE TABLE orders (
+        order_id INTEGER PRIMARY KEY,
+        tenant_id TEXT,
+        amount REAL,
+        created_at TEXT
+    )
+""")
+
+# Simulate two batches of raw events arriving at different times
+batch_1 = [
+    (1, 'A', 120.0, '2024-06-01 10:00:00'),
+    (2, 'B', 85.5,  '2024-06-01 10:01:00'),
+    (3, 'A', 200.0, '2024-06-01 10:02:00'),
+]
+batch_2 = [
+    (4, 'B', 310.0, '2024-06-02 09:00:00'),
+    (5, 'A', 95.0,  '2024-06-02 09:05:00'),
+]
+
+# --- Incremental load with watermark ---
+# The watermark records the last processed timestamp.
+watermark = '2024-06-01 00:00:00'  # nothing processed yet
+
+def incremental_load(batch, watermark):
+    """Insert only rows newer than the watermark."""
+    new_rows = [r for r in batch if r[3] &gt; watermark]
+    if new_rows:
+        cur.executemany(
+            "INSERT OR IGNORE INTO orders VALUES (?,?,?,?)", new_rows
+        )
+        conn.commit()
+        # Advance watermark to the latest timestamp in this batch
+        new_watermark = max(r[3] for r in new_rows)
+        print(f"  Loaded {len(new_rows)} rows. Watermark → {new_watermark}")
+        return new_watermark
+    print("  No new rows to load.")
+    return watermark
+
+print("=== Incremental Load ===")
+print("Processing batch 1:")
+watermark = incremental_load(batch_1, watermark)
+print("Processing batch 1 again (idempotent — watermark blocks re-load):")
+watermark = incremental_load(batch_1, watermark)
+print("Processing batch 2:")
+watermark = incremental_load(batch_2, watermark)
+
+# --- Row-level security simulation ---
+# Change this value to 'B' to see Tenant B's view.
+CURRENT_TENANT = 'A'
+
+print(f"\n=== Dashboard View for Tenant '{CURRENT_TENANT}' (RLS applied) ===")
+rows = cur.execute(
+    "SELECT order_id, amount, created_at FROM orders WHERE tenant_id = ?",
+    (CURRENT_TENANT,)
+).fetchall()
+for r in rows:
+    print(f"  order_id={r[0]}  amount={r[1]:.2f}  created_at={r[2]}")
+print(f"  Total rows visible: {len(rows)}")
+
+conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a third tenant 'C' with new orders and observe it appears only in Tenant C's dashboard view.</li><li>Set CURRENT_TENANT to 'B' and notice only Tenant B's two orders appear in the filtered results.</li><li>Rerun batch_2 a second time to confirm the watermark blocks duplicate rows from loading again.</li></ul><h3 class="mt-16">SQL console version of this simulation</h3><p>The Python program above stores its state in an in-memory SQLite database. Here is the same database in the SQL console, so you can query it directly.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE orders (
+        order_id INTEGER PRIMARY KEY,
+        tenant_id TEXT,
+        amount REAL,
+        created_at TEXT
+    );
+INSERT OR IGNORE INTO orders VALUES
+  (1,&#x27;A&#x27;,120.0,&#x27;2024-06-01 10:00:00&#x27;),
+  (2,&#x27;B&#x27;,85.5,&#x27;2024-06-01 10:01:00&#x27;),
+  (3,&#x27;A&#x27;,200.0,&#x27;2024-06-01 10:02:00&#x27;),
+  (4,&#x27;B&#x27;,310.0,&#x27;2024-06-02 09:00:00&#x27;),
+  (5,&#x27;A&#x27;,95.0,&#x27;2024-06-02 09:05:00&#x27;);" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- The database the Python simulation above builds, after it finishes.
+-- These are the queries it ran; edit them or add your own.
+
+SELECT order_id, amount, created_at FROM orders WHERE tenant_id = 'A';</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Click <strong>Tables</strong> to see the 1 table(s) the simulation created (<code>orders</code>) and their row counts.</li><li>Add <code>SELECT COUNT(*) FROM orders;</code> at the end and run: one result table per statement.</li><li>Change a query and run again: every run starts from the same freshly built database, so nothing you do here is permanent.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Steps</div><div class="card"><p>Step-by-step guide.</p></div></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Liquid Clustering</div><p>Replace ZORDER with liquid clustering for dynamic layout optimization.</p></div></details></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">SQS/Event Hub between API and storage:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Unnecessary</div><div class="quiz-opt" data-correct="true">B) Buffers traffic spikes and enables retry on downstream failures (decoupling)</div><div class="quiz-opt" data-correct="false">C) Slows ingestion</div><div class="quiz-opt" data-correct="false">D) Adds cost only</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Glue job bookmarks:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Reset state</div><div class="quiz-opt" data-correct="true">B) Track processed data to enable incremental processing (skip already-processed files)</div><div class="quiz-opt" data-correct="false">C) Delete data</div><div class="quiz-opt" data-correct="false">D) Are deprecated</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Redshift Serverless external tables:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Copy data in</div><div class="quiz-opt" data-correct="true">B) Query S3 data in-place without loading (schema-on-read over Parquet)</div><div class="quiz-opt" data-correct="false">C) Are slower always</div><div class="quiz-opt" data-correct="false">D) Require ETL</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Row-level security for tenants:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Shares all data</div><div class="quiz-opt" data-correct="true">B) Each tenant sees only their own rows based on authenticated identity</div><div class="quiz-opt" data-correct="false">C) Duplicates tables</div><div class="quiz-opt" data-correct="false">D) Is manual</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Embedded dashboards:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Require login to BI tool</div><div class="quiz-opt" data-correct="true">B) Are integrated into the SaaS app UI (white-labeled, per-tenant filtered)</div><div class="quiz-opt" data-correct="false">C) Are public</div><div class="quiz-opt" data-correct="false">D) Need separate hosting</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: SQS/Event Hub between API and storage:</div><div class="answer-correct">✅ B) Buffers traffic spikes and enables retry on downstream failures (decoupling)</div><div class="answer-explain">A message queue buffers incoming events so that a downstream failure (slow Lambda, storage outage) does not cause the API to drop data; messages wait in the queue and can be retried automatically. Option A is wrong because without the queue, any downstream hiccup causes permanent data loss.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Glue job bookmarks:</div><div class="answer-correct">✅ B) Track processed data to enable incremental processing (skip already-processed files)</div><div class="answer-explain">Glue job bookmarks record the S3 path and modification time of every file already processed, so the next job run skips those files and reads only new ones — this is incremental processing. Option A ('reset state') is the opposite of what bookmarks do; resetting would force a full reprocess.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Redshift Serverless external tables:</div><div class="answer-correct">✅ B) Query S3 data in-place without loading (schema-on-read over Parquet)</div><div class="answer-explain">Redshift Serverless external tables point at Parquet files in S3 and apply the schema at query time (schema-on-read), so no data is copied into the warehouse. Option A ('copy data in') describes a COPY command load, which is a separate, heavier operation that external tables are specifically designed to avoid.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Row-level security for tenants:</div><div class="answer-correct">✅ B) Each tenant sees only their own rows based on authenticated identity</div><div class="answer-explain">Row-level security attaches a filter policy to the table so the database automatically restricts each query to rows matching the authenticated user's tenant identity. Option A ('shares all data') is the insecure default that RLS is designed to prevent.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Embedded dashboards:</div><div class="answer-correct">✅ B) Are integrated into the SaaS app UI (white-labeled, per-tenant filtered)</div><div class="answer-explain">Embedded dashboards are rendered inside the SaaS application's own UI using an embed token or iframe, so end users never leave the product to visit the BI vendor's site. Option A ('require login to BI tool') describes a non-embedded, standalone BI experience, which defeats the purpose of white-labeling.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Why would you put a message queue between an API Gateway and your storage layer?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A <strong>message queue</strong> decouples the producer (API) from the consumer (storage write function). If the storage layer is slow or temporarily unavailable, messages accumulate in the queue instead of being dropped. This also enables <strong>automatic retry</strong>: the function re-reads a message if processing fails, and messages that repeatedly fail go to a <strong>dead-letter queue</strong> for investigation rather than disappearing silently.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do Glue job bookmarks enable incremental processing, and what problem do they solve?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Glue <strong>job bookmarks</strong> record the S3 paths and modification timestamps of every file successfully processed in a previous run. On the next run, Glue compares the current file list against the bookmark and reads <strong>only new or changed files</strong>. This solves the problem of reprocessing the entire dataset on every run, which would waste compute time and money as the raw zone grows. The equivalent in ADF is a <strong>watermark</strong> column stored in a control table.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A tenant reports seeing zero rows in their dashboard. Walk through how you would diagnose whether the issue is in the RLS policy, the materialized view, or the ETL partition.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Start at the warehouse: run the query <strong>without</strong> the RLS filter (as an admin) to check whether rows for that <code>tenant_id</code> exist at all. If rows are missing, the problem is upstream — check whether the Glue/ADF job partitioned by <code>tenant_id</code> correctly and whether the external table or materialized view has been refreshed since the last ETL run. If rows exist but the tenant still sees zero, the <strong>RLS policy</strong> is misconfigured — verify that the database role or login is mapped to the correct <code>tenant_id</code> value and that the policy is enabled on the right table. Finally, confirm the BI dataset's own RLS rule matches the warehouse policy so the two layers do not conflict.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Mistake 1</div><p>Common pitfall.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 2</div><p>Anti-pattern.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 3</div><p>Oversight.</p></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Deliverable 1</li><li class="obj-item">Deliverable 2</li><li class="obj-item">Deliverable 3</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Component</th><th>Technology</th></tr><tr><td>Platform</td><td>Cloud (AWS/Azure/Databricks)</td></tr><tr><td>Processing</td><td>Spark, PySpark</td></tr><tr><td>Storage</td><td>Delta Lake, S3</td></tr><tr><td>Orchestration</td><td>Airflow, Jobs</td></tr><tr><td>Monitoring</td><td>Grafana, Datadog</td></tr><tr><td>CI/CD</td><td>GitHub Actions</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 5</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div><div class="fc-item" data-back="MERGE: upsert (update existing, insert new). INSERT OVERWRITE: replace entire partition. MERGE idempotent (reruns safe), OVERWRITE not (duplicate if rerun mid-write)." data-front="MERGE vs INSERT OVERWRITE?"></div><div class="fc-item" data-back="Incrementally ingests new files without manual state tracking. Internally uses file notification (S3 events) or directory listing. Scales to millions of files." data-front="Auto Loader benefit?"></div><div class="fc-item" data-back="Partition: physically separate folders. Z-ORDER: co-locate within files. Use partition for high-selectivity (date), Z-ORDER for secondary filters (user_id, region)." data-front="Z-ORDER vs partition?"></div><div class="fc-item" data-back="Deletes old versions to free space. RETAIN 168 HOURS = keep 7 days for time-travel. Warning: breaks time-travel beyond retention." data-front="VACUUM purpose?"></div><div class="fc-item" data-back="mergeSchema=true on read/write. Adds new columns, ignores missing. For breaking changes (drop column, type change), rewrite table or use separate version." data-front="Schema evolution handling?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-10.html">← Day 10</a><a class="btn btn-primary next-btn" href="day-12.html">Day 12 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "API → Queue → Storage pattern?", "a": "Decoupled: API handles auth/validation, queue buffers, storage writes are independent"}, {"q": "Glue job bookmarks?", "a": "Persist last-processed marker — next run picks up only new data automatically"}, {"q": "External tables?", "a": "Metadata definition over files in S3/ADLS — query without loading/copying"}, {"q": "Tenant isolation strategies?", "a": "Column filter (WHERE tenant_id=X), separate schemas, or separate tables/databases"}, {"q": "Embedded analytics?", "a": "Dashboard iframes or SDK in your SaaS app — user never sees BI tool directly"}, {"q": "Data retention?", "a": "Hot: 90 days (fast warehouse). Warm: 1 year (S3/ADLS). Cold: archive (Glacier/Archive tier)"}, {"q": "Incremental processing?", "a": "Process only new/changed data — saves compute cost vs full reprocessing"}, {"q": "Serverless warehouse?", "a": "Redshift/Synapse Serverless: pay per query (RPU-seconds), scale to zero between queries"}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script src="../../../assets/js/sqlrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-24';</script>
+</body></html>

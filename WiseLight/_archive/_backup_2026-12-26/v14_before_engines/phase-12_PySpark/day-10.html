@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 12 Day 10 — Mini Project: Build a PySpark Data Pipeline | CDE</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=3" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 12 — PySpark</a><span class="sep">›</span><span class="current">Day 10</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-10" data-phase="phase-12" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 10 of 10</span></div>
+<div class="meta-item">⏱️ <span>~3 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>Project Day</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 10 — Mini Project: Build a PySpark Data Pipeline</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">End-to-end pipeline: ingest, clean, transform, aggregate, write Delta, and validate</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+<button class="tab-btn" data-tab="resources">📚 Resources</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Raw data files arrive daily from multiple sources, but without a structured pipeline they pile up as unusable noise. This lesson shows you how to connect every PySpark skill you have learned into one end-to-end pipeline that turns raw files into reliable analytics.</p><p class="wl-bigidea"><strong>Big idea:</strong> A medallion pipeline moves data from raw to trusted in three disciplined layers.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a three-layer medallion architecture</strong>Separating raw, cleaned, and aggregated data makes each stage independently testable and repairable.</div></div>
+<div class="obj-item"><span class="obj-icon">🧹</span><div class="obj-text"><strong>Clean, deduplicate, and enrich raw data</strong>Removing nulls, fixing types, and joining dimensions in the silver layer prevents bad data from reaching reports.</div></div>
+<div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Aggregate and rank data for analytics</strong>Gold-layer aggregations and window rankings give business users the KPIs they need without touching raw tables.</div></div>
+<div class="obj-item"><span class="obj-icon">✅</span><div class="obj-text"><strong>Validate data quality between every layer</strong>Explicit checks between layers catch problems early, before they corrupt downstream dashboards.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🏛️ Medallion Architecture Overview</div>
+<p>The medallion architecture splits a data pipeline into three layers — Bronze, Silver, Gold — each with one clear job.</p>
+<ul class="wl-points"><li><strong>Bronze</strong> ingests raw data exactly as it arrived, adding only audit columns.</li><li><strong>Silver</strong> cleans, deduplicates, and enriches data after passing a quality gate.</li><li><strong>Gold</strong> produces aggregations, rankings, and KPIs optimised for queries.</li><li><strong>Data moves forward only</strong> when it passes the quality gate between layers.</li><li><strong>Every layer keeps its own copy</strong>, so earlier data is always available for reprocessing.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Layer</th><th>Job</th><th>Write Mode</th></tr><tr><td>Bronze</td><td>Raw ingestion + audit columns</td><td><code>append</code></td></tr><tr><td>Silver</td><td>Clean, deduplicate, enrich</td><td><code>merge</code> (upsert)</td></tr><tr><td>Gold</td><td>Aggregate, rank, KPIs</td><td><code>partitioned Delta</code></td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of it like a water treatment plant: Bronze is the reservoir, Silver is filtration, Gold is clean tap water. The analogy breaks down because data, unlike water, is never destroyed — every layer keeps its own copy for reprocessing.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📥 Bronze Layer: Ingest and Audit</div>
+<p>The bronze layer reads raw files with an explicit schema and stamps every record with audit columns showing when and where it arrived.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import current_timestamp, input_file_name
+
+# Read raw file with explicit schema (no inference)
+df = spark.read.schema(explicit_schema).csv(file_path)
+
+# Add audit columns
+df = df.withColumn("_load_timestamp", current_timestamp()) \
+       .withColumn("_source_file", input_file_name())
+
+# Write raw data — append only, nothing deleted
+df.write.format("delta").mode("append").save(bronze_path)</pre></div>
+<ul class="wl-points"><li><strong>Explicit schema</strong> prevents silent type mismatches and speeds up reads on large files.</li><li><strong><code>current_timestamp()</code></strong> records when the record was ingested as <code>_load_timestamp</code>.</li><li><strong><code>input_file_name()</code></strong> records which source file the record came from as <code>_source_file</code>.</li><li><strong>Append mode</strong> means nothing is changed or deleted; raw data is always preserved.</li><li><strong>Audit columns</strong> cost almost nothing to add but are invaluable for tracing bad records.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Never apply business logic in the bronze layer. Its only job is to preserve raw data and record when and where it arrived.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🧹 Silver Layer: Clean, Deduplicate, Enrich</div>
+<p>The silver layer applies a fixed sequence of transformations so each step builds cleanly on the last.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import row_number, broadcast
+from pyspark.sql.window import Window
+
+# 1. Filter invalid rows
+df = df.filter(df.critical_column.isNotNull() &amp; (df.quantity &gt; 0))
+
+# 2. Cast types and fill defaults
+df = df.withColumn("order_date", df.order_date.cast("date")) \
+       .fillna({"category": "Unknown"})
+
+# 3. Deduplicate — keep latest record per business key
+window = Window.partitionBy("order_id").orderBy(df._load_timestamp.desc())
+df = df.withColumn("rn", row_number().over(window)).filter("rn == 1").drop("rn")
+
+# 4. Enrich with small dimension table via broadcast join
+df = df.join(broadcast(dim_df), on="customer_id", how="left")
+
+# 5. Upsert — re-running does not create duplicates
+delta_table.alias("t").merge(
+    df.alias("s"), "t.order_id = s.order_id"
+).whenMatchedUpdateAll().whenNotMatchedInsertAll().execute()</pre></div>
+<ul class="wl-points"><li><strong>Filter first</strong> — remove null critical columns and out-of-range values before any other step.</li><li><strong>Cast and standardise</strong> — convert date strings to <code>DateType</code> and fill missing categoricals with <code>"Unknown"</code>.</li><li><strong><code>row_number()</code> window</strong> partitioned by business key and ordered by <code>_load_timestamp</code> descending keeps only the latest record.</li><li><strong>Broadcast join</strong> avoids a costly shuffle when enriching with a small dimension table.</li><li><strong>Delta merge (upsert)</strong> ensures re-running the pipeline never creates duplicate rows in silver.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Skipping the deduplication step before a merge can silently multiply rows. Always apply <code>row_number()</code> before writing to silver.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📊 Gold Layer: Aggregate and Rank</div>
+<p>The gold layer reads from silver and computes the aggregations, rankings, and KPIs that appear in dashboards and reports.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import sum, count, avg, dense_rank
+from pyspark.sql.window import Window
+
+# Monthly revenue by customer segment
+revenue_df = silver_df.groupBy("segment", "order_month") \
+    .agg(sum("total_amount").alias("revenue"),
+         count("order_id").alias("order_count"),
+         avg("total_amount").alias("avg_order_value"))
+
+# Product ranking within each city per month
+window = Window.partitionBy("city", "order_month").orderBy(col("revenue").desc())
+ranked_df = revenue_df.withColumn("rank", dense_rank().over(window))
+
+# Write partitioned Delta for partition pruning
+ranked_df.write.format("delta") \
+    .partitionBy("city") \
+    .mode("overwrite") \
+    .save(gold_path)</pre></div>
+<ul class="wl-points"><li><strong>groupBy + agg</strong> computes monthly revenue, order counts, and averages by customer segment.</li><li><strong>RFM scores</strong> (Recency, Frequency, Monetary) rank customers by purchasing behaviour using window functions.</li><li><strong><code>dense_rank()</code></strong> ranks products or drivers within a partition such as city per month.</li><li><strong>Partitioned Delta</strong> — partitioning by a column like <code>city</code> lets queries skip irrelevant files entirely.</li><li><strong>Partition pruning</strong> is the automatic skipping of irrelevant partitions and can reduce query time dramatically.</li></ul>
+</div>
+<div class="section-block">
+<div class="section-heading">✅ Data Quality Gates Between Layers</div>
+<p>A quality gate validates data before it moves to the next layer, so bad records are caught early rather than silently corrupting downstream results.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Check null count on a critical column
+null_count = df.filter(df.primary_key.isNull()).count()
+assert null_count == 0, f"Quality gate failed: {null_count} null primary keys"
+
+# Check duplicate count on business key
+dup_count = df.groupBy("order_id").count().filter("count &gt; 1").count()
+assert dup_count == 0, f"Quality gate failed: {dup_count} duplicate order_ids"
+
+# Range assertion
+neg_revenue = df.filter(df.revenue &lt;= 0).count()
+assert neg_revenue == 0, f"Quality gate failed: {neg_revenue} non-positive revenue rows"
+
+# Route failures to quarantine instead of stopping the pipeline
+bad_df.write.format("delta").mode("append").save(quarantine_path)</pre></div>
+<ul class="wl-points"><li><strong>Null counts</strong> on primary keys must be zero — any non-zero count is always a gate failure.</li><li><strong>Duplicate counts</strong> on business keys should be checked after every deduplication step.</li><li><strong>Range assertions</strong> catch impossible values, for example revenue must be greater than zero.</li><li><strong>Quarantine table</strong> isolates bad records so good records continue and failures can be investigated.</li><li><strong>Place a gate between every layer</strong> — not just at the end — to catch problems as early as possible.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Check</th><th>What It Catches</th><th>Example Assertion</th></tr><tr><td>Null count</td><td>Missing primary keys</td><td><code>primary_key.isNull() == 0</code></td></tr><tr><td>Duplicate count</td><td>Deduplication failures</td><td><code>groupBy(key).count() &gt; 1 == 0</code></td></tr><tr><td>Range assertion</td><td>Impossible numeric values</td><td><code>revenue &gt; 0</code></td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>One corrupt file in bronze can pollute silver and gold for weeks if there are no quality gates. Always validate before writing to the next layer.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Idempotency and Externalised Configuration</div>
+<p>A production pipeline must produce the same result when run twice and must never have paths or thresholds hardcoded in the script.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre># config.yaml — externalise all environment-specific values
+pipeline:
+  bronze_path: gs://bucket_name/bronze/orders      # raw ingestion path
+  silver_path: gs://bucket_name/silver/orders      # cleaned data path
+  gold_path:   gs://bucket_name/gold/order_metrics # analytics path
+  quarantine_path: gs://bucket_name/quarantine     # failed records
+  date_range:
+    start: "2024-01-01"
+    end:   "2024-12-31"
+  thresholds:
+    max_null_pct: 0.0   # zero nulls allowed on primary key
+    min_revenue:  0.0   # revenue must be positive</pre></div>
+<ul class="wl-points"><li><strong>Idempotency</strong> means running a stage twice produces the same output — Delta merge achieves this for silver and gold.</li><li><strong>Externalise configuration</strong> — paths, date ranges, and thresholds belong in config files, not hardcoded in scripts.</li><li><strong>Delta merge</strong> is the key mechanism that makes silver and gold writes safe to re-run.</li><li><strong>Config files</strong> make it easy to promote a pipeline from development to production by changing one file.</li><li><strong>Hardcoded values</strong> are a common source of environment-specific bugs and should always be avoided.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Test idempotency explicitly: run your full pipeline twice on the same input and assert that row counts and aggregates are identical both times.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Medallion architecture</dt><dd>A three-layer pipeline pattern (Bronze, Silver, Gold) where each layer has a single, well-defined responsibility.</dd><dt>Audit column</dt><dd>A metadata column added at ingestion, such as load timestamp or source file name, used to trace data origins.</dd><dt>Idempotency</dt><dd>A pipeline stage is idempotent if running it multiple times produces the same result without creating duplicates.</dd><dt>Partition pruning</dt><dd>Spark skips files in partitions that do not match a query filter, making reads much faster on large tables.</dd><dt>Quarantine table</dt><dd>A separate storage location where records that fail quality checks are written so good data can continue processing.</dd><dt>Broadcast join</dt><dd>A join where Spark sends a small table to every worker node, avoiding a costly shuffle of the large table.</dd><dt>RFM scoring</dt><dd>A customer analytics technique measuring Recency (last purchase), Frequency (purchase count), and Monetary (total spend).</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg64aaabt dg64aaabd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg64aaabt">Medallion Pipeline Data Flow</title><desc id="dg64aaabd">Data moves from raw sources through three quality-gated layers before reaching analytics consumers.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Raw Sources</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">CSV files, JSON API</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">exports</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Bronze Layer</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Ingest + audit</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">columns</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Silver Layer</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">Clean, dedup, enrich</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Gold Layer</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Aggregate, rank,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">partition</text></g></svg><figcaption><strong>Medallion Pipeline Data Flow.</strong> Data moves from raw sources through three quality-gated layers before reaching analytics consumers.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Project Architecture</div><div class="card"><pre class="ascii-art">
+┌──── END-TO-END PYSPARK PROJECT ARCHITECTURE ──────────┐
+│                                                        │
+│  ┌─────────────────────────────────────────────┐      │
+│  │              DATA SOURCES                    │      │
+│  │  CSV Files  │  JSON API  │  Database Export  │      │
+│  └──────────────────┬──────────────────────────┘      │
+│                      │                                 │
+│                      ▼                                 │
+│  ┌─────────────────────────────────────────────┐      │
+│  │         BRONZE LAYER (Raw Ingestion)         │      │
+│  │  • Read with explicit schema                 │      │
+│  │  • Add audit columns (load_ts, source_file)  │      │
+│  │  • Write as Delta (append)                   │      │
+│  └──────────────────┬──────────────────────────┘      │
+│                      │                                 │
+│              ┌───────┴───────┐                         │
+│              │ Quality Gate  │ nulls, types, ranges     │
+│              └───────┬───────┘                         │
+│                      │ Pass ↓         Fail → Quarantine│
+│                      ▼                                 │
+│  ┌─────────────────────────────────────────────┐      │
+│  │         SILVER LAYER (Cleaned/Enriched)      │      │
+│  │  • Deduplicate (window + row_number)         │      │
+│  │  • Cast types, handle nulls                  │      │
+│  │  • Join with dimensions (broadcast)          │      │
+│  │  • Apply business rules (when/otherwise)     │      │
+│  │  • Write as Delta (merge/upsert)             │      │
+│  └──────────────────┬──────────────────────────┘      │
+│                      │                                 │
+│                      ▼                                 │
+│  ┌─────────────────────────────────────────────┐      │
+│  │         GOLD LAYER (Analytics-Ready)         │      │
+│  │  • Aggregations (groupBy + window funcs)     │      │
+│  │  • KPIs, rankings, time-series metrics       │      │
+│  │  • Write partitioned Delta                   │      │
+│  │  • Serve to dashboards / reporting           │      │
+│  └─────────────────────────────────────────────┘      │
+│                                                        │
+│  TOOLS USED: All PySpark concepts from Days 1-9       │
+│  Schema | Transforms | Filters | Joins | Windows      │
+│  Aggregations | UDFs | Delta Lake | Partitioning      │
+└────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why is the silver layer written using Delta merge (upsert) rather than a simple append?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Merge ensures that if the pipeline re-runs — for example after a failure — existing records are updated rather than duplicated. This makes the silver layer idempotent: running it twice gives the same result as running it once.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code Examples</div>
+<h3 class="mt-16">Example 1 — Bronze Layer: Raw Ingestion</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to read raw CSV files with an explicit schema and add audit columns before writing to the bronze Delta table. Defining the schema yourself prevents Spark from inferring wrong types and makes the pipeline faster on large files.</p><ol class="wl-steps"><li>Define a StructType schema with each column's name, data type, and whether it is nullable.</li><li>Read the CSV directory using that schema and the 'header' option.</li><li>Add _load_timestamp with current_timestamp() and _source_file with input_file_name() using withColumn.</li><li>Write the result to a Delta path in append mode so each daily load accumulates without overwriting previous data.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+from pyspark.sql.functions import (
+    col, lit, current_timestamp, input_file_name,
+    year, month, dayofmonth
+)
+from pyspark.sql.types import *
+
+spark = SparkSession.builder     .appName("E2E_PySpark_Project")     .config("spark.sql.adaptive.enabled", "true")     .getOrCreate()
+
+# === BRONZE: Raw ingestion with explicit schema ===
+orders_schema = StructType([
+    StructField("order_id", IntegerType(), False),
+    StructField("customer_id", StringType(), False),
+    StructField("product_id", StringType(), True),
+    StructField("quantity", IntegerType(), True),
+    StructField("price", DoubleType(), True),
+    StructField("order_date", StringType(), True),
+    StructField("city", StringType(), True)
+])
+
+raw_orders = spark.read.schema(orders_schema)     .option("header", "true")     .csv("/data/raw/orders/")
+
+# Add audit columns
+bronze_orders = raw_orders     .withColumn("_load_timestamp", current_timestamp())     .withColumn("_source_file", input_file_name())
+
+# Write to Bronze Delta table
+bronze_orders.write.format("delta")     .mode("append")     .save("/delta/bronze/orders/")</pre></div>
+<h3 class="mt-16">Example 2 — Silver Layer: Clean, Deduplicate, Enrich</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates the full silver-layer process: filtering invalid rows, casting types, deduplicating with a window function, and enriching with a broadcast join. Each step is applied in a deliberate order so later steps work on already-validated data.</p><ol class="wl-steps"><li>Filter out rows where critical columns are null or where quantity and price are not positive.</li><li>Cast order_date from string to DateType, fill null cities with 'Unknown', and compute total_amount as quantity times price.</li><li>Use row_number() over a window partitioned by order_id and ordered by _load_timestamp descending, then keep only rank 1 to deduplicate.</li><li>Broadcast-join the small customers dimension table on customer_id and select only the final set of business columns before writing to Delta.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import (
+    to_date, when, coalesce, row_number, broadcast, desc
+)
+from pyspark.sql import Window
+
+# === SILVER: Clean and enrich ===
+bronze = spark.read.format("delta").load("/delta/bronze/orders/")
+
+# Step 1: Data quality filter
+valid_orders = bronze.filter(
+    col("order_id").isNotNull() &amp;
+    col("customer_id").isNotNull() &amp;
+    (col("quantity") &gt; 0) &amp;
+    (col("price") &gt; 0)
+)
+
+# Step 2: Type casting and standardization
+cleaned = valid_orders     .withColumn("order_date", to_date(col("order_date"), "yyyy-MM-dd"))     .withColumn("city", when(col("city").isNull(), "Unknown").otherwise(col("city")))     .withColumn("total_amount", col("quantity") * col("price"))
+
+# Step 3: Deduplicate (keep latest per order_id)
+w = Window.partitionBy("order_id").orderBy(desc("_load_timestamp"))
+deduped = cleaned.withColumn("_rn", row_number().over(w))                  .filter(col("_rn") == 1).drop("_rn")
+
+# Step 4: Enrich with dimension (broadcast small lookup)
+customers = spark.read.format("delta").load("/delta/dim/customers/")
+silver_orders = deduped.join(broadcast(customers), "customer_id", "left")     .select("order_id", "customer_id", "customer_name", "segment",
+            "product_id", "quantity", "price", "total_amount",
+            "order_date", "city")
+
+# Write Silver as Delta (merge for idempotency)
+silver_orders.write.format("delta")     .mode("overwrite")     .save("/delta/silver/orders/")</pre></div>
+<h3 class="mt-16">Example 3 — Gold Layer: Business Aggregations</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows three common gold-layer patterns: monthly revenue aggregation by segment, customer RFM scoring, and product rankings using dense_rank. These patterns cover the most frequent analytics requests a data engineer will encounter.</p><ol class="wl-steps"><li>Extract year and month from order_date using withColumn, then groupBy those columns plus segment to compute revenue, order count, unique customers, and average order value.</li><li>For RFM, groupBy customer and compute recency as datediff from today to the most recent order date, frequency as order count, and monetary as total spend.</li><li>For rankings, groupBy year, month, and product_id to get revenue per product, then apply dense_rank() over a window partitioned by year and month ordered by revenue descending.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import (
+    sum as spark_sum, avg, count, countDistinct,
+    dense_rank, round as spark_round, lag
+)
+
+silver = spark.read.format("delta").load("/delta/silver/orders/")
+
+# === GOLD: Business metrics ===
+
+# 1. Monthly revenue by segment
+monthly_revenue = silver     .withColumn("order_year", year("order_date"))     .withColumn("order_month", month("order_date"))     .groupBy("order_year", "order_month", "segment")     .agg(
+        spark_round(spark_sum("total_amount"), 2).alias("revenue"),
+        count("order_id").alias("orders"),
+        countDistinct("customer_id").alias("unique_customers"),
+        spark_round(avg("total_amount"), 2).alias("avg_order_value")
+    )
+
+# 2. Customer RFM scoring (Recency, Frequency, Monetary)
+from pyspark.sql.functions import datediff, max as spark_max, current_date
+rfm = silver.groupBy("customer_id", "customer_name", "segment")     .agg(
+        datediff(current_date(), spark_max("order_date")).alias("recency_days"),
+        count("order_id").alias("frequency"),
+        spark_round(spark_sum("total_amount"), 2).alias("monetary")
+    )
+
+# 3. Product rankings per month
+w_rank = Window.partitionBy("order_year", "order_month").orderBy(desc("revenue"))
+product_rankings = silver     .withColumn("order_year", year("order_date"))     .withColumn("order_month", month("order_date"))     .groupBy("order_year", "order_month", "product_id")     .agg(spark_sum("total_amount").alias("revenue"))     .withColumn("rank", dense_rank().over(w_rank))
+
+# Write Gold tables
+monthly_revenue.write.format("delta").mode("overwrite")     .partitionBy("order_year")     .save("/delta/gold/monthly_revenue/")
+rfm.write.format("delta").mode("overwrite")     .save("/delta/gold/customer_rfm/")</pre></div>
+<h3 class="mt-16">Example 4 — Data Quality and Monitoring</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example provides a reusable quality_report function that iterates over every column in a DataFrame and prints null counts, null percentages, and distinct value counts. Running this between layers makes data problems visible before they propagate.</p><ol class="wl-steps"><li>Count total rows once with df.count() to use as the denominator for null percentages.</li><li>Loop over df.schema.fields and for each column count nulls with filter(isnull(...)).count() and distinct values with distinct().count().</li><li>Compute null percentage and store all metrics in a list of dictionaries.</li><li>Print a formatted table showing column name, type, null count, null percentage, and distinct count for quick visual inspection.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import count, when, isnull, col
+
+def quality_report(df, table_name):
+    """Generate and print data quality metrics."""
+    total = df.count()
+    metrics = []
+    
+    for field in df.schema.fields:
+        null_count = df.filter(isnull(col(field.name))).count()
+        null_pct = (null_count / total * 100) if total &gt; 0 else 0
+        distinct_count = df.select(field.name).distinct().count()
+        metrics.append({
+            "column": field.name,
+            "type": field.dataType.simpleString(),
+            "nulls": null_count,
+            "null_pct": f"{null_pct:.1f}%",
+            "distinct": distinct_count
+        })
+    
+    print(f"
+{'='*60}")
+    print(f"Quality Report: {table_name} ({total:,} rows)")
+    print(f"{'='*60}")
+    print(f"{'Column':&lt;20} {'Type':&lt;10} {'Nulls':&lt;8} {'Null%':&lt;8} {'Distinct':&lt;10}")
+    print("-" * 60)
+    for m in metrics:
+        print(f"{m['column']:&lt;20} {m['type']:&lt;10} {m['nulls']:&lt;8} {m['null_pct']:&lt;8} {m['distinct']:&lt;10}")
+    
+    return metrics
+
+# Usage:
+# quality_report(silver_orders, "Silver Orders")</pre></div>
+<h3 class="mt-16">Try it in your browser — Simulate a Medallion Pipeline in Python</h3><p>This simulation runs a miniature Bronze-Silver-Gold pipeline using only Python's standard library and sqlite3. It shows ingestion with audit columns, cleaning with deduplication, aggregation, and a quality check. Change the sample data rows or introduce a null to see how the quality gate responds.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Medallion pipeline (Bronze -&gt; Silver -&gt; Gold)
+# Uses sqlite3 in-memory to simulate Delta tables.
+# No PySpark required — this demonstrates the core logic.
+
+import sqlite3
+import csv
+import io
+import datetime
+import random
+
+random.seed(42)
+
+# --- Sample raw CSV data (simulates files landing in bronze) ---
+RAW_CSV = """order_id,customer_id,product_id,quantity,price,order_date,city
+1,C01,P10,2,15.00,2024-01-05,London
+2,C02,P11,0,20.00,2024-01-05,Paris
+3,C01,P10,2,15.00,2024-01-05,London
+4,C03,P12,1,50.00,2024-01-06,Berlin
+5,,P13,1,10.00,2024-01-06,Paris
+6,C04,P14,3,8.00,2024-01-07,
+1,C01,P10,2,15.00,2024-01-05,London"""
+
+CUSTOMERS = {
+    "C01": "Alice", "C02": "Bob", "C03": "Carol", "C04": "Dave"
+}
+
+conn = sqlite3.connect(":memory:")
+cur = conn.cursor()
+
+# --- BRONZE: create table with audit columns ---
+cur.execute("""
+    CREATE TABLE bronze (
+        order_id INTEGER, customer_id TEXT, product_id TEXT,
+        quantity INTEGER, price REAL, order_date TEXT, city TEXT,
+        _load_ts TEXT, _source_file TEXT
+    )
+""")
+
+load_ts = datetime.datetime.utcnow().isoformat()
+reader = csv.DictReader(io.StringIO(RAW_CSV))
+for row in reader:
+    cur.execute(
+        "INSERT INTO bronze VALUES (?,?,?,?,?,?,?,?,?)",
+        (row["order_id"] or None, row["customer_id"] or None,
+         row["product_id"], row["quantity"] or None,
+         row["price"] or None, row["order_date"], row["city"] or None,
+         load_ts, "orders_2024-01-07.csv")
+    )
+conn.commit()
+print(f"[Bronze] Rows ingested: {cur.execute('SELECT COUNT(*) FROM bronze').fetchone()[0]}")
+
+# --- QUALITY GATE: check nulls on critical columns ---
+null_order = cur.execute("SELECT COUNT(*) FROM bronze WHERE order_id IS NULL").fetchone()[0]
+null_cust = cur.execute("SELECT COUNT(*) FROM bronze WHERE customer_id IS NULL").fetchone()[0]
+print(f"[Quality Gate] Null order_id: {null_order} | Null customer_id: {null_cust}")
+
+# --- SILVER: filter, deduplicate, enrich ---
+cur.execute("""
+    CREATE TABLE silver AS
+    SELECT b.order_id, b.customer_id,
+           COALESCE(b.city, 'Unknown') AS city,
+           b.product_id, b.quantity, b.price,
+           ROUND(b.quantity * b.price, 2) AS total_amount,
+           b.order_date
+    FROM bronze b
+    WHERE b.order_id IS NOT NULL
+      AND b.customer_id IS NOT NULL
+      AND b.quantity &gt; 0
+      AND b.price &gt; 0
+    GROUP BY b.order_id  -- keep one row per order_id (dedup)
+""")
+conn.commit()
+silver_count = cur.execute("SELECT COUNT(*) FROM silver").fetchone()[0]
+print(f"[Silver] Rows after clean+dedup: {silver_count}")
+
+# --- GOLD: aggregate revenue by city ---
+cur.execute("""
+    CREATE TABLE gold AS
+    SELECT city,
+           COUNT(order_id)          AS total_orders,
+           ROUND(SUM(total_amount), 2) AS total_revenue,
+           ROUND(AVG(total_amount), 2) AS avg_order_value
+    FROM silver
+    GROUP BY city
+    ORDER BY total_revenue DESC
+""")
+conn.commit()
+
+print("\n[Gold] Daily revenue by city:")
+print(f"{'City':&lt;10} {'Orders':&gt;8} {'Revenue':&gt;10} {'Avg Order':&gt;10}")
+print("-" * 42)
+for row in cur.execute("SELECT * FROM gold"):
+    print(f"{row[0]:&lt;10} {row[1]:&gt;8} {row[2]:&gt;10} {row[3]:&gt;10}")
+
+conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a row with a null price to RAW_CSV and watch the quality gate catch an extra null.</li><li>Change a city value to an empty string and observe how COALESCE replaces it with 'Unknown'.</li><li>Add a new city row to RAW_CSV and see a new city appear in the Gold revenue table.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Full Bronze-Silver-Gold Pipeline</div><p>Build the complete medallion pipeline with real sample data: CSV ingestion (bronze), cleaning + dedup + join (silver), aggregations + rankings (gold). Use Delta format throughout with proper partitioning.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Incremental Load Pattern</div><p>Implement daily incremental processing: new files land in bronze daily. Use Delta merge to upsert into silver (update changed, insert new). Gold rebuilds from silver each run. Test with 3 days of sample data.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Data Quality Framework</div><p>Build a reusable quality_check(df, rules) function where rules define: column, check_type (not_null, range, regex, unique), threshold. Return pass/fail per rule. Integrate between each pipeline layer.</p></div>
+<details class="wl-more"><summary>2 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Performance Optimization</div><p>Take your pipeline and optimize: add broadcast joins, cache reused DataFrames, tune partition count, use AQE. Document before/after with explain() and timing. Target 3x improvement.</p></div><div class="card mb-12"><div class="card-title">Exercise 5: Pipeline Monitoring</div><p>Add logging and metrics to your pipeline: row counts at each stage, transformation timing, data quality scores, and a final summary report. Store metrics in a Delta audit table for historical tracking.</p></div></details>
+</div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: Complete E-Commerce Analytics Platform</div><p>Build a full analytics pipeline: ingest orders + customers + products CSVs → clean and validate → join into denormalized silver → produce gold tables: daily revenue, customer segments (RFM), product rankings, city-level analysis. Include all PySpark concepts from Days 1-9.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Technical Design Document</div><p>Write a production design document for your pipeline: architecture diagram, schema definitions for each layer, partitioning strategy decisions, data quality rules, error handling approach, and performance benchmarks. This should be interview-portfolio quality.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Testing and Validation</div><p>Write unit tests for your transformation functions (test edge cases: nulls, empty DataFrames, duplicates, type mismatches). Write integration tests that run the full pipeline on sample data and validate gold output correctness.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">In a medallion architecture, where do joins typically happen?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Bronze layer</div><div class="quiz-opt" data-correct="true">B) Silver layer</div><div class="quiz-opt" data-correct="false">C) Gold layer</div><div class="quiz-opt" data-correct="false">D) Outside the pipeline</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What's the best way to deduplicate in PySpark?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) df.distinct()</div><div class="quiz-opt" data-correct="true">B) dropDuplicates on business key or row_number window</div><div class="quiz-opt" data-correct="false">C) Remove all duplicates manually</div><div class="quiz-opt" data-correct="false">D) Use DISTINCT SQL</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Why partition gold-layer output by a column like city or date?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Smaller files</div><div class="quiz-opt" data-correct="true">B) Enables partition pruning for faster downstream queries</div><div class="quiz-opt" data-correct="false">C) Required by Delta Lake</div><div class="quiz-opt" data-correct="false">D) Prevents data loss</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">How do you validate no nulls in a critical column?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) df.filter(col('x').isNull()).count() == 0</div><div class="quiz-opt" data-correct="false">B) df.noNulls('x')</div><div class="quiz-opt" data-correct="false">C) assert df.x.notna()</div><div class="quiz-opt" data-correct="false">D) spark.validate(df)</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What metadata column is valuable to add at ingestion?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) _file_name</div><div class="quiz-opt" data-correct="false">B) _ingested_at timestamp</div><div class="quiz-opt" data-correct="true">C) Both A and B</div><div class="quiz-opt" data-correct="false">D) Neither</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: In a medallion architecture, where do joins typically happen?</div><div class="answer-correct">✅ B) Silver layer</div><div class="answer-explain">In a medallion architecture, joins typically happen in the Silver layer because that's where you enrich raw fact data with dimension attributes. Bronze stores raw unmodified data (for replay/reprocessing), Gold stores pre-aggregated business metrics. Silver is the integration point where sources come together.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: What's the best way to deduplicate in PySpark?</div><div class="answer-correct">✅ B) dropDuplicates on business key or row_number window</div><div class="answer-explain">The best deduplication pattern in PySpark uses row_number() with a window partitioned by the business key and ordered by a tiebreaker (usually timestamp DESC). Filter for row_number == 1 to keep the latest record per key. This is more flexible than dropDuplicates because you control which row is kept.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Why partition gold-layer output by a column like city or date?</div><div class="answer-correct">✅ B) Enables partition pruning for faster downstream queries</div><div class="answer-explain">Partitioning gold-layer output by a column like date or city enables partition pruning: when downstream queries filter on that column, Spark reads only the relevant directories, skipping potentially 95%+ of the data. This transforms a full-table-scan into a targeted read.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: How do you validate no nulls in a critical column?</div><div class="answer-correct">✅ A) df.filter(col('x').isNull()).count() == 0</div><div class="answer-explain">df.filter(col('x').isNull()).count() == 0 is the standard null validation pattern. If this returns False, the critical column has nulls. For production pipelines, define acceptable thresholds (e.g., less than 0.1% nulls) rather than zero tolerance, to avoid pipeline failures on minor data issues.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: What metadata column is valuable to add at ingestion?</div><div class="answer-correct">✅ C) Both A and B</div><div class="answer-explain">Adding metadata columns at ingestion (like load_timestamp and source_file via input_file_name()) is essential for: debugging data issues (which file introduced bad data), incremental processing (load only files newer than last timestamp), and audit trails (when and from where data arrived).</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Can you explain the three layers of a medallion architecture and what each one does?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The <strong>Bronze layer</strong> stores raw data exactly as it arrived, with audit columns like load timestamp and source file name added. The <strong>Silver layer</strong> cleans the data: nulls are handled, types are cast, duplicates are removed, and dimension tables are joined. The <strong>Gold layer</strong> contains aggregated, analytics-ready data — metrics, rankings, and KPIs — written in a format optimised for downstream queries. Each layer keeps its own copy of the data so any layer can be reprocessed independently if a bug is found.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you make a PySpark silver-layer pipeline idempotent when writing to Delta Lake?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use a <strong>Delta merge (upsert)</strong> operation instead of a plain append or overwrite. The merge matches incoming records to existing ones on the business key — for example <code>order_id</code> — and updates matched rows while inserting new ones. This means re-running the pipeline after a failure produces the same final state rather than creating duplicates. You should also include explicit <strong>deduplication logic</strong> using <code>row_number()</code> before the merge to handle cases where the source itself contains duplicates.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A gold-layer pipeline is running slowly. Walk me through how you would diagnose and improve its performance.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Start by calling <code>df.explain()</code> on the gold DataFrame to read the physical plan and identify expensive operations such as <strong>sort-merge joins</strong> or large shuffles. If a dimension table is small, replace the join with a <strong>broadcast join</strong> using <code>broadcast()</code> to eliminate the shuffle entirely. Check the partition count with <code>df.rdd.getNumPartitions()</code> — too few partitions under-utilise the cluster, too many create overhead. Enable <strong>Adaptive Query Execution</strong> (<code>spark.sql.adaptive.enabled=true</code>) so Spark can coalesce small partitions at runtime. Finally, ensure the gold output is <strong>partitioned by the most common filter column</strong> (such as city or date) so downstream queries benefit from partition pruning and read far fewer files.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 No Quality Gates Between Layers</div><p>Pipelines that skip validation between bronze-silver-gold silently propagate bad data. One corrupt file in bronze pollutes silver and gold — potentially weeks of reports. Always validate between layers with explicit null/range/uniqueness checks.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Not Using Idempotent Operations</div><p>If a pipeline fails mid-run and restarts, non-idempotent writes (append without dedup) create duplicates. Use Delta merge for silver/gold, or implement explicit dedup logic. Every pipeline stage should be safely re-runnable.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Hardcoding Paths and Parameters</div><p>Production pipelines with hardcoded paths break when the environment changes. Externalize: input/output paths, date ranges, quality thresholds, and schema definitions into configuration files or parameters passed at runtime.</p></div>
+<details class="wl-more"><summary>2 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Skipping Error Handling</div><p>A single malformed record shouldn't stop the entire pipeline. Implement quarantine patterns: redirect bad records to a separate table, continue processing good data, and alert on quarantine growth. Never let one bad row crash a 100M-row pipeline.</p></div><div class="card mb-12"><div class="card-title">🚫 No Monitoring or Logging</div><p>Pipelines without row counts, timing, and quality metrics between stages are impossible to debug in production. Add logging at every stage: input rows, output rows, filtered rows, execution time, and any warnings.</p></div></details>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Day 10 Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item"><strong>Medallion Architecture</strong>: Bronze (raw append) → Silver (cleaned, deduped, enriched via merge) → Gold (aggregated, ranked, partitioned)</li>
+<li class="obj-item"><strong>Key patterns used</strong>: Explicit schemas, withColumn chains, window dedup, broadcast joins, groupBy+agg, Delta merge, partitionBy</li>
+<li class="obj-item"><strong>Data quality</strong>: Validate between every layer. Quarantine bad records. Never let bad data propagate silently</li>
+<li class="obj-item"><strong>Idempotency</strong>: Every stage must be safely re-runnable without creating duplicates. Delta merge is the standard pattern</li>
+<li class="obj-item"><strong>Production readiness</strong>: Externalize configs, add monitoring/logging, handle errors gracefully, test transformations</li>
+<li class="obj-item"><strong>Performance</strong>: Broadcast dimensions, cache reused DFs, partition output, enable AQE, use columnar formats</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table">
+<tr><th>Layer</th><th>Pattern</th></tr>
+<tr><td>Bronze read</td><td><code>spark.read.schema(s).csv(path)</code> + audit cols</td></tr>
+<tr><td>Bronze write</td><td><code>.write.format("delta").mode("append")</code></td></tr>
+<tr><td>Silver dedup</td><td><code>row_number().over(Window.partitionBy("id").orderBy(desc("ts"))) == 1</code></td></tr>
+<tr><td>Silver enrich</td><td><code>fact.join(broadcast(dim), "key", "left")</code></td></tr>
+<tr><td>Silver write</td><td><code>DeltaTable.merge(...).whenMatched.whenNotMatched.execute()</code></td></tr>
+<tr><td>Gold metrics</td><td><code>.groupBy("dim").agg(sum, avg, count, countDistinct)</code></td></tr>
+<tr><td>Gold ranking</td><td><code>dense_rank().over(Window.partitionBy(...).orderBy(desc(...)))</code></td></tr>
+<tr><td>Gold write</td><td><code>.write.format("delta").partitionBy("year").mode("overwrite")</code></td></tr>
+<tr><td>Quality check</td><td><code>df.filter(col("x").isNull()).count() / df.count()</code></td></tr>
+<tr><td>Monitoring</td><td>Log row counts, timing, quality scores at every stage</td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<!-- PHASE RESOURCES (all days of this phase) -->
+<div class="tab-pane" id="resources">
+<div class="section-heading">Phase resources</div>
+<p class="text-muted">Reference material for all 10 days of this phase, collected in one place.</p>
+<div class="grid-2">
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-book"></i> Official documentation</div>
+<ul class="res-list">
+<li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/spark_session.html" target="_blank">PySpark — SparkSession</a> — Entry point for DataFrame and SQL</li><li><a href="https://spark.apache.org/docs/latest/api/python/getting_started/index.html" target="_blank">PySpark Getting Started</a> — Installation and quickstart</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/index.html" target="_blank">PySpark SQL Module</a> — Core DataFrame API</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/dataframe.html" target="_blank">PySpark — DataFrame</a> — Complete DataFrame API</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.types.html" target="_blank">PySpark — Types</a> — StructType, StructField, data types</li><li><a href="https://spark.apache.org/docs/latest/sql-ref-datatypes.html" target="_blank">Spark — Data Types</a> — All supported data types</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/column.html" target="_blank">PySpark — Column</a> — Column operations and expressions</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/functions.html" target="_blank">PySpark — Functions</a> — Built-in column functions</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.Column.html" target="_blank">Column Methods</a> — withColumn, alias, cast, when</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.filter.html" target="_blank">PySpark — filter</a> — Row filtering methods</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.sort.html" target="_blank">PySpark — sort/orderBy</a> — Sorting DataFrames</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.dropDuplicates.html" target="_blank">PySpark — dropDuplicates</a> — Deduplication</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.join.html" target="_blank">PySpark — join</a> — DataFrame join method</li><li><a href="https://spark.apache.org/docs/latest/sql-ref-syntax-qry-select-join.html" target="_blank">Spark SQL Joins</a> — SQL join syntax reference</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.union.html" target="_blank">PySpark — union</a> — Set operations</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.groupBy.html" target="_blank">PySpark — groupBy</a> — GroupBy and aggregation</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.GroupedData.html" target="_blank">PySpark — GroupedData</a> — Aggregation methods</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.GroupedData.pivot.html" target="_blank">PySpark — pivot</a> — Pivot tables</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.Window.html" target="_blank">PySpark — Window</a> — Window specification class</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/functions.html#window-functions" target="_blank">PySpark — Window Functions</a> — row_number, rank, lag, lead</li><li><a href="https://spark.apache.org/docs/latest/sql-ref-syntax-qry-select-window.html" target="_blank">Spark SQL — WINDOW</a> — SQL window function syntax</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.udf.html" target="_blank">PySpark — UDF</a> — User-defined functions</li><li><a href="https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/functions.html#higher-order-functions" target="_blank">PySpark — Higher-Order</a> — transform, filter, aggregate on arrays</li><li><a href="https://spark.apache.org/docs/latest/sql-data-sources.html" target="_blank">Spark — Data Sources</a> — All supported I/O formats</li><li><a href="https://docs.delta.io/latest/index.html" target="_blank">Delta Lake Docs</a> — ACID tables with PySpark</li><li><a href="https://spark.apache.org/docs/latest/sql-data-sources-parquet.html" target="_blank">Spark — Parquet</a> — Columnar format read/write</li><li><a href="https://docs.delta.io/latest/delta-batch.html" target="_blank">Delta — Batch Operations</a> — Production write patterns</li><li><a href="https://spark.apache.org/docs/latest/tuning.html" target="_blank">Spark — Tuning</a> — Optimize your pipeline</li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-graduation-cap"></i> Free learning</div>
+<ul class="res-list">
+<li><a href="https://sparkbyexamples.com/pyspark/pyspark-what-is-sparksession/" target="_blank">Spark By Examples — SparkSession</a> — Builder pattern and configuration</li><li><a href="https://www.databricks.com/glossary/pyspark" target="_blank">Databricks — What is PySpark?</a> — PySpark ecosystem overview</li><li><a href="https://realpython.com/pyspark-intro/" target="_blank">Real Python — PySpark Intro</a> — Getting started with PySpark</li><li><a href="https://sparkbyexamples.com/pyspark/different-ways-to-create-dataframe-in-pyspark/" target="_blank">Spark By Examples — Create DataFrame</a> — Multiple creation methods</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-structtype-and-structfield/" target="_blank">Spark By Examples — Schema</a> — StructType schema definition</li><li><a href="https://www.databricks.com/discover/pages/the-definitive-guide-to-spark" target="_blank">Databricks — Spark Guide</a> — Free chapters on schemas</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-withcolumn/" target="_blank">Spark By Examples — withColumn</a> — Adding and transforming columns</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-when-otherwise/" target="_blank">Spark By Examples — when/otherwise</a> — Conditional column logic</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-column-functions/" target="_blank">Spark By Examples — Column Ops</a> — Complete column operations guide</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-where-filter/" target="_blank">Spark By Examples — filter/where</a> — Filtering with conditions</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-orderby-and-sort-explained/" target="_blank">Spark By Examples — sort</a> — Multi-column sorting</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-distinct-to-drop-duplicates/" target="_blank">Spark By Examples — Dedup</a> — Deduplication strategies</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-join-explained/" target="_blank">Spark By Examples — Joins</a> — All join types with examples</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-union-and-unionall/" target="_blank">Spark By Examples — Union</a> — Combining DataFrames vertically</li><li><a href="https://www.databricks.com/blog/2020/05/18/join-optimization-in-apache-spark.html" target="_blank">Databricks — Join Optimization</a> — Broadcast, sort-merge strategies</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-groupby-explained-with-example/" target="_blank">Spark By Examples — groupBy</a> — Aggregation patterns</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-pivot-and-unpivot-dataframe/" target="_blank">Spark By Examples — pivot</a> — Pivot and unpivot operations</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-aggregate-functions/" target="_blank">Spark By Examples — Aggregates</a> — sum, count, avg, min, max</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-window-functions/" target="_blank">Spark By Examples — Window Functions</a> — Complete window function guide</li><li><a href="https://www.databricks.com/blog/2019/06/13/advanced-analytics-with-window-functions.html" target="_blank">Databricks — Window Functions</a> — Advanced analytics patterns</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-row-number/" target="_blank">Spark By Examples — row_number</a> — Ranking and dedup with windows</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-udf-user-defined-function/" target="_blank">Spark By Examples — UDF</a> — Creating and registering UDFs</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-arraytype-column-with-examples/" target="_blank">Spark By Examples — Arrays</a> — Array column operations</li><li><a href="https://www.databricks.com/blog/2019/09/24/higher-order-functions-in-spark.html" target="_blank">Databricks — Higher-Order Functions</a> — Working with nested data</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-read-and-write-parquet-file/" target="_blank">Spark By Examples — Parquet</a> — Read/write Parquet with PySpark</li><li><a href="https://www.databricks.com/discover/pages/getting-started-with-delta-lake" target="_blank">Databricks — Delta Lake</a> — Delta with PySpark tutorial</li><li><a href="https://www.startdataengineering.com/post/spark-io-patterns/" target="_blank">Start DE — Spark I/O</a> — Production I/O patterns</li><li><a href="https://www.startdataengineering.com/post/spark-etl-pipeline/" target="_blank">Start DE — PySpark ETL</a> — End-to-end pipeline project</li><li><a href="https://sparkbyexamples.com/pyspark/pyspark-etl-pipeline-example/" target="_blank">Spark By Examples — ETL</a> — Complete pipeline example</li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-video"></i> Videos</div>
+<ul class="res-list">
+<li><a href="https://www.youtube.com/watch?v=_C8kWso4ne4" target="_blank">PySpark Basics — Databricks</a> — Official introduction</li><li><a href="https://www.youtube.com/watch?v=EB8lfdxpirM" target="_blank">PySpark Full Course — freeCodeCamp</a> — Complete PySpark tutorial</li><li><a href="https://www.youtube.com/watch?v=cZS5xYYIPzk" target="_blank">PySpark DataFrames — Data Engineering</a> — Schema creation and management</li><li><a href="https://www.youtube.com/watch?v=EB8lfdxpirM&amp;t=900" target="_blank">PySpark Schemas — freeCodeCamp</a> — Schema definition section</li><li><a href="https://www.youtube.com/watch?v=EB8lfdxpirM&amp;t=2400" target="_blank">PySpark Column Ops — freeCodeCamp</a> — withColumn, expressions section</li><li><a href="https://www.youtube.com/watch?v=EB8lfdxpirM&amp;t=3600" target="_blank">PySpark Filtering — freeCodeCamp</a> — Filter and sort section</li><li><a href="https://www.youtube.com/watch?v=MqHXBqsW6xQ" target="_blank">Data Cleaning PySpark — Krish Naik</a> — Filter, sort, dedup patterns</li><li><a href="https://www.youtube.com/watch?v=fp53QhSfQcI" target="_blank">PySpark Joins — Rock the JVM</a> — Join strategies explained</li><li><a href="https://www.youtube.com/watch?v=KRl9_2CxJX8" target="_blank">Spark Joins — Data Engineering</a> — Practical join examples</li><li><a href="https://www.youtube.com/watch?v=EB8lfdxpirM&amp;t=5400" target="_blank">PySpark Aggregations — freeCodeCamp</a> — GroupBy section</li><li><a href="https://www.youtube.com/watch?v=M_0HlID4B2A" target="_blank">Spark Aggregations — Rock the JVM</a> — Complex aggregation patterns</li><li><a href="https://www.youtube.com/watch?v=EB8lfdxpirM&amp;t=7200" target="_blank">PySpark UDFs — freeCodeCamp</a> — UDF section</li><li><a href="https://www.youtube.com/watch?v=LJtShrQqYZY" target="_blank">Delta Lake + PySpark — Databricks</a> — ACID operations tutorial</li><li><a href="https://www.youtube.com/watch?v=K0s-E6r1e20" target="_blank">Spark Data I/O — Rock the JVM</a> — Multi-format read/write</li><li><a href="https://www.youtube.com/watch?v=oeYZoGMxMII" target="_blank">PySpark ETL Project — freeCodeCamp</a> — Build a complete pipeline</li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-screwdriver-wrench"></i> Tools</div>
+<ul class="res-list">
+<li><a href="https://www.databricks.com/try-databricks" target="_blank">Databricks Community</a> — Free PySpark notebooks</li><li><a href="https://spark.apache.org/downloads.html" target="_blank">Spark Downloads</a> — Local PySpark installation</li><li><a href="https://spark.apache.org/docs/latest/web-ui.html" target="_blank">Spark UI</a> — Inspect DataFrame execution</li><li><a href="https://spark.apache.org/docs/latest/api/sql/index.html" target="_blank">Spark SQL Functions</a> — Function reference for expressions</li><li><a href="https://delta.io/" target="_blank">Delta Lake</a> — pip install delta-spark</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-09.html">← Day 9</a><a class="btn btn-primary next-btn" href="../phase-13_Databricks/index.html">Phase 13: Databricks →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "What are the 3 medallion layers?", "a": "Bronze (raw), Silver (cleaned/conformed), Gold (business-ready aggregates)"}, {"q": "How to add ingestion timestamp?", "a": "df.withColumn('_ingested_at', current_timestamp())"}, {"q": "Best dedup strategy for production?", "a": "Window row_number() on business key ordered by event_time desc, filter rn==1"}, {"q": "How to validate data quality in PySpark?", "a": "Assert counts, check null percentages, verify value ranges, compare aggregates"}, {"q": "Why explicit schemas for bronze?", "a": "Avoids inference cost, catches schema changes immediately, ensures type safety"}, {"q": "How to write partitioned Delta?", "a": "df.write.format('delta').partitionBy('col').mode('overwrite').save(path)"}, {"q": "What is a data quality gate?", "a": "A validation step that halts the pipeline if data doesn't meet defined thresholds"}, {"q": "Complete pipeline sequence?", "a": "Ingest → Validate schema → Clean → Deduplicate → Join/Enrich → Aggregate → Write → Assert quality"}];
+</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-12';</script>
+</body>
+</html>

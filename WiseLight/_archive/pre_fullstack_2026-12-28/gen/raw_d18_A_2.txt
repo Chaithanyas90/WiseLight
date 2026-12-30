@@ -1,0 +1,249 @@
+{
+  "subtitle": "Build objects that share behaviour with prototypes and class, and control this, copies and errors.",
+  "read_minutes": 10,
+  "hook": "You have ten dog objects, and each one carries its own copy of the same `speak` function. Then someone changes one dog and the rest stay the same, or a method works in one place and breaks when you pass it to a button. Today you learn the machinery behind all of this: prototypes, `this`, copies and errors.",
+  "big_idea": "Objects in JavaScript share behaviour by linking to other objects, and `this` is decided by how a function is called, not where it is written.",
+  "objectives": [
+    {"icon": "🔗", "title": "Follow the prototype chain", "text": "You will trace how JavaScript looks up a property through linked objects and explain `__proto__` versus `prototype`."},
+    {"icon": "🏗️", "title": "Build objects with new and class", "text": "You will create inheritance with constructor functions, `Object.create` and `class`, and see that `class` is built on prototypes."},
+    {"icon": "🎯", "title": "Predict the value of this", "text": "You will use the five `this` rules and `call`, `apply` and `bind` to know what `this` is before you run the code."},
+    {"icon": "🛡️", "title": "Protect, copy and report safely", "text": "You will lock objects, make deep copies with `structuredClone`, format values with `Intl` and throw custom errors."}
+  ],
+  "analogy": {
+    "text": "Think of a school. If you ask a student a question and they do not know the answer, they ask their teacher. If the teacher does not know, they ask the head teacher. Each person only knows a little, but the chain of people can answer a lot. A prototype chain works the same way: an object that lacks a property asks the next object in its chain.",
+    "limit": "In a school a person decides who to ask, but in JavaScript the chain is fixed when the object is created and the lookup is automatic."
+  },
+  "theory": [
+    {
+      "icon": "🔗",
+      "heading": "The prototype chain, `Object.create` and `__proto__` vs `prototype`",
+      "paragraphs": [
+        "Why does it matter? If every object carried its own copy of every method, you would waste memory and could not change behaviour in one place. JavaScript solves this by letting an object point to another object that holds the shared parts.",
+        "Every object has a hidden link called its **prototype**. When you read `dog.speak`, JavaScript looks at `dog` first. If it finds nothing, it follows the link to the prototype, then to that object's prototype, and so on. The path it follows is the **prototype chain**. The chain ends at `null`.",
+        "`Object.create(proto)` makes a new empty object whose prototype is `proto`. It is the most direct way to build a chain by hand.",
+        "Two names confuse many learners. `__proto__` (and the safer `Object.getPrototypeOf`) is the link that every object has. `prototype` is a normal property that only functions have. It holds the object that will become the link for objects created with `new` from that function."
+      ],
+      "steps": [],
+      "syntax": {
+        "lang": "javascript",
+        "code": "const parent = { greet() { return 'hello'; } };\nconst child = Object.create(parent); // child's prototype is parent\nchild.greet();                       // found on parent, not on child\nObject.getPrototypeOf(child) === parent; // true\nObject.hasOwn(child, 'greet');           // false: it is inherited"
+      },
+      "points": [
+        {"term": "Lookup:", "text": "Reading a property walks up the chain until it finds the name or reaches `null`, which gives `undefined`."},
+        {"term": "Writing:", "text": "Assigning a property puts it on the object itself, so it never changes the prototype."},
+        {"term": "`__proto__`:", "text": "The link from an object to its prototype. Prefer `Object.getPrototypeOf` in real code."},
+        {"term": "`prototype`:", "text": "A property on functions. It becomes the link of objects made with `new`."}
+      ],
+      "table": null,
+      "callouts": [
+        {"type": "info", "text": "`Object.hasOwn(obj, 'name')` tells you if a property lives on the object itself rather than further up the chain."}
+      ]
+    },
+    {
+      "icon": "🏗️",
+      "heading": "Constructor functions, `new` and `class` as syntactic sugar",
+      "paragraphs": [
+        "A **constructor function** is a normal function that is meant to be called with `new`. By habit its name starts with a capital letter. It fills in a fresh object using `this`.",
+        "When you write `new Dog('Rex')`, JavaScript does four things: it creates an empty object, links that object to `Dog.prototype`, runs `Dog` with `this` set to the new object, and returns the object. You put shared methods on `Dog.prototype` so all dogs use one copy.",
+        "To inherit, you set `Dog.prototype = Object.create(Animal.prototype)`. Now a dog that lacks a method will find it on `Animal.prototype`.",
+        "The `class` keyword is **syntactic sugar**: a nicer way to write the same thing. A class is still a function, its methods still live on `ClassName.prototype`, and `extends` still links two prototypes. The class form is shorter and harder to get wrong."
+      ],
+      "steps": [],
+      "syntax": {
+        "lang": "javascript",
+        "code": "// Constructor function style\nfunction Shop(name) { this.name = name; }\nShop.prototype.open = function () { return this.name + ' is open'; };\n\n// The same idea with class\nclass Shop2 {\n  constructor(name) { this.name = name; }\n  open() { return this.name + ' is open'; } // goes on Shop2.prototype\n}\n\nclass Bakery extends Shop2 { // links Bakery.prototype to Shop2.prototype\n  open() { return super.open() + ' and baking'; } // super = the parent's version\n}"
+      },
+      "points": [
+        {"term": "`new`:", "text": "Creates an object, links it to the prototype, runs the function with `this` as that object and returns it."},
+        {"term": "Shared methods:", "text": "Put methods on the prototype so every object uses one copy instead of its own."},
+        {"term": "`extends`:", "text": "Links the child's prototype to the parent's prototype so the chain continues."},
+        {"term": "`super`:", "text": "Inside a class, calls the parent's constructor or method. A child constructor must call `super(...)` before using `this`."}
+      ],
+      "table": null,
+      "callouts": [
+        {"type": "warn", "text": "Calling a class without `new` throws a `TypeError`. A constructor function called without `new` does not throw, and silently breaks, so always use `new`."}
+      ]
+    },
+    {
+      "icon": "🎯",
+      "heading": "The `this` rules and `call`/`apply`/`bind`",
+      "paragraphs": [
+        "`this` is a special word inside a function that points to an object. The key idea: **`this` is decided when the function is called, not when it is written.** The same function can have a different `this` each time.",
+        "There are five rules. Check them in the order of the steps below. With the first match, you know what `this` is.",
+        "`call`, `apply` and `bind` give you explicit control. `fn.call(obj, a, b)` runs `fn` right now with `this` set to `obj`. `fn.apply(obj, [a, b])` does the same but takes the arguments as an array. `fn.bind(obj)` does not run anything: it returns a new function with `this` fixed to `obj` forever."
+      ],
+      "steps": [
+        "Arrow function? It has no `this` of its own. It uses the `this` of the code around it.",
+        "Called with `new`? `this` is the brand new object.",
+        "Called with `call`, `apply` or a `bind` result? `this` is the object you passed (explicit binding).",
+        "Called as `obj.method()`? `this` is `obj`, the object before the dot (implicit binding).",
+        "Called plainly as `fn()`? This is default binding: `this` is `undefined` in strict mode, and the global object otherwise."
+      ],
+      "syntax": {
+        "lang": "javascript",
+        "code": "fn.call(thisValue, arg1, arg2);   // run now, arguments one by one\nfn.apply(thisValue, [arg1, arg2]); // run now, arguments in an array\nconst fixed = fn.bind(thisValue);  // run later, this is locked\nfixed(arg1, arg2);"
+      },
+      "points": [
+        {"term": "Lost `this`:", "text": "Copying `const f = obj.method` and calling `f()` removes the dot, so the implicit rule no longer applies."},
+        {"term": "`bind`:", "text": "Fixes `this` for good. A second `bind` on the result cannot change it."},
+        {"term": "Arrow functions:", "text": "Ideal for callbacks inside methods, because they keep the surrounding `this`. They cannot be re-bound."},
+        {"term": "Strict mode:", "text": "Makes a forgotten `this` fail loudly with an error instead of touching the global object."}
+      ],
+      "table": {
+        "head": ["Rule", "How it looks", "this is"],
+        "rows": [
+          ["Default", "fn()", "undefined (strict mode)"],
+          ["Implicit", "shop.open()", "shop"],
+          ["Explicit", "fn.call(other)", "other"],
+          ["new", "new Shop('A')", "the new object"],
+          ["Arrow", "() => this.name", "this of the outer code"]
+        ]
+      },
+      "callouts": [
+        {"type": "info", "text": "Day 15 taught strict mode. Put `\"use strict\";` at the top of a file to see default binding give `undefined`."}
+      ]
+    },
+    {
+      "icon": "🔒",
+      "heading": "Descriptors, `Object.defineProperty`, `Object.freeze`/`seal` and getters/setters",
+      "paragraphs": [
+        "Every property has hidden settings called a **property descriptor**. It has `value`, plus three switches: `writable` (can the value change), `enumerable` (does it show up in loops and `Object.keys`) and `configurable` (can it be deleted or redefined).",
+        "`Object.getOwnPropertyDescriptor(obj, 'name')` shows them. `Object.defineProperty(obj, 'name', { ... })` sets them. Switches you leave out default to `false` when you create a new property this way.",
+        "To lock a whole object, use `Object.freeze` or `Object.seal`. A frozen object cannot get new properties, lose properties or have values changed. A sealed object cannot get or lose properties, but existing values can still change. Both are shallow: nested objects stay open. In strict mode a forbidden change throws a `TypeError`. Otherwise it fails silently.",
+        "A **getter** and **setter** look like properties but run a function. Write `get label() { ... }` and `set count(n) { ... }` inside an object literal or class. Use a setter to check a value before saving it."
+      ],
+      "steps": [],
+      "syntax": {
+        "lang": "javascript",
+        "code": "Object.defineProperty(obj, 'id', { value: 7, enumerable: false });\nObject.getOwnPropertyDescriptor(obj, 'id');\n// { value: 7, writable: false, enumerable: false, configurable: false }\n\nObject.freeze(obj); // no add, delete or change\nObject.seal(obj);   // no add or delete, values can change\n\nconst cart = {\n  items: 2,\n  get label() { return this.items + ' items'; },\n  set count(n) { this.items = n; }\n};"
+      },
+      "points": [
+        {"term": "`writable`:", "text": "When `false`, assigning a new value fails."},
+        {"term": "`enumerable`:", "text": "When `false`, the property is hidden from `Object.keys` and `for...in`."},
+        {"term": "`configurable`:", "text": "When `false`, the property cannot be deleted or have its settings changed again."},
+        {"term": "`freeze` vs `seal`:", "text": "Freeze stops value changes too. Seal only stops adding and deleting properties."}
+      ],
+      "table": null,
+      "callouts": [
+        {"type": "warn", "text": "`Object.freeze` is shallow. An array stored inside a frozen object can still be changed with `push`."}
+      ]
+    },
+    {
+      "icon": "📋",
+      "heading": "Shallow vs deep copy, `structuredClone` and `Intl`",
+      "paragraphs": [
+        "Copying an object with `{ ...order }` or `Object.assign` makes a **shallow copy**. The top level is new, but any nested object or array is still shared with the original. Change the nested part in the copy and the original changes too.",
+        "A **deep copy** duplicates everything, all the way down. The built-in `structuredClone(value)` does this. It handles nested objects, arrays, `Date`, `Map` and `Set`. It cannot copy functions and throws an error if it meets one. It also drops the prototype, so the copy is a plain object.",
+        "`Intl` is the built-in toolbox for showing numbers and dates the way people in each country expect. `new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(1234.5)` gives a price with the right symbol and separators. `Intl.DateTimeFormat` does the same for dates. Never build these strings by hand."
+      ],
+      "steps": [],
+      "syntax": {
+        "lang": "javascript",
+        "code": "const shallow = { ...order };          // nested parts are shared\nconst deep = structuredClone(order);   // everything is duplicated\n\nnew Intl.NumberFormat('en-IN').format(1234567.891);\nnew Intl.DateTimeFormat('en-GB', { dateStyle: 'long' }).format(new Date());"
+      },
+      "points": [
+        {"term": "Shallow copy:", "text": "Spread and `Object.assign` copy only the first level. Nested objects are shared."},
+        {"term": "Deep copy:", "text": "`structuredClone` duplicates every level, including dates, so changes never leak back."},
+        {"term": "Limit:", "text": "`structuredClone` cannot copy functions, and the clone loses its original prototype."},
+        {"term": "Locale:", "text": "A code like `en-US` or `de-DE` tells `Intl` which country's habits to follow."}
+      ],
+      "table": null,
+      "callouts": []
+    },
+    {
+      "icon": "🚨",
+      "heading": "Error types and `class MyError extends Error`",
+      "paragraphs": [
+        "When something goes wrong, JavaScript throws an **error object**. The built-in kinds tell you what happened: `TypeError` (wrong kind of value, such as reading a property of `undefined`), `ReferenceError` (a name that does not exist), `SyntaxError` (code that cannot be read), and `RangeError` (a number out of its allowed range).",
+        "Every error has a `name`, a `message` and a `stack` (the path the code took). You catch errors with `try` and `catch`, and you raise your own with `throw new Error('message')`.",
+        "For your own rules, make a **custom error** with `class MyError extends Error`. Call `super(message)` first, then set `this.name` and any extra data. Now you can ask `e instanceof MyError` and handle that case separately from bugs."
+      ],
+      "steps": [],
+      "syntax": {
+        "lang": "javascript",
+        "code": "class ValidationError extends Error {\n  constructor(message, field) {\n    super(message);          // sets the message\n    this.name = 'ValidationError';\n    this.field = field;      // extra detail\n  }\n}\n\ntry {\n  throw new ValidationError('Price is required', 'price');\n} catch (e) {\n  if (e instanceof ValidationError) { /* handle it */ }\n}"
+      },
+      "points": [
+        {"term": "`TypeError`:", "text": "You used a value in a way its type does not allow, like calling `undefined` as a function."},
+        {"term": "`ReferenceError`:", "text": "You used a variable name that was never declared."},
+        {"term": "`instanceof`:", "text": "Checks if a prototype appears in an object's chain. It lets `catch` tell error kinds apart."},
+        {"term": "Custom errors:", "text": "Add a clear `name` and useful fields so the caller knows what to fix."}
+      ],
+      "table": null,
+      "callouts": []
+    }
+  ],
+  "key_terms": [
+    {"term": "Prototype", "def": "The hidden link from an object to another object that it asks when it cannot find a property itself."},
+    {"term": "Prototype chain", "def": "The series of linked prototypes JavaScript follows during a property lookup, ending at null."},
+    {"term": "Constructor function", "def": "A function, usually with a capital first letter, that fills in a new object when called with `new`."},
+    {"term": "this", "def": "A word inside a function that points to an object, decided by how the function is called."},
+    {"term": "Property descriptor", "def": "The hidden settings of a property: value, writable, enumerable and configurable."},
+    {"term": "Shallow copy", "def": "A copy of the top level only, where nested objects are still shared with the original."},
+    {"term": "Deep copy", "def": "A copy that duplicates every nested level so it shares nothing with the original."},
+    {"term": "Custom error", "def": "Your own error class that extends Error and carries a clear name and extra details."}
+  ],
+  "visual": {
+    "title": "A prototype chain for a dog",
+    "caption": "A lookup starts at the object and climbs one link at a time until the name is found.",
+    "nodes": [
+      {"kind": "src", "label": "dog object", "sub": "own: name = Rex"},
+      {"kind": "proc", "label": "Dog.prototype", "sub": "speak (barks)"},
+      {"kind": "proc", "label": "Animal.prototype", "sub": "speak (makes a sound)"},
+      {"kind": "out", "label": "Object.prototype", "sub": "toString, then null"}
+    ],
+    "text_version": "dog  --[[Prototype]]-->  Dog.prototype  -->  Animal.prototype  -->  Object.prototype  -->  null\n own: name        speak (barks)        speak (sound)            toString\n\ndog.speak()  -> found on Dog.prototype (stops there)\ndog.toString() -> climbs to Object.prototype",
+    "how_to_see": "Open the DevTools Console, type an object such as `new Date()` and expand it to see `[[Prototype]]` open level after level. In Python Tutor (JavaScript mode) step through a `new` call to see the new object being created and `this` pointing at it. Run `Object.getOwnPropertyDescriptor(obj, 'name')` in the console to read a property's settings."
+  },
+  "checkpoint": {
+    "q": "A method works as `shop.open()` but fails after `const f = shop.open; f();` in strict mode. Why, and how do you fix it?",
+    "a": "In `shop.open()` the object before the dot becomes `this`. In `f()` there is no dot, so default binding applies and `this` is `undefined` in strict mode. Fix it with `shop.open.bind(shop)`, or call it as `shop.open()`."
+  },
+  "examples": [
+    {
+      "title": "Build inheritance with prototypes",
+      "why": "This is how JavaScript did inheritance before `class` existed. Seeing it by hand shows you what `class` hides.",
+      "steps": [
+        "`Animal` is a constructor function that stores `name` on the new object through `this`.",
+        "`speak` goes on `Animal.prototype`, so every animal shares one copy.",
+        "`Dog` calls `Animal.call(this, name)` to reuse the parent's setup on the same new object.",
+        "`Object.create(Animal.prototype)` links the dog prototype to the animal prototype. Then we restore `constructor` and override `speak`.",
+        "`Object.hasOwn` shows `name` is an own property while `speak` is inherited."
+      ],
+      "lang": "javascript",
+      "code": "function Animal(name) {\n  this.name = name;\n}\nAnimal.prototype.speak = function () {\n  return this.name + \" makes a sound\";\n};\n\nfunction Dog(name) {\n  Animal.call(this, name);\n}\nDog.prototype = Object.create(Animal.prototype);\nDog.prototype.constructor = Dog;\nDog.prototype.speak = function () {\n  return this.name + \" barks\";\n};\n\nconst d = new Dog(\"Rex\");\nconsole.log(d.speak());\nconsole.log(Animal.prototype.speak.call(d));\nconsole.log(d instanceof Animal);\nconsole.log(Object.getPrototypeOf(d) === Dog.prototype);\nconsole.log(Object.hasOwn(d, \"name\"), Object.hasOwn(d, \"speak\"));",
+      "output": "Rex barks\nRex makes a sound\ntrue\ntrue\ntrue false"
+    },
+    {
+      "title": "Rebuild it with class and extends",
+      "why": "The same inheritance with `class` is shorter and clearer. Checking the chain proves it is still prototypes underneath.",
+      "steps": [
+        "`class Animal` has a `constructor` and a `speak` method. The method is stored on `Animal.prototype`.",
+        "`class Dog extends Animal` links the two prototypes for you.",
+        "`super.speak()` calls the parent's version, and we add text after it.",
+        "`typeof Dog` is `function`, which shows a class is a function.",
+        "The last two lines prove the chain: the parent link and the own method."
+      ],
+      "lang": "javascript",
+      "code": "class Animal {\n  constructor(name) {\n    this.name = name;\n  }\n  speak() {\n    return `${this.name} makes a sound`;\n  }\n}\n\nclass Dog extends Animal {\n  speak() {\n    return super.speak() + \" and barks\";\n  }\n}\n\nconst d = new Dog(\"Rex\");\nconsole.log(d.speak());\nconsole.log(typeof Dog);\nconsole.log(Object.getPrototypeOf(Dog.prototype) === Animal.prototype);\nconsole.log(Object.hasOwn(Dog.prototype, \"speak\"));",
+      "output": "Rex makes a sound and barks\nfunction\ntrue\ntrue"
+    },
+    {
+      "title": "Fix a lost this with call, apply and bind",
+      "why": "Passing a method around is a common way to lose `this`. These three tools let you choose it on purpose.",
+      "steps": [
+        "`\"use strict\";` makes default binding give `undefined` instead of the global object.",
+        "`shop.greet(\"Hello\")` works because the object before the dot becomes `this`.",
+        "`loose(\"Hi\")` has no dot, so `this.name` fails and we print the error name from `catch`.",
+        "`call` and `apply` run the function now with another object as `this`. `apply` takes its arguments in an array.",
+        "`bind` returns a new function that always uses `shop`."
+      ],
+      "lang": "javascript",
+      "code": "\"use strict\";\n\nconst shop = {\n  name: \"Corner Shop\",\n  greet(greeting) {\n    return `${greeting} from ${this.name}`;\n  }\n};\n\nconsole.log(shop.greet(\"Hello\"));\n\nconst loose = shop.greet;\ntry {\n  loose(\"Hi\");\n} catch (e) {\n  console.log(e.name);\n}\n\nconsole.log(loose.call({ name: \"Book Stall\" }, \"Hi\"));\nconsole.log(loose.apply({ name: \"Bakery\" }, [\"Hey\"]));\n\nconst bound = shop.greet.bind(shop);\nconsole.log(bound(\"Welcome\"));",
+      "output": "Hello from Corner Shop\nTypeError\nHi from Book Stall\nHey from Bakery\nWelcome from Corner Shop"
+    }
+  ],
+  "tryit": {
+    "title": "Lock, copy, format and throw",
+    "intro": "This program defines a property with `Object.defineProperty`, freezes an object, uses a getter and setter, compares a shallow and a deep copy, formats values with `Intl` and throws a custom error. Read each printed line and match it to the code that made it.",
+    "code": "\"use strict\";\n\nclass ValidationError extends Error {\n  constructor(message, field) {\n    super(message);\n    this.name = \"ValidationError\";\n    this.field = field;\n  }\n}\n\nconst product = { name: \"Notebook\", price: 4.5 };\nObject.defineProperty(product, \"id\", { value: 101, enumerable: false });\nconsole.log(JSON.stringify(Object.getOwnPropertyDescriptor(product, \"id\")));\nconsole.log(Object.keys(product).join(\", \"));\ntry {\n  product.id = 5;\n} catch (e) {\n  console.log(\"Write failed:\", e.name);\n}\n\nconst frozen = Object.freeze({ price: 4.5 });\ntry {\n  frozen.price = 1;\n} catch (e) {\n  console.log(\"Frozen:\", e.name);\n}\n\nconst cart = {\n  items: 2,\n  get label() {\n    return `${this.items} items`;\n  },\n  set count(n) {\n    if (n < 0) throw new ValidationError(\"Count cannot be negative\", \"count\");\n    this.items = n;\n  }\n};\nconsole.log(cart.label);\ncart.count = 5;\nconsole.log(cart.label);\ntry {\n  cart.count = -1;\n} catch (e) {\n  console.log(`${e.name} on ${e.field}: ${e.message}`);\n  console.log(e instanceof Error);\n}\

@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 19 Day 3 — Providers &amp; State Management | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 19 — Terraform</a><span class="sep">›</span><span class="current">Day 3</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-03" data-phase="phase-19" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 3 of 6</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 3 — Providers &amp; State Management</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">AWS/Azure/GCP providers, remote backends, state locking, import, and workspaces</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When two engineers run <code>terraform apply</code> at the same time against the same cloud account, they can overwrite each other's changes and leave your data platform in an unknown state. This lesson shows you how providers, remote state, and locking work together to prevent that.</p><p class="wl-bigidea"><strong>Big idea:</strong> Remote state with locking is what makes Terraform safe for teams.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🔌</span><div class="obj-text"><strong>Configure providers with regions and aliases</strong>Providers are the plugins that let Terraform talk to AWS, Azure, or GCP, and aliases let you target multiple regions from one config.</div></div>
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Explain what Terraform state tracks</strong>State is the live record linking your config to real cloud resources, and understanding it prevents accidental deletions.</div></div>
+<div class="obj-item"><span class="obj-icon">🔒</span><div class="obj-text"><strong>Set up remote backends with state locking</strong>Storing state in S3, Azure Blob, or GCS with a lock mechanism lets your whole team and CI/CD pipeline work safely.</div></div>
+<div class="obj-item"><span class="obj-icon">📥</span><div class="obj-text"><strong>Import existing resources and manage workspaces</strong>Importing brings hand-built infrastructure under Terraform control; workspaces keep dev, staging, and prod state files separate.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🔌 Providers: Terraform's Cloud Adapters</div>
+<p>A provider is a plugin that translates your HCL config into real API calls for a specific cloud or service.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre>terraform {
+  required_providers {
+    provider_name = {
+      source  = "registry/provider_name" # e.g. hashicorp/aws
+      version = "~&gt; 5.0"                 # any 5.x, never 6.0
+    }
+  }
+}
+
+provider "provider_name" {
+  region = "region_name"
+}</pre></div>
+<ul class="wl-points"><li><strong>No provider, no action</strong> — without a provider, Terraform cannot create an S3 bucket or BigQuery dataset.</li><li><strong>Auto-download</strong> — Terraform downloads the declared provider automatically when you run <code>terraform init</code>.</li><li><strong>Version constraint</strong> — pin with <code>~&gt; 5.0</code> to allow any 5.x release but block a surprise 6.0 upgrade.</li><li><strong>Authentication</strong> — the provider block carries credentials and configuration for that service; API rate limiting is handled by the underlying SDK or API client.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a provider like a universal remote adapter — it speaks the specific language of one brand of TV (AWS, Azure, GCP). The analogy stops because providers also carry authentication credentials and enforce API rate limits, which a TV remote does not.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗺️ Multi-Region Providers with Aliases</div>
+<p>Provider aliases let you declare the same provider twice with different regions so one Terraform project can manage resources in multiple locations.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre>provider "aws" {
+  alias  = "east"
+  region = "us-east-1"
+}
+
+provider "aws" {
+  alias  = "europe"
+  region = "eu-west-1"
+}
+
+resource "resource_type" "resource_name" {
+  provider = aws.east # reference the correct alias
+}</pre></div>
+<ul class="wl-points"><li><strong>Use case</strong> — raw data lands in <code>us-east-1</code>; a compliance replica sits in <code>eu-west-1</code>.</li><li><strong>Declare twice</strong> — give each provider block a unique <code>alias</code> and the matching <code>region</code>.</li><li><strong>Reference per resource</strong> — add <code>provider = aws.east</code> or <code>provider = aws.europe</code> on each resource.</li><li><strong>Plan output</strong> — <code>terraform plan</code> shows changes in both regions separately.</li><li><strong>Without aliases</strong> — you can only have one default provider block per provider type, so you cannot configure multiple regions in the same project without them.</li></ul>
+</div>
+<div class="section-block">
+<div class="section-heading">🗂️ The State File: Terraform's Source of Truth</div>
+<p>After every <code>terraform apply</code>, Terraform writes <code>terraform.tfstate</code>, a JSON file mapping every config resource to its real cloud counterpart.</p>
+<ul class="wl-points"><li><strong>Contents</strong> — stores the resource ID, all attributes, dependency relationships, and sensitive values such as database passwords.</li><li><strong>Warehouse analogy</strong> — like an inventory list recording exactly what is on each shelf; the analogy breaks because a warehouse list never stores secrets.</li><li><strong>Encryption required</strong> — because the file contains secrets, you must encrypt it at rest and restrict read access.</li><li><strong>Never hand-edit</strong> — manual edits corrupt the mapping and can cause Terraform to destroy or duplicate real resources.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never edit <code>terraform.tfstate</code> by hand. Use <code>terraform state</code> subcommands instead. Manual edits corrupt the resource mapping and can trigger accidental destruction or duplication of real infrastructure.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">☁️ Remote Backends and State Locking</div>
+<p>A remote backend moves the state file to a shared, durable location so teams and CI/CD pipelines all read the same source of truth.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre>terraform {
+  backend "s3" {                        # or azurerm / gcs
+    bucket         = "bucket_name"
+    key            = "path/to/terraform.tfstate"
+    region         = "region_name"
+    dynamodb_table = "lock_table_name"  # enables state locking on AWS
+    encrypt        = true
+  }
+}</pre></div>
+<ul class="wl-points"><li><strong>Local default</strong> — state lives on disk by default, which breaks team workflows and CI/CD access.</li><li><strong>Supported backends</strong> — S3 (AWS), Azure Blob Storage, and GCS are the common choices for data platforms.</li><li><strong>State locking</strong> — prevents two applies running simultaneously; a second apply waits until the first releases the lock.</li><li><strong>Lock storage per cloud</strong> — AWS uses a DynamoDB table; Azure Blob uses a native lease; GCS creates a lock object automatically.</li><li><strong>Versioning</strong> — remote backends support state versioning so you can roll back to a previous state.</li><li><strong>Encryption at rest</strong> — both versioning and encryption are strongly recommended for any production data platform.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Backend</th><th>Lock mechanism</th><th>Encryption option</th></tr><tr><td>S3 (AWS)</td><td><code>DynamoDB</code> table entry</td><td><code>encrypt = true</code> in backend block</td></tr><tr><td>Azure Blob Storage</td><td>Native blob lease</td><td>Storage account encryption setting</td></tr><tr><td>GCS (GCP)</td><td>Automatic lock object</td><td>Customer-managed keys via KMS</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Remote backends also enable versioning so you can roll back to a previous state, and encryption at rest so secrets in state are protected. Both are strongly recommended for any production data platform.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📥 Import, State Commands, and Workspaces</div>
+<p>Importing brings an existing cloud resource under Terraform management; state commands and workspaces help you maintain and isolate state over time.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Bring an existing cloud resource into state
+terraform import resource_type.resource_name real_cloud_id
+
+# Rename a resource in state (no infrastructure change)
+terraform state mv old_resource_address new_resource_address
+
+# Remove a resource from state (cloud resource stays intact)
+terraform state rm resource_address
+
+# Refresh state to match real cloud, no changes applied
+terraform apply -refresh-only
+
+# Create or switch to an isolated workspace
+terraform workspace new workspace_name
+terraform workspace select workspace_name</pre></div>
+<ul class="wl-points"><li><strong>Import prerequisite</strong> — write the matching resource block in your config first, then run <code>terraform import</code>.</li><li><strong>Config mismatch risk</strong> — if your config does not match reality after import, the next <code>terraform plan</code> will show a diff and may change or destroy the resource.</li><li><strong><code>state mv</code></strong> — renames a resource in state without touching real infrastructure; useful after refactoring.</li><li><strong><code>state rm</code></strong> — removes a resource from state but leaves the real cloud resource intact.</li><li><strong><code>apply -refresh-only</code></strong> — updates state to match what is actually in the cloud, without making any changes.</li><li><strong>Workspaces</strong> — give each environment (dev, staging, prod) its own isolated state file inside the same backend, so a plan in dev never touches prod resources.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Command</th><th>What it does</th><th>Touches real infra?</th></tr><tr><td><code>terraform import</code></td><td>Adds existing resource to state</td><td>No (reads only)</td></tr><tr><td><code>terraform state mv</code></td><td>Renames resource address in state</td><td>No</td></tr><tr><td><code>terraform state rm</code></td><td>Removes resource from state</td><td>No</td></tr><tr><td><code>terraform apply -refresh-only</code></td><td>Syncs state to actual cloud state</td><td>No</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>After <code>terraform import</code>, always run <code>terraform plan</code> immediately. If your config does not match the real resource, Terraform may plan destructive changes to reconcile the difference.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Provider</dt><dd>A Terraform plugin that translates HCL config into API calls for a specific cloud platform or service.</dd><dt>Provider alias</dt><dd>A label that lets you declare the same provider twice with different settings, such as two AWS regions.</dd><dt>State file</dt><dd>A JSON file Terraform maintains that maps every config resource to its real cloud counterpart, including IDs and attributes.</dd><dt>Remote backend</dt><dd>A shared, durable location (S3, Azure Blob, GCS) where Terraform stores the state file instead of on a local disk.</dd><dt>State locking</dt><dd>A mechanism that prevents two Terraform applies from running simultaneously and corrupting the shared state file.</dd><dt>terraform import</dt><dd>A command that adds an existing cloud resource to Terraform state so Terraform can manage it going forward.</dd><dt>Workspace</dt><dd>An isolated state file within the same backend, used to keep dev, staging, and prod environments separate.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg81ababt dg81ababd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg81ababt">Remote State Flow for Teams</title><desc id="dg81ababd">All team members and the CI/CD pipeline write to one remote backend, which enforces a lock so only one apply runs at a time.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Dev / CI/CD</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">Runs terraform apply</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Remote Backend</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">S3 / Blob / GCS</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">State Lock</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">DynamoDB / Lease</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Cloud Infra</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">Real AWS/Azure/GCP</text></g></svg><figcaption><strong>Remote State Flow for Teams.</strong> All team members and the CI/CD pipeline write to one remote backend, which enforces a lock so only one apply runs at a time.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────────── Remote State Architecture ─────────────────────────┐
+│                                                                 │
+│  Developer A        Developer B        CI/CD Pipeline           │
+│       │                  │                  │                   │
+│       └──────────────────┼──────────────────┘                   │
+│                          ▼                                      │
+│              ┌─────────────────────┐                            │
+│              │  Remote Backend     │                            │
+│              │  (S3 / Azure Blob   │                            │
+│              │   / GCS / Consul)   │                            │
+│              └──────────┬──────────┘                            │
+│                         │                                       │
+│              ┌──────────┴──────────┐                            │
+│              │  State Locking      │                            │
+│              │  (DynamoDB / Blob   │                            │
+│              │   Lease / GCS Lock) │                            │
+│              └─────────────────────┘                            │
+│                                                                 │
+│  Benefits:                                                      │
+│  • Team collaboration (shared state)                            │
+│  • Locking prevents concurrent modifications                   │
+│  • Encryption at rest for sensitive data                       │
+│  • Versioning enables state rollback                           │
+│                                                                 │
+│  State Operations:                                              │
+│  terraform state mv   — rename/move resources                  │
+│  terraform state rm   — remove from state (not infra)          │
+│  terraform import     — adopt existing infra into state        │
+└─────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">What happens if you configure an S3 backend but forget to add the DynamoDB table for locking?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Terraform will store state in S3 but will not lock it. Two engineers running <code>terraform apply</code> at the same time can both read the same state, make conflicting changes, and write back corrupted state — potentially destroying or duplicating real infrastructure.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to move state storage from your local disk to a shared remote backend, which is the first step toward safe team collaboration. It covers both AWS (S3 + DynamoDB) and Azure (Blob Storage) so you can choose the backend that matches your cloud.</p><ol class="wl-steps"><li>The <code>backend "s3"</code> block tells Terraform to store <code>terraform.tfstate</code> at the given S3 key instead of locally.</li><li>The <code>dynamodb_table</code> field names the DynamoDB table Terraform will use to write and read a lock entry during every apply.</li><li>Setting <code>encrypt = true</code> ensures the state file is encrypted at rest in S3, protecting any secrets it contains.</li><li>The <code>backend "azurerm"</code> block is the Azure equivalent — Azure Blob Storage provides native locking without a separate table.</li></ol></div><div class="code-block"><div class="code-header"><span>Remote Backend Configuration</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># backend.tf — S3 backend with DynamoDB locking
+terraform {
+  backend "s3" {
+    bucket         = "my-terraform-state-bucket"
+    key            = "data-platform/terraform.tfstate"
+    region         = "us-east-1"
+    dynamodb_table = "terraform-locks"
+    encrypt        = true
+  }
+}
+
+# Azure Blob backend alternative
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "terraform-state-rg"
+    storage_account_name = "tfstateaccount"
+    container_name       = "tfstate"
+    key                  = "data-platform.tfstate"
+  }
+}</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example covers the full set of <code>terraform state</code> subcommands you will reach for when maintaining or refactoring a data platform, including how to safely adopt, rename, and remove resources without touching real infrastructure.</p><ol class="wl-steps"><li><code>terraform import</code> adds an existing cloud resource to state; you must have a matching resource block in your config before running it.</li><li><code>terraform state mv</code> renames a resource inside state — useful after refactoring config without wanting Terraform to destroy and recreate the real resource.</li><li><code>terraform state rm</code> removes a resource from state while leaving the real cloud resource untouched — useful when you want to stop managing something with Terraform.</li><li><code>terraform apply -refresh-only</code> re-reads real infrastructure and updates state to match, without making any changes — useful after manual fixes.</li></ol></div><div class="code-block"><div class="code-header"><span>State Operations</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># Import existing infrastructure into Terraform state
+terraform import aws_s3_bucket.existing my-existing-bucket-name
+
+# Move/rename a resource in state (no infra change)
+terraform state mv aws_instance.old aws_instance.new
+
+# Remove a resource from state (keeps real infra)
+terraform state rm aws_instance.legacy
+
+# Pull remote state locally for inspection
+terraform state pull &gt; state_backup.json
+
+# Push local state to remote (dangerous — use with care)
+terraform state push state_backup.json
+
+# Replace a provider in state (after provider rename)
+terraform state replace-provider hashicorp/aws registry.terraform.io/hashicorp/aws
+
+# Refresh state to match real infrastructure
+terraform apply -refresh-only</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to deploy resources across multiple AWS regions from a single Terraform configuration using provider aliases, which is a common pattern for data platforms that replicate data for compliance or latency reasons.</p><ol class="wl-steps"><li>Two <code>provider "aws"</code> blocks are declared with different <code>region</code> values and unique <code>alias</code> labels (<code>east</code> and <code>europe</code>).</li><li>Each S3 bucket resource references its target provider with <code>provider = aws.east</code> or <code>provider = aws.europe</code>.</li><li>The <code>required_providers</code> block pins version constraints: <code>~&gt; 5.0</code> allows any 5.x patch but blocks a jump to 6.0, preventing surprise breaking changes.</li><li>Committing <code>.terraform.lock.hcl</code> to Git ensures every team member and CI/CD job uses the exact same provider version.</li></ol></div><div class="code-block"><div class="code-header"><span>Provider Configuration &amp; Aliases</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># Multiple provider instances (multi-region)
+provider "aws" {
+  region = "us-east-1"
+  alias  = "east"
+}
+
+provider "aws" {
+  region = "eu-west-1"
+  alias  = "europe"
+}
+
+# Use specific provider with resource
+resource "aws_s3_bucket" "us_data" {
+  provider = aws.east
+  bucket   = "us-data-lake"
+}
+
+resource "aws_s3_bucket" "eu_data" {
+  provider = aws.europe
+  bucket   = "eu-data-lake"
+}
+
+# Version constraints
+required_providers {
+  aws = {
+    source  = "hashicorp/aws"
+    version = "~&gt; 5.0"    # &gt;= 5.0, &lt; 6.0
+  }
+  azurerm = {
+    source  = "hashicorp/azurerm"
+    version = "&gt;= 3.50.0"
+  }
+}</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Terraform State and Locking</h3><p>This simulation models how Terraform state and locking work: resources are tracked in a state dictionary, a lock prevents concurrent applies, and import adds an existing resource. Change the <code>simulate_concurrent</code> flag to <code>True</code> to see what happens when locking is disabled.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Terraform state management and locking
+# Runs entirely in Python — no cloud calls are made.
+import json, hashlib, time, random
+random.seed(42)
+
+# --- State store (simulates remote backend like S3) ---
+remote_state = {}   # resource_name -&gt; attributes
+lock_holder  = None # simulates DynamoDB lock entry
+
+def acquire_lock(engineer):
+    global lock_holder
+    if lock_holder is not None:
+        print(f"  LOCK DENIED for {engineer}: lock held by '{lock_holder}'")
+        return False
+    lock_holder = engineer
+    print(f"  Lock acquired by {engineer}")
+    return True
+
+def release_lock(engineer):
+    global lock_holder
+    if lock_holder == engineer:
+        lock_holder = None
+        print(f"  Lock released by {engineer}")
+
+def terraform_apply(engineer, resources, locking=True):
+    """Simulate an apply: lock -&gt; update state -&gt; unlock."""
+    print(f"\n[{engineer}] Running terraform apply...")
+    if locking and not acquire_lock(engineer):
+        print(f"  [{engineer}] Apply aborted — cannot corrupt state.")
+        return
+    for name, attrs in resources.items():
+        remote_state[name] = attrs
+        rid = hashlib.md5(name.encode()).hexdigest()[:8]
+        print(f"  Created/updated: {name} (id={rid})")
+    if locking:
+        release_lock(engineer)
+
+def terraform_import(resource_name, real_id, attrs):
+    """Simulate importing an existing resource into state."""
+    print(f"\n[import] Adopting '{resource_name}' (real id={real_id}) into state...")
+    remote_state[resource_name] = {**attrs, "id": real_id}
+    print(f"  State now tracks: {resource_name}")
+
+def show_state():
+    print("\n--- Current Remote State ---")
+    print(json.dumps(remote_state, indent=2))
+
+# --- Demo ---
+print("=== Scenario 1: Normal apply with locking ===")
+terraform_apply("alice", {"aws_s3_bucket.raw": {"region": "us-east-1", "versioning": True}})
+terraform_apply("bob",   {"aws_s3_bucket.processed": {"region": "us-east-1", "versioning": False}})
+
+print("\n=== Scenario 2: Concurrent apply — locking ENABLED ===")
+lock_holder = "alice"  # alice is mid-apply
+terraform_apply("bob", {"aws_s3_bucket.extra": {"region": "eu-west-1"}}, locking=True)
+lock_holder = None     # alice finishes
+
+print("\n=== Scenario 3: Import existing resource ===")
+terraform_import("aws_s3_bucket.legacy", "legacy-bucket-20190101",
+                 {"region": "us-east-1", "versioning": False})
+
+show_state()
+print("\nDone. Change lock_holder manually above to explore locking behaviour.")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set locking=False in the concurrent apply call to watch both engineers overwrite state simultaneously.</li><li>Add a third terraform_apply call while lock_holder is set to see multiple engineers get denied.</li><li>Change the imported resource's real_id to a new string and rerun show_state to observe updated tracking.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Migrate to Remote Backend</div><p>Start with local state. Create an S3 bucket manually. Add a backend "s3" block and run <code>terraform init -migrate-state</code>. Verify state moved to S3 and local file is gone.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Import Existing Resources</div><p>Create a resource manually (S3 bucket or security group via CLI). Write matching Terraform config. Run <code>terraform import</code>. Verify with <code>terraform plan</code> — should show no changes if config matches reality.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: State Manipulation</div><p>Create 2 resources. Rename one in config. Use <code>terraform state mv</code> to update state without destroy/recreate. Verify with plan. Then use <code>terraform state rm</code> to remove one — confirm plan wants to recreate it.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Multi-Provider Setup</div><p>Configure AWS provider with two aliases (us-east-1 and eu-west-1). Create a resource in each region. Verify both exist. Explore using <code>-target</code> to apply only one region at a time.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: State Backend Bootstrap</div><p>Create the "chicken and egg" bootstrap: write Terraform that creates the S3 bucket + DynamoDB table for state storage, then migrate its own state to that backend. Document the complete bootstrap procedure.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: State Recovery Plan</div><p>Document a disaster recovery plan for corrupted/lost state: backup strategy, recovery from S3 versioning, terraform import workflow for full reconstruction. Test by deleting state and recovering.</p></div><div class="card mb-12"><div class="card-title">Assignment 3: Multi-Account Strategy</div><p>Design a Terraform setup for 3 AWS accounts (dev/staging/prod) with shared modules. Use provider aliases and separate backends per account. Document the folder structure and deployment workflow.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Terraform state file contains:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Source code</div><div class="quiz-opt" data-correct="true">B) Mapping between config and real infrastructure (IDs, attributes)</div><div class="quiz-opt" data-correct="false">C) Provider plugins</div><div class="quiz-opt" data-correct="false">D) Variable values only</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Why use remote backends?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Faster execution</div><div class="quiz-opt" data-correct="true">B) Team collaboration, state locking, and CI/CD pipeline access</div><div class="quiz-opt" data-correct="false">C) Better syntax</div><div class="quiz-opt" data-correct="false">D) More providers</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">State locking prevents:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Slow applies</div><div class="quiz-opt" data-correct="true">B) Concurrent modifications that could corrupt state</div><div class="quiz-opt" data-correct="false">C) Provider errors</div><div class="quiz-opt" data-correct="false">D) Resource deletion</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">terraform import does:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Create new resources</div><div class="quiz-opt" data-correct="true">B) Bring existing infrastructure under Terraform management</div><div class="quiz-opt" data-correct="false">C) Export state</div><div class="quiz-opt" data-correct="false">D) Delete resources</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Workspaces provide:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Multiple providers</div><div class="quiz-opt" data-correct="true">B) Isolated state files for different environments (dev/staging/prod)</div><div class="quiz-opt" data-correct="false">C) Faster plans</div><div class="quiz-opt" data-correct="false">D) Better syntax</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: Terraform state file contains:</div><div class="answer-correct">✅ B) Mapping between config and real infrastructure (IDs, attributes)</div><div class="answer-explain">The state file is a JSON document that records the mapping between each resource block in your config and the real cloud resource it created, including the resource's ID and all its attributes. It is not source code (that is your .tf files), nor does it store provider plugins or only variable values.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Why use remote backends?</div><div class="answer-correct">✅ B) Team collaboration, state locking, and CI/CD pipeline access</div><div class="answer-explain">Remote backends exist so that multiple engineers and CI/CD pipelines can all read and write the same state file safely, with locking to prevent conflicts. They do not make Terraform execute faster, improve syntax, or add more providers.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: State locking prevents:</div><div class="answer-correct">✅ B) Concurrent modifications that could corrupt state</div><div class="answer-explain">State locking prevents two <code>terraform apply</code> commands from running at the same time against the same state file, which would cause them to overwrite each other's changes and leave state in a corrupted, inconsistent condition. Locking does not affect apply speed, provider errors, or whether resources can be deleted.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: terraform import does:</div><div class="answer-correct">✅ B) Bring existing infrastructure under Terraform management</div><div class="answer-explain"><code>terraform import</code> reads an existing cloud resource and adds a record of it to the Terraform state file so Terraform can manage it going forward. It does not create new resources, export state to a file, or delete anything — and critically, it does not generate .tf config code for you.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Workspaces provide:</div><div class="answer-correct">✅ B) Isolated state files for different environments (dev/staging/prod)</div><div class="answer-explain">Workspaces give each environment its own isolated state file stored within the same backend, so a <code>terraform plan</code> in the dev workspace never reads or modifies the prod state. Workspaces do not add providers, speed up plans, or change HCL syntax.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the Terraform state file and why should you never edit it manually?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The state file (<code>terraform.tfstate</code>) is a JSON document that maps every resource in your configuration to its real cloud counterpart, storing IDs, attributes, and dependencies. <strong>Editing it manually</strong> can break the mapping between config and reality, causing Terraform to destroy, duplicate, or fail to manage real resources on the next apply. Use <code>terraform state</code> subcommands for any changes.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A colleague says 'we don't need DynamoDB for our S3 backend because we're a small team.' How do you respond?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Even on a small team, two people can trigger a <code>terraform apply</code> at the same time — for example, one manually and one via a CI/CD pipeline. Without the <strong>DynamoDB lock table</strong>, both reads will see the same state, both will compute a plan, and both will write back a result, corrupting the state file. <code>dynamodb_table</code> costs almost nothing and should always be configured alongside an S3 backend.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>You have an S3 bucket that was created manually six months ago. How do you bring it under Terraform management without deleting and recreating it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>First, write a matching <code>resource "aws_s3_bucket"</code> block in your config with the correct attributes. Then run <code>terraform import aws_s3_bucket.&lt;name&gt; &lt;bucket-name&gt;</code> to add it to state. Finally, run <code>terraform plan</code> — if your config matches reality exactly, the plan will show <strong>no changes</strong>. If there is a diff, adjust your config until the plan is clean before committing. Remember: <code>terraform import</code> does not generate .tf code for you.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Using local state for team projects</div><p>Local state on one developer's laptop blocks everyone else. Always configure a remote backend with locking from day one. Even solo projects benefit — laptop loss means complete state loss.</p></div><div class="card mb-12"><div class="card-title">🚫 Forgetting state locking</div><p>S3 backend without DynamoDB table allows concurrent applies that corrupt state. Always configure <code>dynamodb_table</code> for AWS or blob lease for Azure. Test by running apply from two terminals simultaneously.</p></div><div class="card mb-12"><div class="card-title">🚫 Importing without writing matching config</div><p><code>terraform import</code> only adds the resource to state — it does NOT generate .tf code. You must write the matching resource block first. Without it, the next plan will want to destroy the imported resource.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Mixing provider versions across team</div><p>Without <code>.terraform.lock.hcl</code> committed to Git, each developer may get different provider versions. Always commit the lock file — it ensures reproducible builds across all machines and CI.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Remote backends (S3, Azure Blob) enable team collaboration with state locking to prevent concurrent modifications</li><li class="obj-item">terraform import adopts existing infrastructure; state mv renames; state rm removes from tracking without destroying</li><li class="obj-item">Provider aliases enable multi-region/multi-account deployments from a single configuration</li><li class="obj-item">Version constraints (~&gt; 5.0) prevent breaking upgrades while allowing patches — pin in production</li><li class="obj-item">State is the source of truth for Terraform — protect it with encryption, locking, versioning, and access controls</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Command</th><th>Description</th></tr><tr><td>terraform init -migrate-state</td><td>Move state to new backend</td></tr><tr><td>terraform import type.name id</td><td>Import existing resource into state</td></tr><tr><td>terraform state mv old new</td><td>Rename resource in state</td></tr><tr><td>terraform state rm resource</td><td>Remove from state (keeps infra)</td></tr><tr><td>terraform state list</td><td>List all tracked resources</td></tr><tr><td>terraform state pull</td><td>Download remote state as JSON</td></tr><tr><td>terraform apply -refresh-only</td><td>Sync state with real infra</td></tr><tr><td>provider "aws" { alias = "x" }</td><td>Create named provider instance</td></tr><tr><td>version = "~&gt; 5.0"</td><td>Allow 5.x but not 6.0+</td></tr><tr><td>terraform force-unlock ID</td><td>Release stuck state lock</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Enables team collaboration (shared state), provides locking (prevents concurrent edits), encrypts state at rest, and supports versioning for rollback. Essential for any team project." data-front="Why use a remote backend?"></div>
+<div class="fc-item" data-back="Brings an existing cloud resource under Terraform management by adding it to state. You must also write the matching resource block in .tf files. Does not generate config automatically." data-front="What does terraform import do?"></div>
+<div class="fc-item" data-back="Prevents two users from running apply simultaneously (which would corrupt state). DynamoDB (AWS) or blob leases (Azure) acquire a lock before operations and release after." data-front="What is state locking?"></div>
+<div class="fc-item" data-back="Removes a resource from Terraform state WITHOUT destroying it in the cloud. Use when you want to stop managing a resource or move it to another Terraform project." data-front="What does terraform state rm do?"></div>
+<div class="fc-item" data-back="Creating multiple instances of the same provider with different configs (e.g., different regions or accounts). Resources specify which instance with: provider = aws.europe" data-front="What is a provider alias used for?"></div>
+<div class="fc-item" data-back="Allows any 5.x version (&gt;= 5.0.0, &lt; 6.0.0). Called the pessimistic constraint operator. Allows patches/minors but blocks potentially breaking major version changes." data-front="What does ~&gt; 5.0 version constraint mean?"></div>
+<div class="fc-item" data-back="Terraform loses track of all managed resources. Options: restore from backend versioning, re-import every resource, or start fresh (dangerous — may recreate existing infra). Always backup state." data-front="What happens if state is lost?"></div>
+<div class="fc-item" data-back="Chicken-and-egg: first create S3 bucket + DynamoDB with local state. Then add backend block and run terraform init -migrate-state to move state into the bucket it just created." data-front="How do you bootstrap a Terraform backend?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-02.html">← Day 2</a><a class="btn btn-primary next-btn" href="day-04.html">Day 4 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "State file purpose?", "a": "Maps Terraform config to real infrastructure — tracks IDs, attributes, dependencies"}, {"q": "Why remote backend?", "a": "Team collaboration, locking, CI/CD access, encrypted storage"}, {"q": "State locking?", "a": "Prevents concurrent applies from corrupting state — DynamoDB for S3, native for Azure"}, {"q": "terraform import?", "a": "Bring existing resources under Terraform management without recreating them"}, {"q": "Workspaces?", "a": "Isolated state per environment — same code, different state files for dev/staging/prod"}, {"q": "Provider aliases?", "a": "Multiple instances of same provider — e.g., different AWS regions in one config"}, {"q": "Never store state locally because?", "a": "No locking, no collaboration, secrets exposed in plaintext, no backup"}, {"q": "backend block?", "a": "Configures where state is stored: backend \"s3\" { bucket = ... key = ... }"}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-19';</script>
+</body></html>

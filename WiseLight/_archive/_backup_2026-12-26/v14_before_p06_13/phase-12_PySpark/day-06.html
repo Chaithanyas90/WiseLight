@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 12 Day 6 — Aggregations, GroupBy &amp; Pivot | CDE</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 12 — PySpark</a><span class="sep">›</span><span class="current">Day 6</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-06" data-phase="phase-12" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 6 of 10</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 6 — Aggregations, GroupBy &amp; Pivot</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">groupBy, agg, count, sum, avg, pivot, cube, rollup, and collect_list</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Raw event tables can have millions of rows. A data engineer's job is to compress those rows into meaningful numbers — revenue by region, headcount by department, monthly trends — so analysts and dashboards can actually use the data.</p><p class="wl-bigidea"><strong>Big idea:</strong> groupBy and agg turn millions of rows into actionable summaries.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Group rows and apply multiple aggregations at once</strong>Running count, sum, and avg in a single agg() pass avoids re-scanning the data multiple times.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Pivot rows into columns for cross-tab reports</strong>Pivot turns a category column into separate output columns, which is the shape most BI tools expect.</div></div>
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Build hierarchical totals with rollup and cube</strong>rollup and cube automatically add subtotal and grand-total rows so you do not have to write separate queries.</div></div>
+<div class="obj-item"><span class="obj-icon">📦</span><div class="obj-text"><strong>Collect group values into arrays for denormalization</strong>collect_list and collect_set let you store all products per customer in one row, which simplifies downstream joins.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">📊 groupBy and agg: the core pattern</div>
+<p>groupBy() splits a DataFrame into groups sharing the same column value; agg() then applies one or more aggregate functions to each group.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df.groupBy('dept')          # declare grouping key
+  .agg(
+    F.sum('revenue').alias('total_revenue'),   # one expression per metric
+    F.avg('salary').alias('avg_salary')
+  )</pre></div>
+<ul class="wl-points"><li><strong>groupBy()</strong> accepts one or more column names; multiple columns create one group per unique combination.</li><li><strong>agg()</strong> processes all metrics in a single pass over each group, which is efficient.</li><li><strong>.alias()</strong> should be called on every expression to give output columns clear, readable names.</li><li><strong>Distributed shuffle</strong> is how Spark groups rows internally — no physical sorting into buckets occurs.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of sorting receipts into labelled envelopes (one per department) and then totalling each envelope. groupBy is the sort; agg is the total. The analogy stops here: Spark uses a distributed shuffle across many machines, not physical envelopes.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔢 Common aggregate functions explained</div>
+<p>pyspark.sql.functions provides a set of aggregate functions you apply inside agg() to compute metrics per group.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>import pyspark.sql.functions as F   # recommended import style
+
+df.groupBy('dept').agg(
+  F.count('*').alias('row_count'),          # all rows including nulls
+  F.countDistinct('country').alias('countries'),
+  F.stddev('salary').alias('salary_spread')
+)</pre></div>
+<ul class="wl-points"><li><strong>count('*')</strong> counts all rows in the group, including those with null values.</li><li><strong>sum, avg, min, max</strong> are standard numeric aggregations; all silently skip null values.</li><li><strong>countDistinct('col')</strong> counts unique non-null values — useful for questions like 'how many countries per department?'</li><li><strong>stddev('col')</strong> measures spread, helpful for spotting salary anomalies or unusual sensor readings.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Function</th><th>Nulls included?</th><th>Typical use case</th></tr><tr><td><code>count('*')</code></td><td>Yes</td><td>Row volume per group</td></tr><tr><td><code>sum / avg / min / max</code></td><td>No (skipped)</td><td>Numeric totals and ranges</td></tr><tr><td><code>countDistinct('col')</code></td><td>No (skipped)</td><td>Unique value counts</td></tr><tr><td><code>stddev('col')</code></td><td>No (skipped)</td><td>Spread and anomaly detection</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Writing <code>from pyspark.sql.functions import sum</code> silently replaces Python's built-in <code>sum()</code>. Use <code>import pyspark.sql.functions as F</code> and call <code>F.sum()</code>, or alias on import: <code>from pyspark.sql.functions import sum as spark_sum</code>.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Because avg ignores nulls, a column that is 50% null produces a misleadingly high average. Always check null counts before aggregating salary or revenue columns.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Pivot: rotating rows into columns</div>
+<p>pivot() takes the distinct values of one column and turns each value into its own output column, producing a cross-tab report.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df.groupBy('dept')                          # row dimension
+  .pivot('quarter', ['Q1','Q2','Q3','Q4'])  # column dimension + explicit values
+  .sum('revenue')                           # cell aggregate</pre></div>
+<ul class="wl-points"><li><strong>groupBy()</strong> sets the row dimension; pivot() sets the column dimension of the resulting table.</li><li><strong>Explicit values list</strong> in pivot() is strongly recommended — omitting it forces an extra full scan to discover distinct values.</li><li><strong>Missing combinations</strong> produce null in the output cell, which is correct and expected behaviour.</li><li><strong>Any aggregate</strong> (sum, avg, count, etc.) can fill the pivot cells, not just sum.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>A table with rows like (Eng, Q1, 100) and (Eng, Q2, 120) becomes a single Eng row with columns Q1, Q2, Q3, Q4 after pivoting on quarter — ideal for spreadsheet-style reports.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🏗️ rollup and cube: hierarchical totals</div>
+<p>rollup() and cube() extend groupBy to automatically add summary rows at different levels of aggregation.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># rollup: detail + subtotals for 'a' + grand total
+df.rollup('dept', 'country').agg(F.sum('revenue').alias('total'))
+
+# cube: every combination of dimensions
+df.cube('region', 'product').agg(F.sum('revenue').alias('total'))
+
+# flag subtotal rows vs detail rows
+df.rollup('dept').agg(
+  F.sum('revenue').alias('total'),
+  F.grouping('dept').alias('is_subtotal')  # 1 = subtotal row
+)</pre></div>
+<ul class="wl-points"><li><strong>rollup('a','b')</strong> produces three levels: detail (a+b), subtotals for a alone, and one grand-total row.</li><li><strong>cube('a','b')</strong> produces every possible combination: a+b, a alone, b alone, and the grand total.</li><li><strong>Null values</strong> in grouping columns mark summary rows — they represent totals, not missing data.</li><li><strong>grouping('col')</strong> inside agg() adds a flag column (1 = subtotal, 0 = detail) to distinguish row types.</li><li><strong>rollup</strong> suits hierarchical reports like financial statements; <strong>cube</strong> suits multi-dimensional slicing.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Function</th><th>Levels produced</th><th>Best for</th></tr><tr><td><code>rollup('a','b')</code></td><td>a+b, a, grand total (3)</td><td>Financial reports with subtotals</td></tr><tr><td><code>cube('a','b')</code></td><td>a+b, a, b, grand total (4)</td><td>Multi-dimensional dashboards</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Both rollup and cube add rows where grouping columns are null to represent totals. Use <code>grouping('col')</code> in your agg() call to add a flag that identifies which rows are subtotals versus detail rows.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📦 collect_list and collect_set for denormalization</div>
+<p>collect_list() and collect_set() gather group values into a single array column, collapsing a one-to-many relationship into one row.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df.groupBy('customer_id').agg(
+  F.collect_list('product').alias('all_products'),   # preserves duplicates
+  F.collect_set('country').alias('unique_countries') # removes duplicates
+)</pre></div>
+<ul class="wl-points"><li><strong>collect_list('col')</strong> gathers every value in the group into an array, preserving duplicates. Element order is non-deterministic unless you sort the array afterward.</li><li><strong>collect_set('col')</strong> does the same but removes duplicates, returning only unique values.</li><li><strong>Denormalization</strong> is the term for this pattern — one output row per customer with an array of everything they bought.</li><li><strong>collect_list</strong> suits ordered or repeated data (e.g., sequence of page views); <strong>collect_set</strong> suits distinct membership checks.</li><li><strong>Group size matters</strong>: a group of one million rows produces a one-million-element array in a single cell.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Function</th><th>Duplicates kept?</th><th>Use when…</th></tr><tr><td><code>collect_list('col')</code></td><td>Yes</td><td>Order or repetition matters (page-view sequences)</td></tr><tr><td><code>collect_set('col')</code></td><td>No</td><td>Only distinct membership needed (unique countries)</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If a group contains one million rows, collect_list creates a one-million-element array in a single cell, which can exhaust executor memory. Only use these functions when group sizes are small and bounded.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>groupBy()</dt><dd>Splits a DataFrame into groups sharing the same key column values, preparing it for aggregation.</dd><dt>agg()</dt><dd>Applies one or more aggregate functions to each group in a single data pass, returning one row per group.</dd><dt>countDistinct()</dt><dd>Counts the number of unique non-null values in a column within each group.</dd><dt>pivot()</dt><dd>Rotates distinct values of one column into separate output columns, creating a cross-tab layout.</dd><dt>rollup()</dt><dd>Produces hierarchical subtotals: detail rows, per-first-column subtotals, and one grand-total row.</dd><dt>cube()</dt><dd>Produces subtotals for every possible combination of the grouping columns, plus a grand total.</dd><dt>collect_list / collect_set</dt><dd>Aggregate functions that gather column values into an array per group; collect_set removes duplicates.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg2f04a4t dg2f04a4d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg2f04a4t">Aggregation Patterns at a Glance</title><desc id="dg2f04a4d">Raw rows flow through groupBy into agg, then optionally through pivot or rollup to produce the final report shape.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Raw rows</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">dept, name, salary</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">groupBy+agg</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">count, sum, avg per</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">group</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">pivot/rollup</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">reshape or add</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">subtotals</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Report table</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">one row per</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">group/level</text></g></svg><figcaption><strong>Aggregation Patterns at a Glance.</strong> Raw rows flow through groupBy into agg, then optionally through pivot or rollup to produce the final report shape.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Aggregation Patterns</div><div class="card"><pre class="ascii-art">
+┌──────────── GROUPBY + AGG PATTERN ────────────────────┐
+│                                                        │
+│  INPUT:                          GROUPED + AGG:        │
+│  ┌──────┬──────┬──────┐        ┌──────┬─────┬─────┐ │
+│  │ dept │ name │ sal  │        │ dept │count│ avg  │ │
+│  ├──────┼──────┼──────┤        ├──────┼─────┼─────┤ │
+│  │ Eng  │Alice │ 90K  │  ───▶  │ Eng  │  3  │ 88K │ │
+│  │ Eng  │Bob   │ 85K  │        │ Mkt  │  2  │ 65K │ │
+│  │ Eng  │Carol │ 90K  │        └──────┴─────┴─────┘ │
+│  │ Mkt  │Dave  │ 70K  │                              │
+│  │ Mkt  │Eve   │ 60K  │                              │
+│  └──────┴──────┴──────┘                              │
+│                                                        │
+│  PIVOT (rows → columns):                              │
+│  groupBy("dept").pivot("quarter").sum("revenue")      │
+│                                                        │
+│  ┌──────┬──────┬──────┬──────┬──────┐               │
+│  │ dept │  Q1  │  Q2  │  Q3  │  Q4  │               │
+│  ├──────┼──────┼──────┼──────┼──────┤               │
+│  │ Eng  │ 100K │ 120K │ 110K │ 130K │               │
+│  │ Mkt  │  50K │  60K │  55K │  65K │               │
+│  └──────┴──────┴──────┴──────┴──────┘               │
+│                                                        │
+│  ROLLUP (subtotals + grand total):                    │
+│  .rollup("dept","team").sum("sal")                    │
+│  → dept+team totals, dept subtotals, grand total      │
+└────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why should you always pass an explicit values list to pivot(), such as pivot('quarter', ['Q1','Q2','Q3','Q4'])?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Without the list, Spark must scan the entire dataset first to discover all distinct values, which is an extra full pass over the data. Providing the list skips that scan and improves performance, especially on large tables.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code Examples</div>
+<h3 class="mt-16">Example 1 — GroupBy with Multiple Aggregations</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to run several different aggregations on the same grouped data in one agg() call, which is the standard pattern for building department-level reports. It also demonstrates collect_list and collect_set to gather employee names and countries into arrays.</p><ol class="wl-steps"><li>A small employee DataFrame is created with columns dept, name, salary, and country.</li><li>A single groupBy('dept').agg(...) call computes headcount, average salary, max salary, min salary, distinct country count, a list of all member names, and a set of unique countries — all in one pass.</li><li>A second groupBy uses two columns ('dept', 'country') to produce counts and total salary for every dept-country combination.</li><li>Each aggregated column is given a readable name with .alias() so the output is self-documenting.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+from pyspark.sql.functions import (
+    count, sum as spark_sum, avg, min as spark_min, max as spark_max,
+    countDistinct, collect_list, collect_set, round as spark_round, col
+)
+
+spark = SparkSession.builder.appName("Aggregations").getOrCreate()
+
+data = [("Eng","Alice",90000,"US"),("Eng","Bob",85000,"US"),
+        ("Eng","Carol",92000,"UK"),("Mkt","Dave",70000,"US"),
+        ("Mkt","Eve",60000,"UK"),("Sales","Frank",55000,"US")]
+df = spark.createDataFrame(data, ["dept","name","salary","country"])
+
+# Single aggregation
+df.groupBy("dept").count().show()
+
+# Multiple aggregations in one pass
+dept_stats = df.groupBy("dept").agg(
+    count("*").alias("headcount"),
+    spark_round(avg("salary"), 0).alias("avg_salary"),
+    spark_max("salary").alias("max_salary"),
+    spark_min("salary").alias("min_salary"),
+    countDistinct("country").alias("countries"),
+    collect_list("name").alias("members"),
+    collect_set("country").alias("unique_countries")
+)
+dept_stats.show(truncate=False)
+
+# Multi-column groupBy
+df.groupBy("dept", "country").agg(
+    count("*").alias("count"),
+    spark_sum("salary").alias("total_salary")
+).orderBy("dept", "country").show()</pre></div>
+<h3 class="mt-16">Example 2 — Pivot, Rollup, and Cube</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates three distinct reshaping operations — pivot, rollup, and cube — which produce fundamentally different output shapes from the same underlying data. Understanding when to use each is a core data engineering skill.</p><ol class="wl-steps"><li>A sales DataFrame with dept, quarter, and revenue columns is created; pivot('quarter').sum('revenue') turns each quarter into its own column.</li><li>The explicit values list ['Q1','Q2','Q3','Q4'] is passed to pivot to avoid the extra discovery scan.</li><li>rollup('dept', 'country') is applied to the employee DataFrame; the result includes detail rows, per-dept subtotals (country is null), and a grand-total row (both columns null).</li><li>cube('dept', 'country') produces all four grouping combinations: dept+country, dept alone, country alone, and the grand total.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre># PIVOT: rotate distinct values into columns
+sales_data = [("Eng","Q1",100),("Eng","Q2",120),("Eng","Q3",110),
+              ("Mkt","Q1",50),("Mkt","Q2",60),("Mkt","Q3",55)]
+sales = spark.createDataFrame(sales_data, ["dept","quarter","revenue"])
+
+pivoted = sales.groupBy("dept").pivot("quarter").sum("revenue")
+pivoted.show()
+# +----+---+---+---+
+# |dept| Q1| Q2| Q3|
+# +----+---+---+---+
+# | Eng|100|120|110|
+# | Mkt| 50| 60| 55|
+
+# Specify pivot values for performance (avoids extra scan)
+sales.groupBy("dept").pivot("quarter", ["Q1","Q2","Q3","Q4"]).sum("revenue").show()
+
+# ROLLUP: hierarchical subtotals
+df.rollup("dept", "country").agg(
+    count("*").alias("count"),
+    spark_sum("salary").alias("total")
+).orderBy("dept", "country").show()
+# Shows: dept+country, dept subtotals, and grand total (both null)
+
+# CUBE: all possible grouping combinations
+df.cube("dept", "country").agg(count("*")).orderBy("dept","country").show()</pre></div>
+<h3 class="mt-16">Try it in your browser — Simulate groupBy, pivot, rollup in Python</h3><p>This simulation uses only Python's standard library and sqlite3 to reproduce the core logic of groupBy+agg, pivot, and rollup on a small sales table. Change the rows in the INSERT block to experiment with different data.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: groupBy, pivot, rollup using sqlite3 (no PySpark needed in browser)
+import sqlite3
+from collections import defaultdict
+
+# --- Setup: in-memory database with a sales table ---
+con = sqlite3.connect(':memory:')
+cur = con.cursor()
+cur.execute('''
+    CREATE TABLE sales (
+        dept TEXT, country TEXT, quarter TEXT, revenue INTEGER
+    )
+''')
+rows = [
+    ('Eng','US','Q1',100), ('Eng','US','Q2',120), ('Eng','UK','Q1',80),
+    ('Mkt','US','Q1',50),  ('Mkt','US','Q2',60),  ('Mkt','UK','Q2',40),
+    ('Sales','US','Q1',30),('Sales','UK','Q1',20), ('Sales','US','Q2',35),
+]
+cur.executemany('INSERT INTO sales VALUES (?,?,?,?)', rows)
+con.commit()
+
+# --- 1. groupBy dept: count, sum, avg ---
+print('=== groupBy dept: count / sum / avg revenue ===')
+cur.execute('''
+    SELECT dept,
+           COUNT(*)        AS headcount,
+           SUM(revenue)    AS total_rev,
+           ROUND(AVG(revenue),1) AS avg_rev
+    FROM sales
+    GROUP BY dept
+    ORDER BY dept
+''')
+for r in cur.fetchall():
+    print(f'  dept={r[0]}  headcount={r[1]}  total={r[2]}  avg={r[3]}')
+
+# --- 2. Pivot: dept x quarter -&gt; revenue (manual in Python) ---
+print('\n=== Pivot: dept x quarter ===')
+pivot = defaultdict(dict)
+cur.execute('SELECT dept, quarter, SUM(revenue) FROM sales GROUP BY dept, quarter')
+for dept, qtr, rev in cur.fetchall():
+    pivot[dept][qtr] = rev
+quarters = ['Q1','Q2']
+header = f"{'dept':&lt;8}" + ''.join(f"{q:&gt;6}" for q in quarters)
+print(' ', header)
+for dept in sorted(pivot):
+    vals = ''.join(f"{pivot[dept].get(q, 0):&gt;6}" for q in quarters)
+    print(f'  {dept:&lt;8}{vals}')
+
+# --- 3. Rollup: dept+country, dept subtotal, grand total ---
+print('\n=== Rollup: dept + country (subtotals + grand total) ===')
+cur.execute('''
+    SELECT dept, country, SUM(revenue) AS total
+    FROM sales GROUP BY dept, country
+    UNION ALL
+    SELECT dept, NULL, SUM(revenue)
+    FROM sales GROUP BY dept
+    UNION ALL
+    SELECT NULL, NULL, SUM(revenue)
+    FROM sales
+    ORDER BY dept, country
+''')
+for r in cur.fetchall():
+    label = f"dept={r[0] or 'ALL':&lt;6} country={r[1] or 'ALL':&lt;4}"
+    print(f'  {label}  total={r[2]}')
+
+con.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a ('Eng','UK','Q2',90) row and watch the pivot Q2 column update for Eng.</li><li>Add a third quarter 'Q3' row and extend the quarters list to include it.</li><li>Change ROUND(AVG(revenue),1) to MIN(revenue) and observe the smallest sale per department.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Sales Report</div><p>From a sales table (product, category, region, amount, date), produce: revenue by category, average order value by region, top-selling product per category, and total transactions per day.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Pivot Table</div><p>Create monthly sales data and pivot to get months as columns. Handle missing month combinations (null values). Then unpivot it back using stack() to verify roundtrip.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: collect_list vs collect_set</div><p>Group orders by customer. Use collect_list to see all products ordered (with repeats) and collect_set for unique products. Calculate how many repeat purchases each customer made.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Rollup Report</div><p>Build a financial report using rollup("region", "department") with sum and avg of budget. Identify which rows are subtotals vs detail rows using the grouping() function.</p></div></details>
+</div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: Executive Dashboard Metrics</div><p>Build a comprehensive metrics table from sales data: total revenue, YoY growth, revenue by region (pivoted), top 5 products, customer concentration (top 10% contribution), and moving averages.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Custom Aggregation Function</div><p>Implement a custom aggregation that calculates the coefficient of variation (stddev/mean) per group. Compare using pandas_udf vs built-in functions. Which approach is faster?</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Cube vs Rollup Analysis</div><p>On a 3-dimension dataset (year, region, product), run both cube and rollup. Document: which grouping combinations each produces, when you'd use one vs the other, and the row count difference.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">How do you apply multiple aggregations in one pass?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Multiple groupBy calls</div><div class="quiz-opt" data-correct="true">B) agg() with multiple expressions</div><div class="quiz-opt" data-correct="false">C) chain .sum().avg().count()</div><div class="quiz-opt" data-correct="false">D) map() with aggregations</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What does pivot() do?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Filters rows</div><div class="quiz-opt" data-correct="true">B) Rotates distinct row values into columns</div><div class="quiz-opt" data-correct="false">C) Joins two DataFrames</div><div class="quiz-opt" data-correct="false">D) Transposes the entire DataFrame</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What is the difference between collect_list and collect_set?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) No difference</div><div class="quiz-opt" data-correct="true">B) collect_list keeps duplicates; collect_set removes them</div><div class="quiz-opt" data-correct="false">C) collect_set is ordered</div><div class="quiz-opt" data-correct="false">D) collect_list is deprecated</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What does rollup('year','quarter') produce?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Only year+quarter groups</div><div class="quiz-opt" data-correct="true">B) year+quarter groups, year subtotals, and grand total</div><div class="quiz-opt" data-correct="false">C) Only the grand total</div><div class="quiz-opt" data-correct="false">D) All possible subsets</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">How do you count distinct values in an aggregation?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) count('col')</div><div class="quiz-opt" data-correct="true">B) countDistinct('col')</div><div class="quiz-opt" data-correct="false">C) distinct_count('col')</div><div class="quiz-opt" data-correct="false">D) unique('col')</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: How do you apply multiple aggregations in one pass?</div><div class="answer-correct">✅ B) agg() with multiple expressions</div><div class="answer-explain">agg() accepts multiple aggregation expressions and computes them all in a single pass over the data. This is much more efficient than calling count(), then avg(), then sum() separately (each would trigger a new job). Always bundle aggregations into one agg() call.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: What does pivot() do?</div><div class="answer-correct">✅ B) Rotates distinct row values into columns</div><div class="answer-explain">pivot() transforms distinct values from a column into separate columns. It requires a groupBy first, then pivot specifies which column's values become new columns. The aggregation (sum, avg, etc.) fills the cell values. Specifying the value list avoids an extra data scan to discover distinct values.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: What is the difference between collect_list and collect_set?</div><div class="answer-correct">✅ B) collect_list keeps duplicates; collect_set removes them</div><div class="answer-explain">collect_list keeps all values including duplicates, preserving insertion order. collect_set removes duplicates and returns unique values only (order not guaranteed). Both are useful but dangerous on large groups — they materialize all values into a single array in one row.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: What does rollup('year','quarter') produce?</div><div class="answer-correct">✅ B) year+quarter groups, year subtotals, and grand total</div><div class="answer-explain">rollup('year','quarter') produces: year+quarter detail rows, year subtotals (quarter=null), and a grand total (both null). It follows a hierarchical pattern — always rolls up from right to left. Useful for financial reports with subtotals.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: How do you count distinct values in an aggregation?</div><div class="answer-correct">✅ B) countDistinct('col')</div><div class="answer-explain">countDistinct('col') counts unique non-null values per group. It's implemented as a full sort or hash within each group, making it expensive on high-cardinality columns. For approximate counts on massive data, use approx_count_distinct() which uses HyperLogLog (faster, ~2% error).</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>How would you calculate the total and average salary per department in PySpark?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use <code>groupBy('dept').agg(F.sum('salary').alias('total'), F.avg('salary').alias('avg_sal'))</code>. <strong>agg()</strong> lets you compute both metrics in a single pass, which is more efficient than calling <code>.sum()</code> and <code>.avg()</code> separately. Always alias the output columns so downstream code has predictable names.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A stakeholder wants a report showing monthly revenue as columns (Jan, Feb, Mar …) with one row per product category. How do you build this in PySpark?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use <code>groupBy('category').pivot('month', ['Jan','Feb','Mar',...]).sum('revenue')</code>. <strong>Providing the explicit list of month values</strong> is important — without it, Spark performs an extra full scan to discover distinct months, which is expensive on large tables. Missing month-category combinations will appear as <code>null</code> in the output, which is correct behaviour.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>What is the difference between rollup and cube, and when would you choose one over the other in a financial reporting pipeline?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>rollup('region','dept')</strong> produces subtotals only along the hierarchy: region+dept detail, region subtotals, and a grand total — three levels. <strong>cube('region','dept')</strong> adds a fourth level: dept-only subtotals across all regions. Choose <code>rollup</code> when your dimensions have a strict parent-child hierarchy (region contains departments) and cross-cutting dept totals are meaningless. Choose <code>cube</code> when both dimensions are independent and analysts need to slice by either one independently. Use the <code>grouping('col')</code> function inside <code>agg()</code> to add a flag that distinguishes detail rows from subtotal rows in the output.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Using sum/min/max Without Importing PySpark Version</div><p><code>from pyspark.sql.functions import sum</code> shadows Python's built-in sum(). Use <code>import pyspark.sql.functions as F</code> then <code>F.sum("col")</code>, or import as <code>spark_sum</code> to avoid conflicts.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Pivot Without Specifying Values</div><p><code>pivot("quarter")</code> without explicit values forces Spark to scan the data first to discover distinct values. With large data this is expensive. Always provide values: <code>pivot("quarter", ["Q1","Q2","Q3","Q4"])</code>.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 collect_list on Large Groups</div><p><code>collect_list("col")</code> gathers all values per group into a single array. If a group has 1M rows, that's a 1M-element array in one row — potential OOM. Only use when groups are bounded and small.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Aggregating Without Understanding Nulls</div><p><code>avg("salary")</code> silently ignores null values. If 50% of rows are null, the average is computed on only the non-null half. This may be correct or may be a bug — always check null counts before aggregating.</p></div></details>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Day 6 Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item"><strong>groupBy().agg()</strong>: Multiple aggregations in one pass — count, sum, avg, min, max, countDistinct</li>
+<li class="obj-item"><strong>collect_list/collect_set</strong>: Gather values into arrays per group (list keeps dupes, set removes them)</li>
+<li class="obj-item"><strong>pivot()</strong>: Rotates distinct row values into columns. Always specify values list for performance</li>
+<li class="obj-item"><strong>rollup()</strong>: Produces hierarchical subtotals (A+B, A, grand total)</li>
+<li class="obj-item"><strong>cube()</strong>: Produces ALL possible grouping combinations (A+B, A, B, grand total)</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table">
+<tr><th>Operation</th><th>Code</th></tr>
+<tr><td>Group + agg</td><td><code>df.groupBy("dept").agg(avg("sal"), count("*"))</code></td></tr>
+<tr><td>Count distinct</td><td><code>countDistinct("col")</code></td></tr>
+<tr><td>Collect list</td><td><code>collect_list("col")</code> (keeps duplicates)</td></tr>
+<tr><td>Collect set</td><td><code>collect_set("col")</code> (unique only)</td></tr>
+<tr><td>Pivot</td><td><code>.groupBy("a").pivot("b", vals).sum("c")</code></td></tr>
+<tr><td>Rollup</td><td><code>df.rollup("a","b").agg(...)</code> hierarchical totals</td></tr>
+<tr><td>Cube</td><td><code>df.cube("a","b").agg(...)</code> all combinations</td></tr>
+<tr><td>Round</td><td><code>round(col("x"), 2)</code></td></tr>
+<tr><td>Alias import</td><td><code>from pyspark.sql.functions import sum as spark_sum</code></td></tr>
+<tr><td>Multi-group</td><td><code>df.groupBy("a","b").agg(...)</code></td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-05.html">← Day 5</a><a class="btn btn-primary next-btn" href="day-07.html">Day 7 →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "groupBy + agg pattern?", "a": "df.groupBy('key').agg(sum('x').alias('total'), avg('y').alias('mean'))"}, {"q": "What does pivot do?", "a": "Rotates distinct values of one column into separate columns with aggregation"}, {"q": "rollup vs cube?", "a": "rollup: hierarchical subtotals (left-to-right). cube: ALL possible subtotal combinations"}, {"q": "collect_list vs collect_set?", "a": "collect_list keeps duplicates and order; collect_set deduplicates"}, {"q": "How to count distinct?", "a": "countDistinct('col') inside agg()"}, {"q": "Why alias aggregations?", "a": "Without alias, columns get auto-names like 'sum(salary)' which are hard to reference"}, {"q": "What does groupBy return?", "a": "A GroupedData object — must call agg/sum/count/etc. to get a DataFrame back"}, {"q": "How to specify pivot values?", "a": "pivot('col', ['val1','val2']) — avoids extra scan to discover distinct values"}];
+</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-12';</script>
+</body>
+</html>

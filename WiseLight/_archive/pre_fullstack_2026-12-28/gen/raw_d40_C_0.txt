@@ -1,0 +1,66 @@
+{
+  "examples": [
+    {
+      "title": "Register classes with a Component decorator factory",
+      "why": "A class decorator is a function that runs once, when the class is defined. A decorator factory is a function that returns a decorator, so you can pass settings such as a selector name and a template.",
+      "steps": [
+        "Turn on `experimentalDecorators` in `tsconfig.json`. Without it, the compiler reports an error on every `@` line.",
+        "`Component(config)` is the factory. It receives the settings and returns the real decorator, which receives the class constructor (the function that builds objects from the class).",
+        "The returned decorator stores the class and its template in a `Map` called `registry`, so other code can look them up by selector.",
+        "`@Component({ ... })` above a class calls the factory first and then applies the result to the class. Both log lines appear while the classes are being defined, before any other code runs.",
+        "`render` reads the registry, builds an instance and returns the template. An unknown selector returns a safe message."
+      ],
+      "lang": "typescript",
+      "code": "type Ctor = new (...args: any[]) => object;\n\nconst registry = new Map<string, { ctor: Ctor; template: string }>();\n\nfunction Component(config: { selector: string; template: string }) {\n  console.log(`factory called for ${config.selector}`);\n  return (constructor: Ctor): void => {\n    console.log(`decorating ${constructor.name}`);\n    registry.set(config.selector, { ctor: constructor, template: config.template });\n  };\n}\n\n@Component({ selector: \"app-hello\", template: \"<h1>Hello</h1>\" })\nclass HelloCard {}\n\n@Component({ selector: \"app-footer\", template: \"<footer>Bye</footer>\" })\nclass FooterCard {}\n\nfunction render(selector: string): string {\n  const entry = registry.get(selector);\n  if (!entry) return \"unknown component\";\n  new entry.ctor();\n  return entry.template;\n}\n\nconsole.log(render(\"app-hello\"));\nconsole.log(render(\"app-x\"));\nconsole.log([...registry.keys()].join(\", \"));",
+      "output": "factory called for app-hello\ndecorating HelloCard\nfactory called for app-footer\ndecorating FooterCard\n<h1>Hello</h1>\nunknown component\napp-hello, app-footer"
+    },
+    {
+      "title": "Wrap a method with a reusable Log decorator",
+      "why": "A method decorator receives the method's property descriptor (the object that holds the function). You can replace the function with a wrapper that adds behaviour, so you write logging once and reuse it on any method.",
+      "steps": [
+        "`Log` receives three things: the class prototype (`target`), the method name (`key`) and the `descriptor`.",
+        "`descriptor.value` is the original method. We keep it in `original` before replacing it.",
+        "The new function logs the arguments, calls the original with `original.apply(this, args)` so `this` still points at the cart, then logs the result.",
+        "Putting `@Log` on `add` and `total` changes both methods without touching their bodies.",
+        "The `Total:` line comes last because the template string calls `cart.total()` first, and that call prints its own log lines."
+      ],
+      "lang": "typescript",
+      "code": "function Log(target: object, key: string, descriptor: PropertyDescriptor): void {\n  const original = descriptor.value as (...args: unknown[]) => unknown;\n  descriptor.value = function (this: unknown, ...args: unknown[]): unknown {\n    console.log(`calling ${key} with ${JSON.stringify(args)}`);\n    const result = original.apply(this, args);\n    console.log(`${key} returned ${JSON.stringify(result)}`);\n    return result;\n  };\n}\n\nclass Cart {\n  private prices: number[] = [];\n\n  @Log\n  add(name: string, price: number): number {\n    this.prices.push(price);\n    return this.prices.length;\n  }\n\n  @Log\n  total(): number {\n    return this.prices.reduce((sum, p) => sum + p, 0);\n  }\n}\n\nconst cart = new Cart();\ncart.add(\"pen\", 2);\ncart.add(\"book\", 10.5);\nconsole.log(`Total: ${cart.total()}`);",
+      "output": "calling add with [\"pen\",2]\nadd returned 1\ncalling add with [\"book\",10.5]\nadd returned 2\ncalling total with []\ntotal returned 12.5\nTotal: 12.5"
+    },
+    {
+      "title": "Validate fields with a property decorator",
+      "why": "A property decorator cannot change a value on its own, but it can record information about a field. Later, a plain function reads that record and checks the object. This is how many form libraries describe their rules.",
+      "steps": [
+        "`MinLength(min)` is a factory. The decorator it returns receives the class prototype and the field name.",
+        "It stores the rule in `rules`, a `Map` keyed by class name, then by field name.",
+        "The decorator runs once per field when the class is defined, not once per object.",
+        "`validate` looks up the rules for the object's class, reads each field with `Reflect.get`, and collects an error message for each field that is too short.",
+        "The program fixes one field at a time and validates again, so you can watch the messages change."
+      ],
+      "lang": "typescript",
+      "code": "const rules = new Map<string, Map<string, number>>();\n\nfunction MinLength(min: number) {\n  return (target: object, key: string): void => {\n    const cls = target.constructor.name;\n    const fields = rules.get(cls) ?? new Map<string, number>();\n    fields.set(key, min);\n    rules.set(cls, fields);\n  };\n}\n\nfunction validate(obj: object): string[] {\n  const errors: string[] = [];\n  const fields = rules.get(obj.constructor.name);\n  if (!fields) return errors;\n  for (const [key, min] of fields) {\n    const value = Reflect.get(obj, key) as unknown;\n    if (typeof value !== \"string\" || value.length < min) {\n      errors.push(`${key} needs at least ${min} characters`);\n    }\n  }\n  return errors;\n}\n\nclass SignUp {\n  @MinLength(3) username = \"\";\n  @MinLength(8) password = \"\";\n}\n\nconst signup = new SignUp();\nsignup.username = \"al\";\nsignup.password = \"secret123\";\nconsole.log(validate(signup).join(\"; \") || \"valid\");\n\nsignup.username = \"alice\";\nconsole.log(validate(signup).join(\"; \") || \"valid\");\n\nsignup.password = \"abc\";\nconsole.log(validate(signup).join(\"; \") || \"valid\");",
+      "output": "username needs at least 3 characters\nvalid\npassword needs at least 8 characters"
+    }
+  ],
+  "tryit": {
+    "title": "Stack decorators and watch the order",
+    "intro": "A `Shop` class uses two `Log` decorators, a `Validate` method decorator and a `NotEmpty` parameter decorator on one method. Read the console from the top: first the lines that show evaluation, then the lines that show execution.",
+    "code": "const requiredParams = new Map<string, number[]>();\n\nfunction NotEmpty(target: object, key: string | symbol, index: number): void {\n  const id = `${target.constructor.name}.${String(key)}`;\n  const list = requiredParams.get(id) ?? [];\n  list.push(index);\n  requiredParams.set(id, list);\n  console.log(`param decorator: ${id} arg ${index}`);\n}\n\nfunction Validate(target: object, key: string, descriptor: PropertyDescriptor): void {\n  console.log(`method decorator: Validate on ${key}`);\n  const original = descriptor.value as (...args: unknown[]) => unknown;\n  const id = `${target.constructor.name}.${key}`;\n  descriptor.value = function (this: unknown, ...args: unknown[]): unknown {\n    for (const index of requiredParams.get(id) ?? []) {\n      const value = args[index];\n      if (value === undefined || value === null || value === \"\") {\n        throw new Error(`${key}: argument ${index} is required`);\n      }\n    }\n    return original.apply(this, args);\n  };\n}\n\nfunction Log(label: string) {\n  console.log(`evaluate Log(${label})`);\n  return function (target: object, key: string, descriptor: PropertyDescriptor): void {\n    console.log(`apply Log(${label})`);\n    const original = descriptor.value as (...args: unknown[]) => unknown;\n    descriptor.value = function (this: unknown, ...args: unknown[]): unknown {\n      console.log(`[${label}] ${key} called`);\n      return original.apply(this, args);\n    };\n  };\n}\n\nclass Shop {\n  @Log(\"outer\")\n  @Log(\"inner\")\n  @Validate\n  order(@NotEmpty item: string, qty: number): string {\n    return `${qty} x ${item}`;\n  }\n}\n\nconst shop = new Shop();\nconsole.log(shop.order(\"tea\", 2));\ntry {\n  shop.order(\"\", 1);\n} catch (e) {\n  console.log(e instanceof Error ? e.message : String(e));\n}",
+    "tsconfig": { "experimentalDecorators": true },
+    "expect": "2 x tea",
+    "try_next": [
+      {
+        "text": "Add `@NotEmpty` to the `qty` parameter too. Parameter decorators run from the last parameter to the first, so a new line `param decorator: Shop.order arg 1` appears before the `arg 0` line.",
+        "pane": "code",
+        "code": "const requiredParams = new Map<string, number[]>();\n\nfunction NotEmpty(target: object, key: string | symbol, index: number): void {\n  const id = `${target.constructor.name}.${String(key)}`;\n  const list = requiredParams.get(id) ?? [];\n  list.push(index);\n  requiredParams.set(id, list);\n  console.log(`param decorator: ${id} arg ${index}`);\n}\n\nfunction Validate(target: object, key: string, descriptor: PropertyDescriptor): void {\n  console.log(`method decorator: Validate on ${key}`);\n  const original = descriptor.value as (...args: unknown[]) => unknown;\n  const id = `${target.constructor.name}.${key}`;\n  descriptor.value = function (this: unknown, ...args: unknown[]): unknown {\n    for (const index of requiredParams.get(id) ?? []) {\n      const value = args[index];\n      if (value === undefined || value === null || value === \"\") {\n        throw new Error(`${key}: argument ${index} is required`);\n      }\n    }\n    return original.apply(this, args);\n  };\n}\n\nfunction Log(label: string) {\n  console.log(`evaluate Log(${label})`);\n  return function (target: object, key: string, descriptor: PropertyDescriptor): void {\n    console.log(`apply Log(${label})`);\n    const original = descriptor.value as (...args: unknown[]) => unknown;\n    descriptor.value = function (this: unknown, ...args: unknown[]): unknown {\n      console.log(`[${label}] ${key} called`);\n      return original.apply(this, args);\n    };\n  };\n}\n\nclass Shop {\n  @Log(\"outer\")\n  @Log(\"inner\")\n  @Validate\n  order(@NotEmpty item: string, @NotEmpty qty: number): string {\n    return `${qty} x ${item}`;\n  }\n}\n\nconst shop = new Shop();\nconsole.log(shop.order(\"tea\", 2));\ntry {\n  shop.order(\"\", 1);\n} catch (e) {\n  console.log(e instanceof Error ? e.message : String(e));\n}",
+        "expect": "param decorator: Shop.order arg 1"
+      },
+      {
+        "text": "Change `@Log(\"outer\")` to `@Log(5)`. The factory expects a string label, so the compiler stops the run with a type error, code TS2345.",
+        "pane": "code",
+        "code": "const requiredParams = new Map<string, number[]>();\n\nfunction NotEmpty(target: object, key: string | symbol, index: number): void {\n  const id = `${target.constructor.name}.${String(key)}`;\n  const list = requiredParams.get(id) ?? [];\n  list.push(index);\n  requiredParams.set(id, list);\n  console.log(`param decorator: ${id} arg ${index}`);\n}\n\nfunction Validate(target: object, key: string, descriptor: PropertyDescriptor): void {\n  console.log(`method decorator: Validate on ${key}`);\n  const original = descriptor.value as (...args: unknown[]) => unknown;\n  const id = `${target.constructor.name}.${key}`;\n  descriptor.value = function (this: unknown, ...args: unknown[]): unknown {\n    for (const index of requiredParams.get(id) ?? []) {\n      const value = args[index];\n      if (value === undefined || value === null || value === \"\") {\n        throw new Error(`${key}: argument ${index} is required`);\n      }\n    }\n    return original.apply(this, args);\n  };\n}\n\nfunction Log(label: string) {\n  console.log(`evaluate Log(${label})`);\n  return function (target: object, key: string, descriptor: PropertyDescriptor): void {\n    console.log(`apply Log(${label})`);\n    const original = descriptor.value as (...args: unknown[]) => unknown;\n    descriptor.value = function (this: unknown, ...args: unknown[]): unknown {\n      console.log(`[${label}] ${key} called`);\n      return original.apply(this, args);\n    };\n  };\n}\n\nclass Shop {\n  @Log(5)\n  @Log(\"inner\")\n  @Validate\n  order(@NotEmpty item: string, qty: number): string {\n    return `${qty} x ${item}`;\n  }\n}\n\nconst shop = new Shop();\nconsole.log(shop.order(\"tea\", 2));\ntry {\n  shop.order(\"\", 1);\n} catch (e) {\n  console.log(e instanceof Error ? e.message : String(e));\n}",
+        "expect": "TS2345"
+      },
+      {
+        "text": "Add a class decorator `@Announce` above `class Shop`. It runs after all the method and parameter decorators, so `class decor

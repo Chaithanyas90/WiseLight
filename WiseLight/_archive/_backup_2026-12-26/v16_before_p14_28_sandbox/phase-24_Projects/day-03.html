@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 24 Day 3 — Batch Pipeline — Deploy &amp; Test | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 24 — End-to-End Projects</a><span class="sep">›</span><span class="current">Day 3</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-03" data-phase="phase-24" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 3 of 18</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 3 — Batch Pipeline — Deploy &amp; Test</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">CI/CD, Docker, data quality checks, monitoring, documentation, and GitHub repo</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A pipeline that only runs on your laptop is not a pipeline — it is a script. This lesson shows you how to package, test, deploy, and monitor your batch pipeline so it runs reliably in production for anyone on your team.</p><p class="wl-bigidea"><strong>Big idea:</strong> Wrap your pipeline in Docker, guard every deployment with automated tests, and watch it in production with alerts.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🐳</span><div class="obj-text"><strong>Containerize pipeline components with Docker</strong>Docker makes your pipeline run the same way on every machine, removing 'works on my laptop' problems.</div></div>
+<div class="obj-item"><span class="obj-icon">⚙️</span><div class="obj-text"><strong>Automate testing and deployment with GitHub Actions</strong>A CI/CD workflow catches bugs before they reach production by running lint, tests, and deploys automatically on every push.</div></div>
+<div class="obj-item"><span class="obj-icon">🧪</span><div class="obj-text"><strong>Write unit and integration tests for the pipeline</strong>Tests prove each transform is correct in isolation and that the full pipeline produces the right output end-to-end.</div></div>
+<div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Configure monitoring, alerts, and documentation</strong>Monitoring tells you when something breaks before users notice, and good documentation lets anyone else operate the pipeline.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🐳 Docker: Reproducible Pipeline Environments</div><p>Ever cooked a recipe at a friend's place and it came out differently because their oven runs hot and their pans are odd? Pipelines have the same problem. Your laptop, the test server and production all have slightly different setups.</p><p>Docker fixes this by packing your code, your Python version and your libraries into one portable box called a container. A data engineer cares because the pipeline then runs in an identical environment everywhere.</p><ol class="wl-steps"><li>Start from an existing base image, which gives you the operating system and runtime you build on.</li><li>Copy your own code into the image.</li><li>Install the dependencies listed in <code>requirements.txt</code>.</li><li>Set the default startup command so the container knows what to run when it starts.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">dockerfile · syntax</span><button class="code-copy">📋 Copy</button></div><pre>FROM base_image:version          # start from an existing image
+COPY source_path /app/           # add your code
+RUN pip install -r requirements.txt  # install dependencies
+CMD ["python", "entrypoint.py"] # default startup command</pre></div>
+<ul class="wl-points"><li><strong>Container</strong>: think of a sealed lunchbox holding your code, its runtime and its config. Open it on any machine and the contents behave the same.</li><li><strong>Dockerfile</strong>: this is just a plain-text file of instructions, a recipe. When you build it, the result is a container image.</li><li><strong>One container per concern</strong>: your Spark job typically gets its own container. Airflow is bigger and usually needs several, such as a scheduler, a webserver and a worker.</li><li><strong>Ship the image</strong>: when you deploy to staging or production, send the finished image, not raw source files.</li><li><strong>Identical environments</strong>: if every machine runs the same image, the classic 'works on my machine' failure goes away.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Picture the Dockerfile as a recipe, the image as the baked loaf, and a running container as a slice you eat. Every slice from the same recipe tastes the same. The analogy stops working because a slice of bread can't run code, while a container can.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ CI/CD: Automated Quality Gates</div><p>Imagine a bakery where every tray passes through inspection stations before it reaches the shop window. If one station rejects it, the tray goes no further. CI/CD works like that for your code.</p><p>Instead of copying files to a server by hand, which is risky, an automated line tests each change and deploys it only if it passes. You get fewer surprises in production.</p><ol class="wl-steps"><li>Lint: check the code style with <code>flake8</code> so silly mistakes are caught fast.</li><li>Unit test: run <code>pytest</code> on the individual transform functions.</li><li>Build: create the container image with <code>docker build</code>.</li><li>Deploy to staging, then run the integration tests on sample data to check the pieces work together.</li><li>Deploy to production, but only after every earlier gate has passed.</li><li>Smoke test: run a quick sanity check that production is alive.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre># .github/workflows/pipeline.yml
+on: [push]
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: lint
+        run: flake8 src/          # check code style
+      - name: unit-test
+        run: pytest tests/unit/   # test transform functions
+      - name: build
+        run: docker build -t image_name .  # build container
+      - name: deploy-staging
+        run: deploy_script staging  # push to staging env
+      - name: integration-test
+        run: pytest tests/integration/
+      - name: deploy-production
+        run: deploy_script production  # only if all steps pass
+      - name: smoke-test
+        run: pytest tests/smoke/</pre></div>
+<ul class="wl-points"><li><strong>Continuous Integration</strong>: every code change gets tested automatically before it is merged, so problems show up early.</li><li><strong>Continuous Delivery</strong>: code that passes is packaged and deployed to an environment without anyone doing it by hand.</li><li><strong>GitHub Actions</strong>: this is the CI/CD automation service built into GitHub. It is free for public repos, and private repos get a limited free tier. Your workflow files live in <code>.github/workflows/</code>.</li><li><strong>Quality gate</strong>: each step must pass before the next one runs. If a step fails, the pipeline stops immediately and nothing after it runs.</li><li><strong>Standard sequence</strong>: lint, unit test, build, deploy staging, integration test, deploy production, smoke test.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Step</th><th>Tool</th><th>Purpose</th></tr><tr><td>Lint</td><td><code>flake8</code></td><td>Catch code-style errors fast</td></tr><tr><td>Unit test</td><td><code>pytest</code></td><td>Verify individual transform functions</td></tr><tr><td>Build</td><td><code>docker build</code></td><td>Create the container image</td></tr><tr><td>Deploy staging</td><td>deploy script</td><td>Push DAGs and Spark jobs to staging</td></tr><tr><td>Integration test</td><td><code>pytest</code></td><td>Test components together on sample data</td></tr><tr><td>Deploy production</td><td>deploy script</td><td>Release only after all gates pass</td></tr><tr><td>Smoke test</td><td><code>pytest</code></td><td>Quick sanity check that production is alive</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>It is tempting to skip the staging integration test to save a few minutes. Don't. A broken pipeline then reaches production, where failures cost more and stakeholders can see them.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🧪 Testing Pyramid: Three Layers</div><p>Think of checking a car before a road trip. You glance at each part quickly and often, and you do the full test drive only once or twice. Testing a pipeline follows the same idea.</p><p>The testing pyramid has three layers: unit, integration and end-to-end. Most of your tests sit at the cheapest, fastest layer at the bottom, which keeps feedback quick.</p>
+<ul class="wl-points"><li><strong>Unit tests (20–50)</strong>: each one checks a single function using a tiny DataFrame of 5–10 rows. They finish in seconds, and you aim for 80% code coverage.</li><li><strong>Cover three cases per unit test</strong>: the happy path, edge cases (nulls, duplicates, empty input) and error cases.</li><li><strong>Integration tests (5–10)</strong>: these check that several parts work together. A good example is running the full bronze-to-silver transform on a realistic sample file.</li><li><strong>End-to-end tests (1–2)</strong>: trigger the whole DAG on staging, then assert that the gold table holds the aggregated values you expect.</li><li><strong>Data quality tests</strong>: Great Expectations lets you write expectations like 'order_id is never null' and run them as checkpoints inside the pipeline.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Layer</th><th>Count</th><th>Speed</th><th>What it catches</th></tr><tr><td>Unit</td><td>20–50</td><td>Seconds</td><td>Bugs in individual transform functions</td></tr><tr><td>Integration</td><td>5–10</td><td>Minutes</td><td>Wiring mistakes between components</td></tr><tr><td>End-to-end</td><td>1–2</td><td>Slow</td><td>Full pipeline failures on staging</td></tr><tr><td>Data quality</td><td>Many</td><td>Varies</td><td>Bad data reaching a pipeline layer</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you flip the pyramid and write many slow end-to-end tests with few unit tests, CI becomes slow and fragile. Keep the base wide with plenty of unit tests, and keep end-to-end tests few.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📡 Monitoring and Alerting in Production</div><p>A delivery company tracks its vans all day and calls the driver when one is running late. Monitoring and alerting do that for your pipeline.</p><p>Monitoring keeps measuring the key signals. Alerting notifies a person when a signal crosses a threshold, ideally before an SLA is breached.</p>
+<ul class="wl-points"><li><strong>Freshness</strong>: were the gold tables updated by the agreed time, for example 6 AM? If not, the dashboards downstream show stale numbers.</li><li><strong>Volume</strong>: are the row counts in the expected range? A sudden drop often means an upstream feed quietly failed.</li><li><strong>Quality</strong>: are your Great Expectations checkpoints passing? A failing one means bad data reached a layer.</li><li><strong>Cost</strong>: is the Spark cluster spending within budget? Runaway jobs can multiply your cloud costs overnight.</li><li><strong>Common tools</strong>: Datadog, CloudWatch (AWS), or Grafana with a cloud metrics source.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Signal</th><th>Example threshold</th><th>Risk if missed</th></tr><tr><td>Freshness</td><td>Pipeline not started by 5:30 AM (SLA 6 AM)</td><td>Stale dashboards for business users</td></tr><tr><td>Volume</td><td>Row count drops &gt;20% vs. yesterday</td><td>Silent upstream feed failure</td></tr><tr><td>Quality</td><td>Any Great Expectations checkpoint fails</td><td>Bad data in gold layer</td></tr><tr><td>Cost</td><td>Cluster spend exceeds daily budget</td><td>Unexpected cloud bill spike</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>An alert that fires after the SLA is already missed comes too late. Set thresholds that leave you time to act, for example an alert 30 minutes before the deadline.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📝 Documentation: README, ADRs, Runbooks</div><p>Imagine inheriting a pipeline at 2 AM with no notes and nobody to ask. Nobody wants that night. Good documentation prevents it.</p><p>Three documents cover the whole life of a pipeline: a README for setup, ADRs for design decisions, and a runbook for incident response.</p>
+<ul class="wl-points"><li><strong>README</strong>: it gives an overview, an architecture diagram, setup steps, and how to run the pipeline and tests locally. A new engineer should be productive within 30 minutes.</li><li><strong>ADRs (Architecture Decision Records)</strong>: short documents recording why each technology was chosen. They stop future teams from re-litigating settled decisions.</li><li><strong>Runbook</strong>: for every known failure, write down the symptom, the likely cause, the fix and the rollback procedure.</li><li><strong>Runbook value</strong>: with it, a 2 AM incident can become a 10-minute resolution instead of a 2-hour investigation.</li><li><strong>A pipeline no one else can operate</strong>: that is a liability for the team. Treat documentation as part of what you deliver, not an afterthought.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Document</th><th>Audience</th><th>Key contents</th></tr><tr><td>README</td><td>New engineers</td><td>Overview, architecture diagram, setup, local run, test commands</td></tr><tr><td>ADR</td><td>Future engineers</td><td>Decision made, alternatives considered, reason for choice</td></tr><tr><td>Runbook</td><td>On-call engineers</td><td>Symptom, likely cause, fix steps, rollback procedure</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Write the runbook entry right after you fix a production incident. The cause and the fix are still fresh in your head, and the next engineer on call at 2 AM will be glad you did.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Docker</dt><dd>A tool that packages code and its dependencies into a portable container so it runs identically on any machine.</dd><dt>CI/CD</dt><dd>Continuous Integration and Continuous Delivery: automatically test and deploy code on every change to catch bugs early.</dd><dt>GitHub Actions</dt><dd>A free automation service inside GitHub that runs workflows (lint, test, deploy) triggered by code pushes or pull requests.</dd><dt>Quality gate</dt><dd>An automated check in a CI/CD pipeline that must pass before the next step runs, preventing broken code from reaching production.</dd><dt>Great Expectations</dt><dd>A Python library for writing and running data quality rules (expectations) that validate data at each pipeline stage.</dd><dt>SLA (Service Level Agreement)</dt><dd>A committed deadline or standard — for example, gold tables must be ready by 6 AM — that the pipeline must meet.</dd><dt>Runbook</dt><dd>A written guide listing common pipeline failures, their causes, step-by-step fixes, and rollback procedures for on-call engineers.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgb108eat dgb108ead" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgb108eat">CI/CD Pipeline Flow</title><desc id="dgb108ead">Every code push travels through automated quality gates before reaching production, with monitoring watching the live pipeline afterward.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Push / PR</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Trigger on main or</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">develop</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Lint + Test</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">flake8, pytest,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">coverage</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Staging Deploy</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Integration test on</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">sample data</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Prod + Monitor</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Freshness, volume,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">cost alerts</text></g></svg><figcaption><strong>CI/CD Pipeline Flow.</strong> Every code push travels through automated quality gates before reaching production, with monitoring watching the live pipeline afterward.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────── Batch Pipeline — Deploy &amp; Test ───────────────────────┐
+│                                                                │
+│  CI/CD Pipeline (GitHub Actions)                               │
+│  ┌─────────────────────────────────────────────────────────┐  │
+│  │  Push → Lint → Test → Build → Deploy-Staging → Test →   │  │
+│  │  Deploy-Prod → Smoke-Test → Monitor                      │  │
+│  └─────────────────────────────────────────────────────────┘  │
+│                                                                │
+│  Testing Pyramid:                                              │
+│  ┌──────────────────────────────────────┐                     │
+│  │         E2E (1-2 tests)              │  Slow, expensive    │
+│  │     ┌──────────────────────┐         │                     │
+│  │     │ Integration (5-10)   │         │  Medium             │
+│  │     │  ┌──────────────┐    │         │                     │
+│  │     │  │ Unit (20-50) │    │         │  Fast, cheap        │
+│  │     │  └──────────────┘    │         │                     │
+│  │     └──────────────────────┘         │                     │
+│  └──────────────────────────────────────┘                     │
+│                                                                │
+│  Monitoring (post-deploy):                                     │
+│  ├── Freshness: gold tables updated by 6 AM? (SLA)            │
+│  ├── Volume: row counts within expected range?                 │
+│  ├── Quality: GE checkpoints passing?                          │
+│  └── Cost: Spark cluster DBUs within budget?                   │
+└────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does the CI/CD workflow deploy to staging before deploying to production?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Staging is a safe copy of production where integration tests can run against realistic data. Any failure there is caught before real users or downstream dashboards are affected, so only verified code reaches production.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This GitHub Actions workflow file shows the full CI/CD sequence for a data pipeline — from a code push all the way to a production deploy. It demonstrates how quality gates (test must pass before deploy) and branch rules (staging from develop, production from main) are enforced automatically.</p><ol class="wl-steps"><li>The 'test' job checks out the code, installs dependencies, runs pytest with coverage, and lints with flake8 — any failure stops the pipeline here.</li><li>The 'deploy-staging' job runs only when the 'test' job passes AND the branch is 'develop'; it syncs DAGs and Spark jobs to staging S3 buckets, then triggers the Airflow pipeline with a test date.</li><li>The 'deploy-prod' job runs only when 'test' passes AND the branch is 'main', syncing the same artifacts to production buckets — the branch rule is the gate between staging and production.</li></ol></div><div class="code-block"><div class="code-header"><span>GitHub Actions CI/CD</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># .github/workflows/pipeline-ci.yml
+name: Pipeline CI/CD
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install -r requirements.txt
+      - run: python -m pytest tests/ -v --cov=spark_jobs
+      - run: python -m flake8 spark_jobs/ dags/
+
+  deploy-staging:
+    needs: test
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          # Deploy DAGs to staging Airflow
+          aws s3 sync dags/ s3://airflow-staging/dags/
+          # Deploy Spark jobs
+          aws s3 sync spark_jobs/ s3://spark-staging/jobs/
+      - run: |
+          # Run integration test on staging
+          airflow dags trigger ecommerce_daily_pipeline             --conf '{"env": "staging", "date": "2024-01-15"}'
+
+  deploy-prod:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          aws s3 sync dags/ s3://airflow-prod/dags/
+          aws s3 sync spark_jobs/ s3://spark-prod/jobs/</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This pytest file shows how to write unit tests for PySpark transform functions using a local SparkSession. It demonstrates the three types of assertions a data engineer needs: row count (deduplication worked), filter correctness (invalid rows removed), and schema/type correctness (amount cast to decimal).</p><ol class="wl-steps"><li>A session-scoped 'spark' fixture creates a local SparkSession once for all tests, keeping the test suite fast.</li><li>Each test builds a tiny hand-crafted DataFrame (3 rows) that includes the specific edge case being tested — duplicates, negative amounts, or null IDs.</li><li>The transform function is called on that DataFrame and the result is asserted: count, filtered rows, or the data type of a column.</li><li>Covering nulls, negatives, and type casting in separate focused tests makes it easy to pinpoint exactly which rule broke when a test fails.</li></ol></div><div class="code-block"><div class="code-header"><span>Unit Tests (pytest)</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># tests/test_transforms.py
+import pytest
+from pyspark.sql import SparkSession
+from spark_jobs.silver_transform import clean_orders, deduplicate
+
+@pytest.fixture(scope="session")
+def spark():
+    return SparkSession.builder.master("local[2]").getOrCreate()
+
+def test_deduplicate_removes_duplicates(spark):
+    data = [("o1", 100), ("o1", 100), ("o2", 200)]
+    df = spark.createDataFrame(data, ["order_id", "amount"])
+    result = deduplicate(df, "order_id")
+    assert result.count() == 2
+
+def test_clean_orders_filters_invalid(spark):
+    data = [("o1", 100, "2024-01-01"), ("o2", -50, "2024-01-01"),
+            (None, 100, "2024-01-01")]
+    df = spark.createDataFrame(data, ["order_id", "amount", "date"])
+    result = clean_orders(df)
+    assert result.count() == 1  # Only o1 is valid
+
+def test_clean_orders_casts_types(spark):
+    data = [("o1", "99.99", "2024-01-01")]
+    df = spark.createDataFrame(data, ["order_id", "amount", "date"])
+    result = clean_orders(df)
+    assert result.schema["amount"].dataType.simpleString() == "decimal(12,2)"</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate a CI/CD Quality Gate Pipeline</h3><p>This simulation models the CI/CD quality gate sequence: lint, unit test, data quality check, and deploy. It is a faithful simulation — real CI/CD runs in GitHub Actions, not Python — but the logic of gates, pass/fail propagation, and stage skipping is identical. Change the values in the PIPELINE_CONFIG dict to simulate failures at different stages.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: CI/CD quality gate pipeline for a batch data pipeline
+# Real CI/CD runs in GitHub Actions; this models the gate logic faithfully.
+import random
+import time
+
+random.seed(42)  # deterministic output
+
+# --- Configuration: set any stage to False to simulate a failure ---
+PIPELINE_CONFIG = {
+    "lint_passes":        True,
+    "unit_tests_pass":    True,
+    "data_quality_pass":  True,
+    "staging_deploy_ok":  True,
+    "integration_pass":   True,
+}
+
+def run_stage(name, passes, duration_ms=200):
+    """Simulate one CI/CD stage. Returns True if it passed."""
+    print(f"  Running: {name} ...", end=" ")
+    time.sleep(duration_ms / 1000)  # simulate work
+    if passes:
+        print("PASSED")
+        return True
+    else:
+        print("FAILED  &lt;-- pipeline stopped here")
+        return False
+
+def simulate_cicd(config):
+    print("=" * 50)
+    print("CI/CD Pipeline — Batch Pipeline Deploy &amp; Test")
+    print("=" * 50)
+
+    stages = [
+        ("1. Lint (flake8)",            config["lint_passes"]),
+        ("2. Unit Tests (pytest)",       config["unit_tests_pass"]),
+        ("3. Data Quality Check (GE)",   config["data_quality_pass"]),
+        ("4. Deploy to Staging",         config["staging_deploy_ok"]),
+        ("5. Integration Test (staging)",config["integration_pass"]),
+    ]
+
+    for name, passes in stages:
+        ok = run_stage(name, passes)
+        if not ok:
+            print()
+            print("Pipeline BLOCKED. Fix the failure above before deploying to production.")
+            return
+
+    print()
+    print("All gates passed. Deploying to PRODUCTION ...")
+    print("  Syncing DAGs  -&gt; s3://airflow-prod/dags/   OK")
+    print("  Syncing jobs  -&gt; s3://spark-prod/jobs/     OK")
+    print("  Smoke test    -&gt; gold tables reachable      OK")
+    print()
+    print("Deployment complete. Monitoring is now active:")
+    metrics = {
+        "Freshness (gold updated by 6 AM)": "OK",
+        "Row count (orders today)": f"{random.randint(48000, 52000):,} rows — within range",
+        "Data quality score": "98.7 %",
+        "Spark cluster cost": "$12.40 — within budget",
+    }
+    for metric, value in metrics.items():
+        print(f"  {metric}: {value}")
+    print("=" * 50)
+
+simulate_cicd(PIPELINE_CONFIG)</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set `data_quality_pass` to `False` and observe how the pipeline blocks before staging deploy.</li><li>Set `lint_passes` to `False` and notice every downstream stage is skipped immediately.</li><li>Set all values to `True` and change `random.seed(42)` to see different row count metrics.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Steps</div>
+<div class="card mb-12"><div class="card-title">Step 1: Write Unit Tests</div><p>Test each transform function independently: deduplicate, clean, join, aggregate. Use small DataFrames (5-10 rows). Cover: happy path, edge cases (nulls, dupes, empty), error cases. Target: 80%+ coverage.</p></div>
+<div class="card mb-12"><div class="card-title">Step 2: Set Up CI/CD</div><p>Create GitHub Actions workflow: lint (flake8) → test (pytest) → deploy (S3 sync). Configure: staging deploys from develop branch, production from main. Add Slack notification on deploy.</p></div>
+<div class="card mb-12"><div class="card-title">Step 3: Deploy to Staging</div><p>Deploy to staging environment. Run full pipeline with test data. Verify: all tasks succeed, data quality checks pass, gold tables contain expected metrics. Fix any issues before production.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Step 4: Production Monitoring</div><p>Set up monitoring: Airflow SLA miss alerts, data freshness checks (cron: verify gold updated by 6 AM), row count anomaly detection, cost tracking. Create runbook for common failures.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Stretch 1: Canary Deployments</div><p>Deploy new version to process 10% of data first. Compare output to previous version. Auto-rollback if metrics diverge by &gt;5%. Only promote to 100% after canary passes.</p></div><div class="card mb-12"><div class="card-title">Stretch 2: Cost Dashboard</div><p>Build a cost monitoring dashboard: daily Spark DBU usage, S3 storage growth, Airflow compute hours. Set alerts at $400/month (80% budget). Auto-terminate idle clusters.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">CI/CD for data pipelines should:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Skip testing</div><div class="quiz-opt" data-correct="true">B) Lint, test, and validate before deploying to production</div><div class="quiz-opt" data-correct="false">C) Deploy directly</div><div class="quiz-opt" data-correct="false">D) Only test manually</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Integration tests validate:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Syntax only</div><div class="quiz-opt" data-correct="true">B) End-to-end pipeline correctness with realistic sample data</div><div class="quiz-opt" data-correct="false">C) Just imports</div><div class="quiz-opt" data-correct="false">D) Only SQL</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Monitoring should alert before:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Never</div><div class="quiz-opt" data-correct="true">B) SLA breach is imminent (proactive, not reactive)</div><div class="quiz-opt" data-correct="false">C) After outage only</div><div class="quiz-opt" data-correct="false">D) Monthly review</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">A professional README includes:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Code only</div><div class="quiz-opt" data-correct="true">B) Overview, architecture, setup, usage, testing instructions, and diagrams</div><div class="quiz-opt" data-correct="false">C) Just title</div><div class="quiz-opt" data-correct="false">D) License only</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Docker in this project:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Optional</div><div class="quiz-opt" data-correct="true">B) Containerizes components for reproducible deployment across environments</div><div class="quiz-opt" data-correct="false">C) Slows things</div><div class="quiz-opt" data-correct="false">D) Is overkill</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: CI/CD for data pipelines should:</div><div class="answer-correct">✅ B) Lint, test, and validate before deploying to production</div><div class="answer-explain">Option B is correct because CI/CD exists specifically to automate the quality checks — lint, test, and validation — that prevent broken code from reaching production. Deploying directly (option C) skips all safety nets and is the exact anti-pattern CI/CD is designed to replace.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Integration tests validate:</div><div class="answer-correct">✅ B) End-to-end pipeline correctness with realistic sample data</div><div class="answer-explain">Option B is correct because integration tests exercise multiple components together with realistic sample data, verifying that the full pipeline produces the right output end-to-end. Checking syntax only (option A) is what a linter does, not an integration test.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Monitoring should alert before:</div><div class="answer-correct">✅ B) SLA breach is imminent (proactive, not reactive)</div><div class="answer-explain">Option B is correct because proactive alerting gives engineers time to intervene before the SLA deadline is missed. Alerting only after an outage (option C) is reactive and means users have already been affected by the time anyone acts.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: A professional README includes:</div><div class="answer-correct">✅ B) Overview, architecture, setup, usage, testing instructions, and diagrams</div><div class="answer-explain">Option B is correct because a professional README must give a new engineer everything they need: an overview of what the pipeline does, an architecture diagram, setup steps, usage instructions, and how to run tests. A title alone (option C) tells a reader almost nothing useful.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Docker in this project:</div><div class="answer-correct">✅ B) Containerizes components for reproducible deployment across environments</div><div class="answer-explain">Option B is correct because Docker containers bundle the code with its exact runtime environment, so the pipeline behaves identically in development, staging, and production. Calling it optional (option A) ignores the real problem Docker solves: environment drift between machines.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain your design<span class="iq-arrow">▶</span></div><div class="iq-body">Walk through architecture decisions.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Trade-offs?<span class="iq-arrow">▶</span></div><div class="iq-body">Alternatives considered and why rejected.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Scale &amp; failure?<span class="iq-arrow">▶</span></div><div class="iq-body">How would you handle 10x load or region failure?</div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Mistake 1</div><p>Common pitfall.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 2</div><p>Anti-pattern.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 3</div><p>Oversight.</p></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Testing pyramid: many unit tests (transforms), fewer integration tests (DAG runs), minimal E2E tests (full pipeline)</li><li class="obj-item">CI/CD: push → lint → test → deploy-staging → verify → deploy-prod via GitHub Actions</li><li class="obj-item">Monitoring covers: freshness SLA (updated by 6 AM), volume anomalies, quality checkpoints, and cost tracking</li><li class="obj-item">Runbooks document: common failures, troubleshooting steps, rollback procedures, escalation paths</li><li class="obj-item">Project deliverable: working pipeline + tests + CI/CD + monitoring = production-ready portfolio piece</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Action</th><th>Command / Tool</th></tr><tr><td>Run tests</td><td>pytest tests/ -v --cov</td></tr><tr><td>Lint code</td><td>flake8 spark_jobs/ dags/</td></tr><tr><td>Deploy DAGs</td><td>aws s3 sync dags/ s3://airflow/dags/</td></tr><tr><td>Trigger DAG</td><td>airflow dags trigger dag_id</td></tr><tr><td>Check SLA</td><td>airflow dags list-runs --state failed</td></tr><tr><td>Rollback</td><td>git revert + redeploy previous version</td></tr><tr><td>Monitor freshness</td><td>Query max(_processed_at) vs SLA time</td></tr><tr><td>Cost check</td><td>Cloud billing API + threshold alert</td></tr><tr><td>Smoke test</td><td>Verify gold table row count &gt; 0</td></tr><tr><td>Load test</td><td>Run with 10x data volume in staging</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Unit: test transform functions with small DataFrames. Integration: run DAG on fixture data, verify output schema/counts. E2E: full staging run with real-like data. Quality: Great Expectations at each layer boundary. All in CI." data-front="Testing strategy for data pipelines?"></div>
+<div class="fc-item" data-back="Freshness: gold tables updated within SLA. Volume: row counts in expected range (alert on &gt;30% deviation). Quality: GE checkpoints passing. Cost: daily compute/storage within budget. Latency: pipeline duration trending." data-front="What to monitor in production pipelines?"></div>
+<div class="fc-item" data-back="CI: lint + unit test + build on every PR. CD: deploy to staging on develop merge, run integration tests, deploy to production on main merge. Never deploy untested code. Include rollback procedure." data-front="CI/CD for data pipelines?"></div>
+<div class="fc-item" data-back="For each failure mode: symptoms (what alert fires), diagnosis (what to check), resolution (exact steps), prevention (how to avoid next time). Keep runbooks in repo, link from alerts. Update after every incident." data-front="How to write a project runbook?"></div>
+<div class="fc-item" data-back="Code + tests + CI/CD + documentation + monitoring = complete. Missing any one makes it look unfinished. Hiring managers check: does it run? Is it tested? Is it documented? Could I maintain this?" data-front="What makes a complete portfolio project?"></div>
+<div class="fc-item" data-back="Staging: same infra, smaller data, safe to break. Test: full pipeline runs, output correctness, error handling. Only promote to prod after staging passes all checks. Keep staging data realistic (subset of prod)." data-front="Staging vs production deployment?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-02.html">← Day 2</a><a class="btn btn-primary next-btn" href="day-04.html">Day 4 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "CI/CD stages?", "a": "Lint → Unit test → Integration test → Build → Deploy to staging → Deploy to prod"}, {"q": "Testing pyramid for DE?", "a": "Unit (transforms) → Integration (pipeline) → E2E (data quality) → Performance"}, {"q": "Key monitoring metrics?", "a": "Runtime, freshness lag, row count delta, DQ score, cost per run, failure rate"}, {"q": "README structure?", "a": "Title, overview, architecture diagram, setup, usage, testing, contributing, license"}, {"q": "Docker benefits for DE?", "a": "Reproducibility, isolation, consistent environments, easy local development"}, {"q": "ADR format?", "a": "Context, Decision, Status, Consequences — document WHY not just WHAT"}, {"q": "Alerting rules?", "a": "Warning at 80% SLA, Critical at 95% SLA, Page on failure after retry exhaustion"}, {"q": "GitHub repo structure?", "a": "src/, tests/, infra/, docs/, .github/workflows/, README.md, Makefile"}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-24';</script>
+</body></html>

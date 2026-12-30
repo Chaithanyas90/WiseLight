@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phase 2 Day 8 — Indexes &amp; Performance</title>
+  <link rel="stylesheet" href="../assets/css/main.css?v=7">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 2 — SQL</a><span class="sep">›</span><span class="current">Day 8</span></div>
+    <div class="topbar-right">
+      <button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-02" data-day="day-08">○ Mark as Complete</button>
+      <button class="theme-toggle" id="themeToggle">Theme</button>
+    </div>
+  </div>
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 8 of 12</span></div>
+      <div class="meta-item">⏱️ <span>~1 hour</span></div>
+      <div class="meta-item">🎯 <span>Beginner</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 8 — Indexes &amp; Query Performance</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">A query that runs in 10ms vs 10 seconds depends on indexes. Understanding when and how to index is essential for production data engineering.</p>
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+    </div>
+
+    <div class="tab-pane active" id="objectives">
+      <h2>Learning Objectives</h2>
+      <ul class="obj-list">
+        <li class="obj-item">Understand how B-tree indexes work</li>
+        <li class="obj-item">Create single-column and composite indexes</li>
+        <li class="obj-item">Read EXPLAIN / EXPLAIN ANALYZE output</li>
+        <li class="obj-item">Know when indexes help and when they hurt</li>
+        <li class="obj-item">Understand covering indexes and partial indexes</li>
+        <li class="obj-item">Identify common query anti-patterns that kill performance</li>
+      </ul>
+    </div>
+
+    <div class="tab-pane" id="theory">
+      <h2>Theory</h2>
+      <h3>What is an Index?</h3>
+      <p>An index is a separate data structure that allows fast lookups without scanning every row. Think of it as the index at the back of a book — instead of reading every page, you jump directly to the right page.</p>
+      <h3>B-tree Index (default)</h3>
+      <p>A balanced tree structure. Supports =, &lt;, &gt;, BETWEEN, ORDER BY, and range queries efficiently. O(log n) lookup vs O(n) for a full table scan.</p>
+      <h3>Index Types</h3>
+      <table class="cheat-table">
+        <tr><th>Type</th><th>Best For</th></tr>
+        <tr><td>B-tree (default)</td><td>Equality, range, ORDER BY</td></tr>
+        <tr><td>Hash</td><td>Equality only (faster for =)</td></tr>
+        <tr><td>GiST / GIN</td><td>Full-text search, JSON, arrays</td></tr>
+        <tr><td>BRIN</td><td>Very large, append-only tables (timestamps)</td></tr>
+      </table>
+      <h3>When Indexes Help</h3>
+      <ul>
+        <li>Columns in WHERE clause (equality and range)</li>
+        <li>Columns in JOIN ON conditions</li>
+        <li>Columns in ORDER BY (avoids sort step)</li>
+        <li>High-cardinality columns (many unique values)</li>
+      </ul>
+      <h3>When Indexes Hurt</h3>
+      <ul>
+        <li>Small tables (full scan faster than index lookup)</li>
+        <li>Low-cardinality columns (gender: M/F — index rarely helps)</li>
+        <li>Columns that are constantly updated (index must be maintained)</li>
+        <li>Leading wildcard: <code>LIKE '%text'</code> (can't use index)</li>
+        <li>Function on indexed column: <code>WHERE UPPER(name) = 'ALICE'</code> bypasses index</li>
+      </ul>
+      <h3>EXPLAIN / EXPLAIN ANALYZE</h3>
+      <p>Shows the query plan — how the DB decided to execute your query. Key nodes:</p>
+      <table class="cheat-table">
+        <tr><th>Plan Node</th><th>Meaning</th></tr>
+        <tr><td>Seq Scan</td><td>Full table scan (no index used)</td></tr>
+        <tr><td>Index Scan</td><td>Index used to find rows</td></tr>
+        <tr><td>Index Only Scan</td><td>Data served from index alone (fastest)</td></tr>
+        <tr><td>Bitmap Index Scan</td><td>Multiple index lookups combined</td></tr>
+        <tr><td>Hash Join</td><td>Hash table built for smaller relation</td></tr>
+        <tr><td>Nested Loop</td><td>For each outer row, probe inner</td></tr>
+      </table>
+    </div>
+
+    <div class="tab-pane" id="visual">
+      <h2>Visual: Index vs Table Scan</h2>
+      <pre style="background:var(--surface-2);padding:16px;border-radius:8px;font-size:.85rem;line-height:1.7">
+Table: orders (1,000,000 rows)
+
+Without index on customer_id:
+  SELECT * FROM orders WHERE customer_id = 42;
+  └─ Seq Scan: read ALL 1,000,000 rows, return ~50 matches
+  └─ Time: ~800ms
+
+With index on customer_id:
+  CREATE INDEX idx_orders_customer ON orders(customer_id);
+  SELECT * FROM orders WHERE customer_id = 42;
+  └─ Index Scan: jump to ~50 rows directly
+  └─ Time: ~2ms
+
+Composite Index:
+  CREATE INDEX idx ON orders(customer_id, status);
+  └─ Efficient for: WHERE customer_id = 42 AND status = 'shipped'
+  └─ Also efficient for: WHERE customer_id = 42   (leading column)
+  └─ NOT efficient for: WHERE status = 'shipped'  (not leading)
+</pre>
+    </div>
+
+    <div class="tab-pane" id="code">
+      <h2>Code Examples</h2>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">SQL — Creating Indexes</span><button class="code-copy">📋 Copy</button></div>
+        <pre>-- Single column index
+CREATE INDEX idx_orders_customer ON orders(customer_id);
+
+-- Composite index (column order matters!)
+CREATE INDEX idx_orders_cust_date ON orders(customer_id, order_date);
+
+-- Unique index
+CREATE UNIQUE INDEX idx_users_email ON users(email);
+
+-- Partial index (only index active users)
+CREATE INDEX idx_active_users ON users(email) WHERE is_active = TRUE;
+
+-- Drop an index
+DROP INDEX idx_orders_customer;</pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">SQL — EXPLAIN / EXPLAIN ANALYZE</span><button class="code-copy">📋 Copy</button></div>
+        <pre>-- Show query plan (no execution)
+EXPLAIN SELECT * FROM orders WHERE customer_id = 42;
+
+-- Execute AND show plan with actual times
+EXPLAIN ANALYZE SELECT * FROM orders WHERE customer_id = 42;
+
+-- Look for:
+--   Seq Scan   = bad (no index)
+--   Index Scan = good
+--   cost=X..Y  = estimated cost
+--   rows=N     = estimated rows
+--   actual time=X ms</pre>
+      </div>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">SQL — Anti-Patterns That Break Indexes</span><button class="code-copy">📋 Copy</button></div>
+        <pre>-- BAD: function on indexed column kills index
+SELECT * FROM users WHERE UPPER(email) = 'ALICE@EXAMPLE.COM';
+-- FIX: use functional index or store lowercase
+CREATE INDEX idx_lower_email ON users(LOWER(email));
+
+-- BAD: leading wildcard
+SELECT * FROM products WHERE name LIKE '%phone%';
+-- FIX: use full-text search for contains-style queries
+
+-- BAD: implicit type cast
+SELECT * FROM orders WHERE order_id = '42'; -- id is INTEGER
+-- FIX: match data types exactly</pre>
+      </div>
+    </div>
+
+    <div class="tab-pane" id="practice">
+      <h2>Practice Exercises</h2>
+      <ol style="line-height:2">
+        <li>EXPLAIN a query on an unindexed column; note the Seq Scan</li>
+        <li>Create an index on that column; re-run EXPLAIN; observe Index Scan</li>
+        <li>Create a composite index on (customer_id, order_date)</li>
+        <li>Test which query plans use the composite index and which don't</li>
+        <li>Create a partial index for active records only</li>
+        <li>Write a query using LIKE '%text%'; observe the Seq Scan; explain why it can't use a B-tree index</li>
+      </ol>
+    </div>
+
+    <div class="tab-pane" id="assignments">
+      <h2>Daily Assignments</h2>
+      <h3>Assignment 1 — Index audit</h3>
+      <p>On any database, check existing indexes with <code>\d table_name</code> (psql) or query <code>pg_indexes</code>. Identify: which columns are indexed, which common queries might be slow, and propose 2 new indexes.</p>
+      <h3>Assignment 2 — Before/After performance</h3>
+      <p>Find a slow query on a large table (use EXPLAIN ANALYZE). Create an appropriate index. Run EXPLAIN ANALYZE again. Document the improvement in execution time.</p>
+    </div>
+
+    <div class="tab-pane" id="quiz">
+      <h2>Daily Quiz — Day 8</h2>
+      <div id="quizContainer">
+        <div class="quiz-q">
+          <div class="quiz-label">Q1. A Seq Scan in EXPLAIN means?</div>
+          <div class="quiz-opt" data-correct="false">An index was used efficiently</div>
+          <div class="quiz-opt" data-correct="true">Every row in the table was read (full table scan)</div>
+          <div class="quiz-opt" data-correct="false">The query was sorted sequentially</div>
+          <div class="quiz-opt" data-correct="false">A sequential index was used</div>
+        </div>
+        <div class="quiz-q">
+          <div class="quiz-label">Q2. Composite index (a, b) is efficient for?</div>
+          <div class="quiz-opt" data-correct="false">WHERE b = 1 only</div>
+          <div class="quiz-opt" data-correct="true">WHERE a = 1 and WHERE a = 1 AND b = 2</div>
+          <div class="quiz-opt" data-correct="false">WHERE b = 1 AND a = 2 only</div>
+          <div class="quiz-opt" data-correct="false">All queries regardless of column order</div>
+        </div>
+        <div class="quiz-q">
+          <div class="quiz-label">Q3. Why does WHERE UPPER(email) = 'X' bypass a B-tree index on email?</div>
+          <div class="quiz-opt" data-correct="false">String comparisons don't use indexes</div>
+          <div class="quiz-opt" data-correct="true">The function transforms the column; index is built on raw values, not function results</div>
+          <div class="quiz-opt" data-correct="false">UPPER() is not SQL standard</div>
+          <div class="quiz-opt" data-correct="false">B-tree only supports numeric columns</div>
+        </div>
+        <div class="quiz-q">
+          <div class="quiz-label">Q4. What is a partial index?</div>
+          <div class="quiz-opt" data-correct="false">An index on part of a column value</div>
+          <div class="quiz-opt" data-correct="true">An index on a subset of rows matching a WHERE condition</div>
+          <div class="quiz-opt" data-correct="false">An index on the first few columns only</div>
+          <div class="quiz-opt" data-correct="false">An incomplete or broken index</div>
+        </div>
+        <div class="quiz-q">
+          <div class="quiz-label">Q5. Why does LIKE '%text%' not benefit from a B-tree index?</div>
+          <div class="quiz-opt" data-correct="false">LIKE is not supported with indexes</div>
+          <div class="quiz-opt" data-correct="true">The leading % means the DB can't determine a starting point in the ordered index</div>
+          <div class="quiz-opt" data-correct="false">Strings are never indexed</div>
+          <div class="quiz-opt" data-correct="false">Wildcard matching requires a Hash index</div>
+        </div>
+      </div>
+      <div class="quiz-actions">
+        <button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+        <button class="btn btn-ghost" id="quizReset">Reset</button>
+      </div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+
+    <div class="tab-pane" id="answers">
+            <div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+
+      <div class="answer-item">
+        <div class="answer-q">Q1: See quiz question 1</div>
+        <div class="answer-correct">✅ Full table scan</div>
+        <div class="answer-explain">Seq Scan reads every row. On large tables this is slow and indicates a missing index.</div>
+      </div>
+
+      <div class="answer-item">
+        <div class="answer-q">Q2: See quiz question 2</div>
+        <div class="answer-correct">✅ WHERE a = 1 and WHERE a = 1 AND b = 2</div>
+        <div class="answer-explain">Composite index is efficient only when the leading column is specified.</div>
+      </div>
+
+      <div class="answer-item">
+        <div class="answer-q">Q3: See quiz question 3</div>
+        <div class="answer-correct">✅ Function on column bypasses index</div>
+        <div class="answer-explain">The index stores raw email values, not UPPER(email). Solution: create a functional index on LOWER(email).</div>
+      </div>
+
+      <div class="answer-item">
+        <div class="answer-q">Q4: See quiz question 4</div>
+        <div class="answer-correct">✅ Index on a subset of rows</div>
+        <div class="answer-explain">Smaller, faster, perfect for: WHERE is_active = TRUE or WHERE status = 'pending'.</div>
+      </div>
+
+      <div class="answer-item">
+        <div class="answer-q">Q5: See quiz question 5</div>
+        <div class="answer-correct">✅ No starting point</div>
+        <div class="answer-explain">B-tree needs to know where to start. 'text%' works (starts from 'text'). '%text%' does not.</div>
+      </div>
+    </div>
+
+    <div class="tab-pane" id="interview">
+      <h2>Interview Questions</h2>
+      <div class="iq-item">
+        <div class="iq-header"><span class="iq-badge inter">Intermediate</span> When should you NOT add an index?</div>
+        <div class="iq-body">Don't add an index on: (1) small tables where full scan is fast, (2) low-cardinality columns (boolean, gender — DB may scan anyway), (3) columns updated frequently (index maintenance overhead), (4) write-heavy tables like logs where index slows INSERTs more than it helps SELECTs.</div>
+      </div>
+      <div class="iq-item">
+        <div class="iq-header"><span class="iq-badge adv">Advanced</span> What is an index-only scan and when does it occur?</div>
+        <div class="iq-body">An index-only scan serves the query entirely from the index without touching the main table. This requires: the index contains all columns referenced in the query (covering index). E.g., if you query SELECT email FROM users WHERE email LIKE 'alice%' and there is an index on (email), PostgreSQL can serve it from the index alone.</div>
+      </div>
+    </div>
+
+    <div class="tab-pane" id="mistakes">
+      <h2>Common Mistakes</h2>
+      <div class="callout danger"><span class="callout-icon">❌</span><div><strong>Over-indexing</strong>: Too many indexes slow down INSERT/UPDATE/DELETE. Every write must update all indexes on the table. Only add indexes you actually need.</div></div>
+      <div class="callout danger"><span class="callout-icon">❌</span><div><strong>Function on indexed column</strong>: <code>WHERE YEAR(created_at) = 2024</code> prevents index use. Use range: <code>WHERE created_at >= '2024-01-01' AND created_at &lt; '2025-01-01'</code>.</div></div>
+      <div class="callout warn"><span class="callout-icon">⚠️</span><div><strong>Forgetting to run ANALYZE</strong>: PostgreSQL uses statistics to choose query plans. After loading large amounts of data, run ANALYZE to update statistics.</div></div>
+    </div>
+
+    <div class="tab-pane" id="summary">
+      <h2>Day 8 Summary</h2>
+      <ul class="obj-list">
+        <li class="obj-item">Index = separate data structure enabling O(log n) lookups vs O(n) table scan</li>
+        <li class="obj-item">B-tree (default): equality, range, ORDER BY. Hash: equality only</li>
+        <li class="obj-item">EXPLAIN ANALYZE reveals Seq Scan (bad) vs Index Scan (good)</li>
+        <li class="obj-item">Composite index: leading column must appear in WHERE for index to be used</li>
+        <li class="obj-item">Functions on indexed columns bypass indexes — use functional indexes</li>
+        <li class="obj-item">LIKE '%text' prevents index use; LIKE 'text%' can use index</li>
+      </ul>
+    </div>
+
+    <div class="tab-pane" id="cheatsheet">
+      <h2>Cheatsheet — Indexes</h2>
+      <table class="cheat-table">
+        <tr><th>Statement</th><th>Description</th></tr>
+        <tr><td>CREATE INDEX idx ON t(col)</td><td>B-tree index on column</td></tr>
+        <tr><td>CREATE UNIQUE INDEX idx ON t(col)</td><td>Enforce uniqueness + index</td></tr>
+        <tr><td>CREATE INDEX idx ON t(a, b)</td><td>Composite index</td></tr>
+        <tr><td>CREATE INDEX idx ON t(LOWER(col))</td><td>Functional index</td></tr>
+        <tr><td>CREATE INDEX idx ON t(col) WHERE active=TRUE</td><td>Partial index</td></tr>
+        <tr><td>DROP INDEX idx</td><td>Remove index</td></tr>
+        <tr><td>EXPLAIN SELECT ...</td><td>Show query plan (no execute)</td></tr>
+        <tr><td>EXPLAIN ANALYZE SELECT ...</td><td>Show plan + actual execution</td></tr>
+        <tr><td>Seq Scan</td><td>Full table scan (no index)</td></tr>
+        <tr><td>Index Scan</td><td>Index used</td></tr>
+      </table>
+    </div>
+
+    <div class="tab-pane" id="flashcards">
+      <div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+      <p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+      <div class="flashcard-area">
+    <div class="flashcard-wrap">
+      <div id="flashcardArea"></div>
+    </div>
+    <div class="fc-nav">
+      <button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button>
+      <span class="fc-counter" id="fcCounter">1 / 6</span>
+      <button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button>
+    </div>
+    <div class="fc-actions">
+      <button class="btn btn-ghost btn-sm btn-known" id="fcKnown">&#10003; Known</button>
+      <button class="btn btn-ghost btn-sm btn-review" id="fcReview">&#8635; Review Again</button>
+    </div>
+  </div>
+    </div>
+
+    
+
+    <div class="day-nav">
+      <a href="day-07.html" class="btn btn-ghost prev-btn">← Day 7: DDL &amp; DML</a>
+      <a href="day-09.html" class="btn btn-primary next-btn">Day 9: Window Functions →</a>
+    </div>
+  </div>
+</main>
+<script>window.FLASHCARD_DATA = [
+  { q: 'Seq Scan in EXPLAIN means?', a: 'Full table scan — every row is read. No index used.' },
+  { q: 'Default index type in PostgreSQL?', a: 'B-tree — supports =, <, >, BETWEEN, ORDER BY.' },
+  { q: 'When does composite index (a,b) NOT help?', a: 'When querying only on column b (non-leading column).' },
+  { q: 'Why does WHERE UPPER(col) bypass index?', a: 'Index stores raw values; UPPER() transforms them. Use a functional index: CREATE INDEX ON t(LOWER(col)).' },
+  { q: 'What is a partial index?', a: 'Index on a subset of rows (e.g., WHERE is_active = TRUE). Smaller and faster.' },
+  { q: 'Why does LIKE \'%text%\' bypass index?', a: 'Leading % means no starting point. B-tree needs a prefix to navigate the tree.' }
+];</script>
+<script src="../assets/js/curricula.js?v=7"></script>
+<script src="../assets/js/app.js?v=7"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-02';</script>
+</body>
+</html>

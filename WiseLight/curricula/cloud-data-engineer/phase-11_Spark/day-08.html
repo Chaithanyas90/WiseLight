@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 11 Day 8 — Structured Streaming Fundamentals | CDE</title>
+<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 11 — Apache Spark</a><span class="sep">›</span><span class="current">Day 8</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-08" data-phase="phase-11" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 8 of 9</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 8 — Structured Streaming Fundamentals</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Streaming model, sources/sinks, triggers, watermarks, and state management</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your batch pipeline finishes in minutes, but fraud happens in seconds. Structured Streaming lets you apply the same DataFrame code you already know to data that never stops arriving.</p><p class="wl-bigidea"><strong>Big idea:</strong> Treat a live data stream as a table that keeps growing, and query it like any other table.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🌊</span><div class="obj-text"><strong>Explain the unbounded-table streaming model</strong>Understanding this mental model lets you reason about streaming queries the same way you reason about batch queries.</div></div>
+<div class="obj-item"><span class="obj-icon">🔌</span><div class="obj-text"><strong>Connect sources and sinks to a stream</strong>Knowing which sources and sinks exist helps you choose the right one for files, Kafka, or Delta Lake pipelines.</div></div>
+<div class="obj-item"><span class="obj-icon">⏱️</span><div class="obj-text"><strong>Configure output modes and triggers</strong>Choosing the correct output mode prevents writing duplicate or unnecessary data to your sink.</div></div>
+<div class="obj-item"><span class="obj-icon">🕐</span><div class="obj-text"><strong>Handle late data with watermarks</strong>Watermarks bound the memory your streaming job uses and ensure late-arriving events are handled predictably.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🌊 Streaming vs Batch: The Core Idea</div><p>Picture a bakery. Batch is like baking one big tray, boxing it up and closing the shop. Streaming is like a counter where orders keep arriving all day and never really stop.</p><p>Batch processing reads a fixed, bounded dataset once. Streaming processes data that arrives continuously and never stops. As a data engineer, you will meet both, so you need to know which one you are holding.</p>
+<ul class="wl-points"><li><strong>Batch</strong> always has an ending. You read a file, transform it, write the result, and the job exits.</li><li><strong>Streaming</strong> data never has a finish line. Think clicks, transactions and sensor readings, which keep coming forever.</li><li><strong>Unbounded table model</strong> is Spark's big idea. Picture the stream as one table that keeps getting new rows added at the bottom.</li><li><strong>Same API</strong> means you already know most of it. Write <code>groupBy</code> or <code>filter</code> just as you would on a file, and Spark handles the rest.</li><li><strong>Micro-batches</strong> are how Spark actually runs this. It collects events for a short trigger interval, then processes them as a tiny batch.</li></ul>
+<pre>
+The Unbounded Table Model:
+
+Time 0:   | event_1 | event_2 | event_3 |
+Time 1:   | event_1 | event_2 | event_3 | event_4 | event_5 |
+Time 2:   | event_1 | event_2 | event_3 | event_4 | event_5 | event_6 | event_7 |
+                                                     ↑ new rows appended ↑
+
+Your query runs incrementally on JUST the new rows each time.
+        </pre>
+<pre>
+Continuous stream: ─────event──event──event──event──event──event──event──→
+
+Micro-batch view:
+  Batch 0 (0-1 sec):  [event1, event2, event3]    → process → output
+  Batch 1 (1-2 sec):  [event4, event5]             → process → output
+  Batch 2 (2-3 sec):  [event6, event7, event8]     → process → output
+        </pre>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Imagine a spreadsheet a colleague keeps adding rows to. Every minute you refresh and run your formula on the new rows only. That is the streaming feel. The analogy stops working at scale: a real stream can bring millions of rows per second and must recover from failures on its own. A spreadsheet does neither.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Streaming Query Lifecycle and API</div><p>Think of starting a streaming query like opening a shop that stays open. You choose where the goods come from, what you do to them, where they go, and when you ring the bell for each round. Then you flip the sign to open.</p><p>A streaming query follows five steps, from defining a source to monitoring a long-lived background process. The code in this section lays out all five in one place.</p><ol class="wl-steps"><li>Define the source with <code>readStream</code>, telling Spark the format and the path to watch.</li><li>Transform the data. This part looks just like batch code, such as a filter.</li><li>Define the sink with <code>writeStream</code>, including the output mode, the format and the checkpoint location.</li><li>Set the trigger, which decides how often a micro-batch runs.</li><li>Call start to launch the query as a background process, then watch it with the monitoring tools.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>query = (
+    spark.readStream                          # step 1: define source
+    .format("source_format")
+    .load("source_path")
+    .filter(condition)                        # step 2: transform (same as batch)
+    .writeStream                              # step 3: define sink
+    .outputMode("output_mode")               # append | update | complete
+    .format("sink_format")
+    .option("checkpointLocation", "chk_path") # required for exactly-once
+    .trigger(processingTime="trigger_interval") # step 4: set trigger
+    .start()                                  # step 5: start background query
+)
+query.recentProgress   # monitor input rate and batch duration
+query.stop()           # stop when done</pre></div>
+<ul class="wl-points"><li><strong>readStream / writeStream</strong> take the place of <code>read</code> and <code>write</code>. Everything between them is the same transformation code you would use in batch.</li><li><strong>Trigger interval</strong> sets how often a micro-batch fires. With <code>availableNow=True</code>, Spark processes everything already waiting, one time, and then stops.</li><li><strong>Long-lived process</strong> is the big difference from batch. The query keeps running until you call <code>query.stop()</code>.</li><li><strong>query.recentProgress</strong> is your dashboard. It shows the input rate and batch duration so you can monitor and tune.</li><li><strong>Exactly-once semantics</strong> come from two partners working together. The checkpoint remembers offsets and state, and an idempotent or transactional sink completes the guarantee.</li></ul>
+<pre># BATCH (what you already know):
+df = spark.read.json("data/events/")
+result = df.groupBy("city").count()
+result.write.parquet("output/")
+
+# STREAMING (almost identical!):
+df = spark.readStream.json("data/events/")        # readStream instead of read
+result = df.groupBy("city").count()
+result.writeStream \                               # writeStream instead of write
+    .outputMode("complete") \                      # How to output results
+    .format("console") \                           # Where to write
+    .trigger(processingTime="10 seconds") \        # How often
+    .start()                                       # Start the stream</pre>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Always set <code>checkpointLocation</code>. Spark saves its progress there, like a bookmark. After a restart it picks up where it stopped. Together with an idempotent or transactional sink, that is what gives you exactly-once guarantees.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Don't reach for JDBC as a streaming source. It has no way to tell Spark that new rows keep arriving. Use Kafka or the file source instead.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔌 Sources and Sinks: Data In and Out</div><p>Every pipeline is a pair of doors. Data walks in through one and leaves through the other. In streaming, the entrance is called a source and the exit is called a sink.</p><p>A source is where streaming data comes from. A sink is where the results land after each micro-batch. Picking the right ones is much of the job, and the tables after this text list your options.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># File source — explicit schema required
+df = (
+    spark.readStream
+    .format("json")                          # or csv, parquet, etc.
+    .schema(my_schema)                       # REQUIRED — no inferSchema in streaming
+    .option("maxFilesPerTrigger", 10)        # limit files processed per batch
+    .load("s3://bucket/incoming/")
+)
+
+# forEachBatch — custom logic per micro-batch
+def process_batch(batch_df, batch_id):       # batch_df is a regular DataFrame
+    batch_df.write.format("delta").mode("append").save("output_path")
+
+query = df.writeStream.foreachBatch(process_batch).start()</pre></div>
+<ul class="wl-points"><li><strong>File source</strong> watches a directory like a mailbox. Spark remembers which files it already handled and never reads them twice.</li><li><strong>Explicit schema</strong> is a must for the file source. <code>inferSchema</code> can't work, because the future files haven't arrived yet for Spark to peek at.</li><li><strong>Kafka</strong> is the usual production source. It hands you binary <code>key</code> and <code>value</code> columns, and you unpack them with <code>from_json</code>.</li><li><strong>Delta Lake</strong> is the recommended production sink. It gives you ACID guarantees and supports exactly-once writes.</li><li><strong>forEachBatch</strong> hands you each micro-batch as an ordinary DataFrame. That lets you write to several sinks or run MERGE operations.</li><li><strong>Console sink</strong> is only for development. It can't scale and keeps nothing, so don't rely on it beyond testing.</li></ul>
+<div class="wl-table-wrap"><table>
+<tr><th>Source</th><th>Use Case</th><th>Trigger</th></tr>
+<tr><td><strong>File Source</strong></td><td>New files arriving in a directory (S3, HDFS)</td><td>Spark monitors the directory; new files = new data</td></tr>
+<tr><td><strong>Kafka</strong></td><td>Message broker (most common production source)</td><td>Spark reads from Kafka topics continuously</td></tr>
+<tr><td><strong>Delta Lake</strong></td><td>Changes to a Delta table (CDC / change data feed)</td><td>Spark reads new rows appended to the Delta table</td></tr>
+<tr><td><strong>Socket</strong></td><td>TCP socket (testing only)</td><td>Spark reads text from a network socket</td></tr>
+<tr><td><strong>Rate</strong></td><td>Auto-generated data for testing</td><td>Generates N rows/second with timestamp and value</td></tr>
+</table></div>
+<pre># Monitor a directory for new JSON files
+df = spark.readStream \
+    .format("json") \
+    .schema(my_schema) \       # REQUIRED for streaming (no inferSchema!)
+    .option("maxFilesPerTrigger", 10) \  # Process at most 10 new files per batch
+    .load("s3://bucket/incoming/")</pre>
+<pre>df = spark.readStream \
+    .format("kafka") \
+    .option("kafka.bootstrap.servers", "broker1:9092,broker2:9092") \
+    .option("subscribe", "events_topic") \
+    .option("startingOffsets", "latest") \  # or "earliest" for all history
+    .load()
+
+# Kafka source gives you these columns:
+# key (binary), value (binary), topic, partition, offset, timestamp
+# You typically parse the value column:
+parsed = df.select(
+    F.from_json(F.col("value").cast("string"), schema).alias("data")
+).select("data.*")</pre>
+<div class="wl-table-wrap"><table>
+<tr><th>Sink</th><th>Use Case</th><th>Notes</th></tr>
+<tr><td><strong>Console</strong></td><td>Print to stdout (development/debugging)</td><td>Don't use in production (no persistence)</td></tr>
+<tr><td><strong>File</strong></td><td>Write Parquet/JSON/CSV files</td><td>Append only; creates new files per batch</td></tr>
+<tr><td><strong>Delta Lake</strong></td><td>Write to Delta table (production standard)</td><td>Supports all output modes; exactly-once; merge capable</td></tr>
+<tr><td><strong>Kafka</strong></td><td>Write back to Kafka topic</td><td>For stream-to-stream pipelines</td></tr>
+<tr><td><strong>Memory</strong></td><td>Store in memory as a queryable table</td><td>Testing only — data lost on restart</td></tr>
+<tr><td><strong>forEach / forEachBatch</strong></td><td>Custom logic per row/batch</td><td>Write to any system (DB, API, cache)</td></tr>
+</table></div>
+<pre># Custom processing for each micro-batch
+def process_batch(batch_df, batch_id):
+    # batch_df is a regular DataFrame — do anything!
+    batch_df.write.jdbc(url, "table", mode="append")  # Write to PostgreSQL
+    batch_df.write.format("delta").mode("append").save("path")  # Also write to Delta
+    # Send alerts, call APIs, update caches — anything
+
+query = df.writeStream \
+    .foreachBatch(process_batch) \
+    .start()</pre>
+<pre>query = df.writeStream \
+    .format("delta") \
+    .option("checkpointLocation", "s3://bucket/checkpoints/my_stream/") \
+    .start("s3://bucket/output/")</pre>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>For production streams, always give a <code>checkpointLocation</code>. Without one, a restart starts over and reprocesses everything, so you lose the exactly-once guarantee.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📺 Output Modes: What Gets Written Each Batch</div><p>After each micro-batch, Spark has to decide what to hand to the sink. Think of a scoreboard operator who can post just the new scores, just the changed ones, or the whole table again.</p><p>That choice is the output mode. It controls which rows go to the sink: new rows only, changed rows only, or the full result.</p>
+<ul class="wl-points"><li><strong>Append mode</strong> sends only brand-new rows. It suits filters, maps and simple selects, where earlier results never change.</li><li><strong>Complete mode</strong> rewrites the whole result every batch. Use it for aggregation dashboards that need running totals for every group.</li><li><strong>Update mode</strong> writes only the rows that changed since the last batch. For big aggregation results, that is more efficient than complete.</li><li><strong>Spark enforces mode compatibility</strong>, so it will stop you from picking a bad combo. Append with an aggregation that has no watermark throws an error, because aggregation results keep changing over time.</li><li><strong>File sinks</strong> support append mode only. Delta Lake is more flexible and supports append and complete. For update-style results, use <code>foreachBatch</code> with a <code>MERGE</code>.</li></ul>
+<pre>
+Batch 0: Input [A, B, C] → Output [A, B, C]       (3 new rows written)
+Batch 1: Input [D, E]    → Output [D, E]           (2 new rows written)
+Batch 2: Input [F]       → Output [F]              (1 new row written)
+Total in sink after 3 batches: [A, B, C, D, E, F]
+        </pre>
+<pre>
+Batch 0: Input [NYC:$10, LA:$20]
+         Sink receives FULL result: {NYC: $10, LA: $20}
+
+Batch 1: Input [NYC:$30]
+         Sink receives FULL result: {NYC: $40, LA: $20}  ← entire table rewritten!
+
+Batch 2: Input [SF:$15]
+         Sink receives FULL result: {NYC: $40, LA: $20, SF: $15}  ← all rewritten!
+        </pre>
+<pre>
+Batch 0: Input [NYC:$10, LA:$20]
+         Sink receives: {NYC: $10, LA: $20}  (both new)
+
+Batch 1: Input [NYC:$30]
+         Sink receives: {NYC: $40}  ← ONLY NYC updated (LA unchanged, not rewritten)
+
+Batch 2: Input [SF:$15]
+         Sink receives: {SF: $15}  ← ONLY SF is new
+        </pre>
+<div class="wl-table-wrap"><table>
+<tr><th>Your Query Type</th><th>Recommended Mode</th><th>Why</th></tr>
+<tr><td>Simple transforms (filter, map, enrich)</td><td>Append</td><td>Each input row produces one output row; no updates to previous</td></tr>
+<tr><td>Aggregation for dashboard</td><td>Complete</td><td>Dashboard needs current totals for ALL groups</td></tr>
+<tr><td>Aggregation to Delta/Kafka</td><td>Update</td><td>Only write what changed (efficient)</td></tr>
+<tr><td>Deduplication</td><td>Append (with watermark)</td><td>Once deduplicated, output the row</td></tr>
+<tr><td>Window aggregation</td><td>Update or Append (with watermark)</td><td>Emit window result after watermark closes it</td></tr>
+</table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Avoid complete mode on large results going to files. Every batch rewrites the entire output, which is costly, and append-only file sinks don't support it anyway.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⏰ Watermarks: Handling Late-Arriving Data</div><p>Say you run a delivery service and someone's parcel scan from 10:00 only reaches you at 10:05. Do you still count it? And how long do you keep the books open for stragglers?</p><p>A watermark answers that. It sets the maximum lateness you will tolerate, so Spark can safely throw away old state and keep memory bounded.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df.withWatermark("event_time_column", "lateness_duration") # e.g. "10 minutes"
+  .groupBy(
+      window("event_time_column", "window_duration"),       # e.g. "5 minutes"
+      "group_column"
+  )
+  .count()</pre></div>
+<ul class="wl-points"><li><strong>Late data problem</strong> is simply real life. An event from 10:00 can show up at 10:05 because of network delays or devices that were offline.</li><li><strong>Without a watermark</strong>, Spark keeps state for every window forever, in case some late event turns up. Memory grows without limit until you hit OOM.</li><li><strong>Watermark formula</strong> is <code>watermark = max_event_time_seen − threshold</code>. Any event whose <code>event_time</code> falls below that line is silently dropped.</li><li><strong>State cleanup</strong> happens once the watermark passes a window's end time. Spark drops that window's state, so memory stays bounded.</li><li><strong>Silent drops</strong> mean you get no error for events that are too late. If you need an audit trail, use <code>forEachBatch</code> to route them into a dead-letter table.</li><li><strong>Required for stateful ops</strong>: windowed aggregations, stream-stream joins and deduplication all need a watermark in production.</li></ul>
+<pre>
+Wall clock:  10:00  10:01  10:02  10:03  10:04  10:05
+Events arriving:
+  10:00 → Event A (event_time: 10:00)  ← on time
+  10:01 → Event B (event_time: 10:01)  ← on time
+  10:02 → Event C (event_time: 10:02)  ← on time
+  10:03 → Event D (event_time: 09:58)  ← LATE! Happened 5 min ago
+  10:05 → Event E (event_time: 09:55)  ← VERY LATE! 10 min ago
+        </pre>
+<pre>df.withWatermark("event_time", "10 minutes")
+# Translation: "Accept events that are up to 10 minutes late.
+#              After that, drop them and clean up the state."</pre>
+<pre>watermark = max_event_time_seen_so_far - watermark_threshold
+
+Example with 10-minute watermark:
+  Batch processes events with max event_time = 10:05
+  Watermark = 10:05 - 10 min = 09:55
+  
+  Meaning: Any event with event_time &lt; 09:55 will be DROPPED
+  Events between 09:55 and 10:05 are still accepted (up to 10 min late)
+        </pre>
+<pre># Windowed aggregation with watermark
+from pyspark.sql.functions import window
+
+events = spark.readStream.format("kafka")...
+
+# Define watermark: accept events up to 10 minutes late
+with_watermark = events.withWatermark("event_time", "10 minutes")
+
+# Compute events per 5-minute window
+windowed = with_watermark \
+    .groupBy(
+        window("event_time", "5 minutes"),  # 5-min tumbling window
+        "city"
+    ).count()
+
+# Write with update mode (only emit changed windows)
+windowed.writeStream \
+    .outputMode("update") \
+    .format("delta") \
+    .option("checkpointLocation", "s3://checkpoints/city_counts/") \
+    .start("s3://output/city_counts/")</pre>
+<div class="wl-table-wrap"><table>
+<tr><th>Watermark Duration</th><th>Late Data Tolerance</th><th>Memory Usage</th><th>Use Case</th></tr>
+<tr><td>1 minute</td><td>Very strict — drops anything over 1 min late</td><td>Low (cleans up fast)</td><td>Real-time dashboards where freshness &gt; completeness</td></tr>
+<tr><td>10 minutes</td><td>Moderate — handles typical network delays</td><td>Moderate</td><td>Most production use cases</td></tr>
+<tr><td>1 hour</td><td>Lenient — handles device offline periods</td><td>Higher (keeps 1 hour of state)</td><td>IoT devices that may batch-upload</td></tr>
+<tr><td>24 hours</td><td>Very lenient</td><td>High</td><td>Mobile apps where users go offline for hours</td></tr>
+</table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>A longer watermark accepts more late data but uses more memory. A shorter one saves memory but drops more data. Pick based on how much data loss your business can tolerate versus what the resources cost.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you leave out <code>withWatermark</code> before a windowed aggregation, state grows without limit. Sooner or later your streaming job crashes with an out-of-memory error.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🎯 When to Use Structured Streaming</div><p>Before you build a streaming pipeline, ask one question: how fast does someone need the answer? If a person or system must act within seconds or minutes, streaming earns its place.</p><p>Use Structured Streaming when results must be ready within seconds or minutes of an event. If higher latency is fine, prefer batch.</p>
+<ul class="wl-points"><li><strong>Good fit</strong> covers fraud detection, live dashboards, IoT anomaly alerts and event-driven pipelines fed by Kafka.</li><li><strong>Poor fit</strong> covers scheduled jobs where waiting minutes or hours is fine. Batch is simpler and cheaper to run there.</li><li><strong>Operational overhead</strong> is the price of streaming. You manage checkpoints, watch query health, and handle late data with watermarks.</li><li><strong>Phase 15 connection</strong> is where this pays off. In the Kafka phase you will use Structured Streaming heavily to build real-time pipelines.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Scenario</th><th>Recommended Approach</th><th>Reason</th></tr><tr><td>Fraud detection on each transaction</td><td>Streaming</td><td>Results needed within seconds</td></tr><tr><td>Live dashboard (page views per second)</td><td>Streaming</td><td>Continuous metric updates required</td></tr><tr><td>Nightly ETL from S3 to Delta</td><td>Batch</td><td>Latency of hours is acceptable; simpler ops</td></tr><tr><td>IoT anomaly detection across 10 000 devices</td><td>Streaming</td><td>Continuous sensor data, never stops</td></tr><tr><td>Monthly sales report</td><td>Batch</td><td>Fixed dataset, no latency requirement</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Streaming brings real operational complexity. If a scheduled batch job meets your latency needs, choose it. Simpler systems break less and cost less to maintain.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Structured Streaming</dt><dd>Spark's API for processing continuous data streams using the same DataFrame code as batch processing.</dd><dt>Micro-batch</dt><dd>A small batch of events collected over a short trigger interval, then processed together as one unit.</dd><dt>Output mode</dt><dd>A rule controlling which rows are written to the sink each trigger: append, update, or complete.</dd><dt>Trigger</dt><dd>The schedule that controls how often Spark starts a new micro-batch, e.g. every 10 seconds.</dd><dt>Watermark</dt><dd>A threshold telling Spark how late an event can arrive before it is dropped from aggregations.</dd><dt>Checkpointing</dt><dd>Saving query progress and state to reliable storage so the stream can resume correctly after a failure.</dd><dt>Sink</dt><dd>The destination where streaming results are written, such as Delta Lake, Kafka, or a file directory.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg4e3c16t dg4e3c16d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg4e3c16t">Streaming Query Data Flow</title><desc id="dg4e3c16d">Each trigger reads new events from the source, transforms them, and writes results to the sink using the chosen output mode.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Source</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Kafka / Files /</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">Delta</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Micro-batch</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">New rows this</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">trigger</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">State Store</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">Watermarked windows</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Sink</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Delta / Parquet /</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">Console</text></g></svg><figcaption><strong>Streaming Query Data Flow.</strong> Each trigger reads new events from the source, transforms them, and writes results to the sink using the chosen output mode.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Structured Streaming Model</div><div class="card"><pre class="ascii-art">
+┌──────── STRUCTURED STREAMING: Unbounded Table ────────┐
+│                                                        │
+│  Input Source (e.g., Kafka, Files)                      │
+│  ═══════════════════════════════════════════            │
+│  │ event_1 │ event_2 │ event_3 │ ...  → (unbounded)   │
+│  ═══════════════════════════════════════════            │
+│         │                                              │
+│         ▼ Each trigger processes new rows              │
+│  ┌──────────────────────────────────────┐             │
+│  │    MICRO-BATCH (trigger interval)     │             │
+│  │    ┌────┬────┬────┬────┐              │             │
+│  │    │ e4 │ e5 │ e6 │ e7 │ ← new data  │             │
+│  │    └────┴────┴────┴────┘              │             │
+│  │           │                            │             │
+│  │           ▼                            │             │
+│  │    Same DataFrame transformations      │             │
+│  │    (filter, groupBy, join, etc.)       │             │
+│  │           │                            │             │
+│  │           ▼                            │             │
+│  │    ┌─────────────┐                    │             │
+│  │    │ Result Table │ (updated state)    │             │
+│  │    └──────┬──────┘                    │             │
+│  └───────────┼──────────────────────────┘             │
+│              ▼                                         │
+│  OUTPUT MODES:                                         │
+│  • append:   │ e4_r │ e5_r │          (new rows only) │
+│  • update:   │ key1: 42→45 │          (changed rows)  │
+│  • complete: │ ALL RESULTS │          (full table)    │
+│                                                        │
+├────────────── WATERMARK ──────────────────────────────┤
+│                                                        │
+│  Timeline: ──────────────────────────────▶            │
+│                                                        │
+│  Max event time seen: 10:30                            │
+│  Watermark (10 min):  10:20                            │
+│                                                        │
+│  Events ≥ 10:20 → ✅ ACCEPTED (included in results)   │
+│  Events &lt; 10:20 → ❌ DROPPED  (too late)              │
+│                                                        │
+│  Window [10:05-10:10] → state kept (within watermark) │
+│  Window [10:00-10:05] → state DROPPED (past watermark)│
+└────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">What are the three output modes in Structured Streaming, and what does each one write to the sink?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Append writes only new rows added since the last trigger. Update writes only rows whose values changed. Complete rewrites the entire result table every trigger, which is expensive for large state.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code Examples</div>
+<h3 class="mt-16">Example 1 — Structured Streaming Basics</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows the minimal difference between a batch and a streaming job, and demonstrates a windowed aggregation — the most common streaming pattern in data engineering.</p><ol class="wl-steps"><li>Use &lt;code&gt;spark.readStream&lt;/code&gt; instead of &lt;code&gt;spark.read&lt;/code&gt; to declare a streaming source watching a directory for new JSON files.</li><li>Apply normal DataFrame transformations — &lt;code&gt;filter&lt;/code&gt; and &lt;code&gt;groupBy&lt;/code&gt; with &lt;code&gt;window&lt;/code&gt; — exactly as you would in batch.</li><li>Call &lt;code&gt;writeStream&lt;/code&gt; with &lt;code&gt;outputMode("update")&lt;/code&gt; so only changed aggregation rows are emitted each trigger.</li><li>Call &lt;code&gt;.start()&lt;/code&gt; to launch the query as a long-running background process; use &lt;code&gt;query.stop()&lt;/code&gt; to shut it down.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+from pyspark.sql.functions import col, window, count, sum as spark_sum
+
+spark = SparkSession.builder.appName("Streaming").getOrCreate()
+
+# Read a stream from a directory (new files = new data)
+stream_df = spark.readStream \
+    .format("json") \
+    .schema("event_time TIMESTAMP, user_id STRING, action STRING, amount DOUBLE") \
+    .option("maxFilesPerTrigger", 1) \
+    .load("/data/events/")
+
+# Apply transformations (same API as batch!)
+purchases = stream_df.filter(col("action") == "purchase")
+
+# Windowed aggregation — count purchases per 5-minute window
+windowed = purchases.groupBy(
+    window(col("event_time"), "5 minutes"),
+    col("user_id")
+).agg(
+    count("*").alias("purchase_count"),
+    spark_sum("amount").alias("total_spent")
+)
+
+# Write stream to console (for development)
+query = windowed.writeStream \
+    .outputMode("update") \    # update: only changed rows
+    .format("console") \
+    .option("truncate", False) \
+    .trigger(processingTime="10 seconds") \
+    .start()
+
+# query.awaitTermination()  # blocks until stopped
+# query.stop()              # graceful shutdown</pre></div>
+<h3 class="mt-16">Example 2 — Output Modes and Sinks</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example compares all three output modes side by side and shows the Delta Lake sink pattern, which is the production standard for streaming pipelines.</p><ol class="wl-steps"><li>Append mode is used with a simple filter — no aggregation — and writes each matching row exactly once to a Parquet path.</li><li>Complete mode rewrites the full &lt;code&gt;groupBy&lt;/code&gt; result every trigger; suitable only for small, bounded result sets.</li><li>The commented Delta Lake block shows the recommended production pattern: &lt;code&gt;format("delta")&lt;/code&gt; with a &lt;code&gt;checkpointLocation&lt;/code&gt; for fault tolerance.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre># THREE OUTPUT MODES:
+# 1. append  — only new rows (no aggregations allowed)
+# 2. update  — only changed rows (aggregations OK)
+# 3. complete — entire result table rewritten each trigger
+
+# APPEND mode — simple filtering, no aggregation
+filtered_query = stream_df \
+    .filter(col("amount") &gt; 100) \
+    .writeStream \
+    .outputMode("append") \
+    .format("parquet") \
+    .option("path", "/output/high_value/") \
+    .option("checkpointLocation", "/checkpoints/high_value/") \
+    .start()
+
+# COMPLETE mode — full rewrite (expensive for large state)
+full_summary = stream_df.groupBy("action").count() \
+    .writeStream \
+    .outputMode("complete") \
+    .format("console") \
+    .start()
+
+# DELTA LAKE sink — production standard for streaming pipelines
+# purchases.writeStream \
+#     .outputMode("append") \
+#     .format("delta") \
+#     .option("checkpointLocation", "/checkpoints/purchases/") \
+#     .toTable("catalog.schema.purchases")</pre></div>
+<h3 class="mt-16">Example 3 — Watermarks for Late Data</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to add a watermark before a windowed aggregation, which is required to prevent unbounded state growth in any long-running streaming job.</p><ol class="wl-steps"><li>Call &lt;code&gt;.withWatermark("event_time", "10 minutes")&lt;/code&gt; before &lt;code&gt;groupBy&lt;/code&gt; to tell Spark the maximum acceptable lateness.</li><li>Spark tracks the maximum event time seen so far; the watermark threshold is that maximum minus 10 minutes.</li><li>Events whose &lt;code&gt;event_time&lt;/code&gt; falls before the watermark are silently dropped; windows older than the watermark have their state freed from memory.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre># Problem: events can arrive late (network delay, mobile offline)
+# Watermark tells Spark how long to wait for late data
+
+late_tolerant = stream_df \
+    .withWatermark("event_time", "10 minutes") \  # accept data up to 10min late
+    .groupBy(
+        window(col("event_time"), "5 minutes"),
+        col("action")
+    ).count()
+
+# Without watermark: Spark keeps ALL state forever (memory grows unbounded)
+# With watermark: Spark drops state for windows older than watermark
+# Events arriving after watermark are silently dropped
+
+# Watermark rule: event_time &gt;= max_event_time_seen - watermark_threshold
+# If max seen = 10:30, watermark = 10min → accept events &gt;= 10:20
+# Window [10:00-10:05] can still receive data
+# Window [10:10-10:15] closed, state dropped</pre></div>
+<h3 class="mt-16">Try it in your browser — Simulate Streaming Micro-Batches in Python</h3><p>This simulation models a windowed count in Structured Streaming: events arrive in micro-batches, each batch uses the watermark computed from earlier batches, late rows for already-closed windows are dropped, and the output mode decides which windows are emitted. Change WATERMARK_MINUTES or OUTPUT_MODE to see different behaviour.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Structured Streaming micro-batches, windows and watermarks
+# Plain Python (no PySpark). Models:
+#   groupBy(window(event_time, "5 minutes"), action).count()
+#   .withWatermark("event_time", f"{WATERMARK_MINUTES} minutes")
+# Like Spark, the watermark used by a batch is fixed when the batch starts:
+#   watermark = (max event time seen in earlier batches) - WATERMARK_MINUTES
+
+from collections import defaultdict
+
+# --- Configuration (change these to experiment) ---
+WATERMARK_MINUTES = 10
+WINDOW_MINUTES = 5
+OUTPUT_MODE = "update"   # try: "append", "update", "complete"
+
+def t(hhmm):                      # "10:07" -&gt; minutes since midnight
+    h, m = hhmm.split(":"); return int(h) * 60 + int(m)
+def hhmm(mins):
+    return f"{mins // 60:02d}:{mins % 60:02d}"
+
+# --- Events arriving in each micro-batch: (event_time, action) ---
+batches = [
+    [("10:01", "purchase"), ("10:02", "view"),     ("10:04", "purchase")],
+    [("10:06", "purchase"), ("10:03", "view"),     ("10:12", "purchase")],  # 10:03 arrives late
+    [("10:16", "view"),     ("10:01", "purchase"), ("10:18", "purchase")],  # 10:01 arrives very late
+    [("10:24", "purchase"), ("10:21", "view"),     ("10:09", "purchase"), ("10:02", "purchase")],  # 10:02 is too late
+]
+
+state = {}                 # (window_start, action) -&gt; count   (the state store)
+emitted_final = set()      # windows already emitted in append mode
+max_event = None
+watermark = None           # no watermark until the first batch has run
+
+print(f"Output mode: {OUTPUT_MODE} | window: {WINDOW_MINUTES} min | watermark delay: {WATERMARK_MINUTES} min")
+for b, events in enumerate(batches):
+    print(f"\n=== Micro-batch {b}  (watermark = {hhmm(watermark) if watermark is not None else 'none'}) ===")
+    changed = set()
+    for et_s, action in events:
+        et = t(et_s)
+        w_start = et - et % WINDOW_MINUTES
+        w_end = w_start + WINDOW_MINUTES
+        # Complete mode keeps every window, so Spark cannot use the watermark to drop data
+        if OUTPUT_MODE != "complete" and watermark is not None and w_end &lt;= watermark:
+            print(f"  DROPPED  {et_s} {action:&lt;8} window {hhmm(w_start)}-{hhmm(w_end)} closed (end &lt;= watermark)")
+            continue
+        key = (w_start, action)
+        state[key] = state.get(key, 0) + 1
+        changed.add(key)
+        print(f"  ACCEPTED {et_s} {action:&lt;8} -&gt; window {hhmm(w_start)}-{hhmm(w_end)}")
+        max_event = et if max_event is None else max(max_event, et)
+
+    # The watermark advances only after the batch, for use by the next batch
+    new_wm = max_event - WATERMARK_MINUTES
+    print(f"  --- Output ({OUTPUT_MODE}) ---")
+    if OUTPUT_MODE == "complete":
+        rows = sorted(state)
+    elif OUTPUT_MODE == "update":
+        rows = sorted(changed)
+    else:  # append: only windows the new watermark has passed, each emitted once
+        rows = sorted(k for k in state if k[0] + WINDOW_MINUTES &lt;= new_wm and k not in emitted_final)
+        emitted_final.update(rows)
+    for (ws, action) in rows:
+        print(f"  {hhmm(ws)}-{hhmm(ws + WINDOW_MINUTES)}  {action:&lt;8} count={state[(ws, action)]}")
+    if not rows:
+        print("  (nothing emitted)")
+    if OUTPUT_MODE != "complete":   # state for closed windows can be evicted
+        evicted = [k for k in state if k[0] + WINDOW_MINUTES &lt;= new_wm and (OUTPUT_MODE == "update" or k in emitted_final)]
+        for k in evicted:
+            del state[k]
+        if evicted:
+            print(f"  state evicted for {len(evicted)} closed window/action key(s)")
+    watermark = new_wm
+
+print(f"\nWatermark after last batch: {hhmm(watermark)} | keys left in state store: {len(state)}")
+</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change <code>WATERMARK_MINUTES</code> to 2: the watermark trails less, so three events are dropped (10:01, 10:09 and 10:02) instead of one, and fewer keys stay in state.</li><li>Switch <code>OUTPUT_MODE</code> to <code>'append'</code>: nothing is emitted for the first two batches; each window is emitted once, only after the watermark passes its end.</li><li>Switch <code>OUTPUT_MODE</code> to <code>'complete'</code>: every window is reprinted each batch, nothing is dropped or evicted, and all 8 keys stay in state (complete mode cannot use the watermark).</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: File-Based Streaming</div><p>Create a directory and write JSON files to it every 5 seconds (use a separate thread or script). Set up a Structured Streaming job to read from that directory, count events by type, and write results to console. Observe how new files trigger micro-batches.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Output Mode Comparison</div><p>Run the same windowed aggregation with all three output modes (append with watermark, update, complete). Compare: what rows appear in each trigger, memory usage, and which modes work with which sinks.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Watermark Behavior</div><p>Send events with timestamps: some current, some 5min late, some 20min late. Set a 10min watermark. Verify that 5min-late events are included in aggregations but 20min-late events are dropped. Check state store size.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Streaming Monitoring</div><p>Start a streaming query. Use <code>query.status</code>, <code>query.recentProgress</code>, and <code>query.lastProgress</code> to monitor: input rate, processing rate, batch duration, and state rows. Build a simple monitoring dashboard.</p></div></details>
+</div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: Real-Time Dashboard Pipeline</div><p>Design a streaming pipeline: source → filter spam events → windowed aggregations (1min, 5min, 1hr) → write to Delta table. Include checkpointing, watermark for 15min late data, and graceful shutdown handling.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Checkpoint Recovery Test</div><p>Start a streaming query with checkpointing. Stop it after processing some data. Restart it and verify it resumes exactly where it left off (no data loss, no duplicates). Document what's stored in the checkpoint directory.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Streaming vs Batch Comparison</div><p>Implement the same logic (filter + aggregate + write) as both a batch job and a streaming job. Compare: code complexity, latency, fault tolerance approach, and resource usage. When would you choose each?</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Structured Streaming treats a stream as:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A message queue</div><div class="quiz-opt" data-correct="true">B) An unbounded table that grows with new rows</div><div class="quiz-opt" data-correct="false">C) A fixed-size buffer</div><div class="quiz-opt" data-correct="false">D) A file system</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Which output mode emits only new rows?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) complete</div><div class="quiz-opt" data-correct="false">B) update</div><div class="quiz-opt" data-correct="true">C) append</div><div class="quiz-opt" data-correct="false">D) overwrite</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What does a watermark define?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Maximum partition size</div><div class="quiz-opt" data-correct="true">B) How late data can arrive before being dropped</div><div class="quiz-opt" data-correct="false">C) Number of micro-batches</div><div class="quiz-opt" data-correct="false">D) Checkpoint frequency</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Which is NOT a valid streaming source?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Kafka</div><div class="quiz-opt" data-correct="false">B) File</div><div class="quiz-opt" data-correct="true">C) JDBC</div><div class="quiz-opt" data-correct="false">D) Socket</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What does checkpointing do in streaming?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Compresses output</div><div class="quiz-opt" data-correct="true">B) Saves query progress and state for fault tolerance</div><div class="quiz-opt" data-correct="false">C) Sends alerts</div><div class="quiz-opt" data-correct="false">D) Validates schema</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: Structured Streaming treats a stream as:</div><div class="answer-correct">✅ B) An unbounded table that grows with new rows</div><div class="answer-explain">Structured Streaming treats data as an unbounded table that grows as new data arrives. You write the same DataFrame transformations as batch — Spark figures out how to execute them incrementally. This is the key design principle: write logic once, run in batch or streaming mode with minimal code changes.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Which output mode emits only new rows?</div><div class="answer-correct">✅ C) append</div><div class="answer-explain">Micro-batching is Spark's default streaming execution model. It collects data for a trigger interval (e.g., 10 seconds), processes the batch using the full Spark engine (with Catalyst optimization), and writes results. This gives second-level latency with full batch optimizations. For sub-second latency, use continuous processing mode.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: What does a watermark define?</div><div class="answer-correct">✅ B) How late data can arrive before being dropped</div><div class="answer-explain">A watermark defines the threshold for accepting late data. If the maximum event time seen so far is T, events with timestamps older than T minus the watermark duration are considered 'too late' and dropped. Without watermarks, Spark must keep aggregation state forever (state grows unbounded, eventually causing OOM).</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Which is NOT a valid streaming source?</div><div class="answer-correct">✅ C) JDBC</div><div class="answer-explain">Checkpointing saves: (1) the offset position (which data has been processed), (2) the aggregation state (running counts, sums for windows), and (3) the commit log (which outputs have been written). On failure restart, Spark reads the checkpoint and resumes from exactly where it stopped — no data loss or duplicates.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: What does checkpointing do in streaming?</div><div class="answer-correct">✅ B) Saves query progress and state for fault tolerance</div><div class="answer-explain">Delta Lake is the recommended sink for production streaming because it provides: ACID transactions (exactly-once writes), schema enforcement (rejects bad data), time travel (query old versions), and seamless batch+streaming reads from the same table. The combination of Structured Streaming + Delta Lake gives end-to-end exactly-once guarantees.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between append, update, and complete output modes in Structured Streaming?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Append</strong> writes only rows that are new and will never change — suitable for simple filters with no aggregation. <strong>Update</strong> writes only rows whose aggregated values changed in the latest micro-batch, which is efficient for large state. <strong>Complete</strong> rewrites the entire result table every trigger; it is simple but expensive when the result set is large, because even unchanged rows are re-emitted.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Why is a watermark required when using windowed aggregations in Structured Streaming, and what happens if you omit it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A <strong>watermark</strong> tells Spark the maximum lateness it should tolerate for incoming events. Without it, Spark must keep the state for every open window indefinitely because a late event could theoretically arrive at any time — memory grows without bound and the job eventually crashes. With <code>.withWatermark("event_time", "10 minutes")</code>, Spark drops events older than the threshold and frees state for windows that are past the watermark, keeping memory usage stable.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How does Structured Streaming achieve exactly-once processing semantics, and what role does the sink play?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Spark achieves exactly-once guarantees through a combination of <strong>checkpointing</strong> (recording which source offsets or files have been processed to reliable storage before writing output) and <strong>idempotent sinks</strong>. If a micro-batch fails mid-write, Spark replays it from the checkpoint; an idempotent sink such as <code>Delta Lake</code> ensures that replaying the same batch produces the same result with no duplicates. Sinks that are not idempotent — such as a plain append to a non-transactional store — can only guarantee at-least-once delivery, so sink choice is critical for correctness.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Forgetting Watermarks on Aggregations</div><p>Without a watermark, stateful operations (groupBy, window, join) keep state forever — memory grows unbounded until the application crashes (hours to days later). Always add <code>.withWatermark("event_time", "N minutes")</code> before any aggregation in streaming.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Using complete Mode for Large State</div><p>Complete mode rewrites the entire result table every trigger. With 1M unique keys, every micro-batch writes 1M rows — even if only 10 changed. Use <code>update</code> mode (only changed rows) or <code>append</code> with watermarks for production aggregations.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 No Checkpoint Location in Production</div><p>Without checkpointing, a restart reprocesses ALL data from the beginning (duplicates!) or loses track of position (data loss!). Always set <code>.option("checkpointLocation", path)</code> for every production streaming query. Use a reliable storage location (cloud object store).</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Testing Streaming with collect()</div><p>You cannot call <code>collect()</code> or <code>show()</code> on a streaming DataFrame — it throws an AnalysisException. Use <code>.writeStream.format("console")</code> for development testing, or <code>.writeStream.format("memory").queryName("test")</code> for unit tests with <code>spark.sql("SELECT * FROM test")</code>.</p></div></details>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Day 8 Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item"><strong>Structured Streaming</strong>: Treats streaming data as an unbounded table — same DataFrame API as batch, Spark handles the incremental execution</li>
+<li class="obj-item"><strong>Micro-batch</strong>: Default trigger processes new data in batches (configurable interval). Also supports continuous processing for sub-millisecond latency</li>
+<li class="obj-item"><strong>Output Modes</strong>: append (new rows only), update (changed rows), complete (full rewrite). Choice depends on query type and sink</li>
+<li class="obj-item"><strong>Watermarks</strong>: Define how long to wait for late data. Essential for bounding state size in windowed aggregations</li>
+<li class="obj-item"><strong>Checkpointing</strong>: Required for fault tolerance — stores progress and state so streaming can resume after failure</li>
+<li class="obj-item"><strong>Production sinks</strong>: Delta Lake is the standard for streaming output — provides ACID guarantees and exactly-once semantics</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table">
+<tr><th>Concept</th><th>Usage</th></tr>
+<tr><td>Read stream</td><td><code>spark.readStream.format("json").schema(s).load(path)</code></td></tr>
+<tr><td>Write stream</td><td><code>df.writeStream.format("delta").start()</code></td></tr>
+<tr><td>Output: append</td><td>New rows only; no aggregations (or with watermark)</td></tr>
+<tr><td>Output: update</td><td>Only changed/new aggregated rows per trigger</td></tr>
+<tr><td>Output: complete</td><td>Entire result table each trigger (small results only)</td></tr>
+<tr><td>Windowed agg</td><td><code>groupBy(window(col("ts"), "5 min"))</code></td></tr>
+<tr><td>Watermark</td><td><code>.withWatermark("event_time", "10 minutes")</code></td></tr>
+<tr><td>Trigger</td><td><code>.trigger(processingTime="30 seconds")</code></td></tr>
+<tr><td>Checkpoint</td><td><code>.option("checkpointLocation", "/path/")</code> — required for production</td></tr>
+<tr><td>Monitor</td><td><code>query.status</code>, <code>query.lastProgress</code>, <code>query.recentProgress</code></td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-07.html">← Day 7</a><a class="btn btn-primary next-btn" href="day-09.html">Day 9 →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "What is Structured Streaming?", "a": "Spark's stream processing API that treats streams as unbounded tables — same API as batch"}, {"q": "What are the 3 output modes?", "a": "Append (new rows only), Complete (full result), Update (changed rows only)"}, {"q": "What is a watermark?", "a": "A threshold defining how late data can arrive before being dropped from stateful operations"}, {"q": "What is a micro-batch?", "a": "Structured Streaming's default processing model — processes data in small time-interval batches"}, {"q": "Name 3 streaming sources", "a": "File, Kafka, Socket, Rate (testing), Delta Lake"}, {"q": "What does checkpointing do?", "a": "Saves query progress and intermediate state to reliable storage for fault recovery"}, {"q": "What trigger is best for one-time catch-up?", "a": "Trigger.AvailableNow() — processes all available data then stops"}, {"q": "When do you need a watermark?", "a": "For stateful operations (windowed aggregations, stream-stream joins) to bound state growth"}];
+</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-11';</script>
+</body>
+</html>

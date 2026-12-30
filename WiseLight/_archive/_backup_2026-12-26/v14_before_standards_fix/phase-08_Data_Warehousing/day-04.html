@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Day 4 — Redshift Architecture | Phase 8 | Cloud Data Engineer</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb">
+<a href="../index.html">🏠</a> ›
+      <a href="index.html">Phase 8 — Data Warehousing</a> ›
+      <span class="current">Day 4</span>
+</div>
+<div class="topbar-right">
+<button class="btn btn-primary btn-sm" data-day="day-04" data-phase="phase-08" id="markCompleteBtn">○ Mark as Complete</button>
+<button class="theme-toggle" id="themeToggle">Theme</button>
+</div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 4 of 7</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 4 — Redshift Architecture &amp; Cluster-Based Warehousing</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Redshift is AWS's high-performance MPP data warehouse. Learn leader/compute node architecture, distribution styles (the most important design decision), sort keys, and how to maintain performance with VACUUM and ANALYZE.</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<!-- OBJECTIVES -->
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When a 500 GB sales table joins a customer table and the query takes 40 minutes, the culprit is almost always data being shuffled across the network between nodes. This lesson shows you how Redshift's architecture works and how to design tables so that shuffle never happens.</p><p class="wl-bigidea"><strong>Big idea:</strong> Design Redshift tables so joins happen locally, not across the network.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🖥️</span><div class="obj-text"><strong>Explain Redshift's leader and compute node roles</strong>Knowing which node does what helps you understand why query plans look the way they do.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Choose the right distribution style for each table</strong>Distribution style is the single most important design decision; a wrong choice forces expensive network shuffles on every join.</div></div>
+<div class="obj-item"><span class="obj-icon">🔢</span><div class="obj-text"><strong>Select compound or interleaved sort keys</strong>Sort keys let Redshift skip large blocks of data, cutting I/O dramatically for range-filtered queries.</div></div>
+<div class="obj-item"><span class="obj-icon">🧹</span><div class="obj-text"><strong>Run VACUUM and ANALYZE after data changes</strong>Without regular maintenance, deleted rows waste storage and stale statistics cause the planner to pick slow query plans.</div></div>
+</div></div>
+<!-- THEORY -->
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🖥️ MPP Nodes and Slices Explained</div>
+<p>Redshift is an MPP (Massively Parallel Processing) database, meaning it splits data across many machines that all work simultaneously.</p>
+<ul class="wl-points"><li><strong>Leader node</strong> receives your SQL query, parses it, builds a query plan, and sends instructions to compute nodes — it holds no user data.</li><li><strong>Compute nodes</strong> each have their own CPU, memory, and local SSD storage; RA3 nodes use S3-backed storage instead.</li><li><strong>Slices</strong> are subdivisions of a compute node — the number of slices varies by node type — and each slice processes its own portion of data independently.</li><li><strong>Final merge</strong> happens at the leader node after every slice sends its partial results back.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of the leader node as a restaurant manager who takes your order and tells each chef (compute node) which dish to prepare. Chefs cook in parallel; the manager plates the final meal. The analogy breaks down because in Redshift the manager never touches the raw ingredients — all data lives with the chefs.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Distribution Styles: Critical Design Choice</div>
+<p>Distribution style controls how Redshift spreads a table's rows across slices, directly determining whether joins require costly network movement.</p>
+<ul class="wl-points"><li><strong>Redistribution</strong> occurs when a join needs matching rows that live on different slices — it is the number-one performance bottleneck in Redshift.</li><li><strong>KEY distribution</strong> eliminates redistribution on a join when both tables share the same <code>DISTKEY</code> column, so matching rows already live on the same slice.</li><li><strong>ALL distribution</strong> copies the entire table to every compute node — a 50 GB table on a 4-node cluster consumes 200 GB of storage.</li><li><strong>AUTO distribution</strong> is a safe starting point; Redshift chooses between ALL, EVEN, or KEY based on observed table size and query patterns.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Style</th><th>How rows are placed</th><th>Best use case</th></tr><tr><td><code>KEY</code></td><td>Rows with the same column value go to the same slice</td><td>Large fact tables and their large dimension join partners</td></tr><tr><td><code>EVEN</code></td><td>Rows spread round-robin across all slices</td><td>Staging tables or tables with no dominant join key</td></tr><tr><td><code>ALL</code></td><td>Entire table copied to every compute node</td><td>Small dimension tables under 50 MB only</td></tr><tr><td><code>AUTO</code></td><td>Redshift picks ALL or EVEN based on table size</td><td>Default starting point while learning query patterns</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>For KEY distribution to eliminate redistribution, the join column in both tables must be the same DISTKEY. If <code>fact_sales</code> uses <code>DISTKEY(customer_id)</code> and <code>dim_customer</code> also uses <code>DISTKEY(customer_id)</code>, matching rows already live on the same slice.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never use ALL distribution on large tables. Copying a large table to every node wastes storage proportional to your node count and slows all write operations on that table.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔢 Sort Keys and Zone Map Pruning</div>
+<p>A sort key tells Redshift to store rows in a specific column order on disk so that irrelevant 1 MB data blocks can be skipped entirely at query time.</p>
+<ul class="wl-points"><li><strong>Zone map pruning</strong> works because Redshift records the min and max value of each 1 MB block, letting it skip blocks that cannot contain rows matching your <code>WHERE</code> clause.</li><li><strong>Compound sort key</strong> lists columns in priority order like a phone book; range scans on the leading column are extremely fast, but filtering on a trailing column alone gives little benefit.</li><li><strong>Interleaved sort key</strong> gives equal weight to every column, helping queries that filter on different column subsets, but <code>VACUUM REINDEX</code> and data loads are slower because the interleaved index must be rebuilt.</li><li><strong>High-cardinality columns</strong> like <code>customer_id</code> make poor sort keys; sort keys help range scans on dates, regions, or status codes — not millions of unique IDs.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Sort Key Type</th><th>Strength</th><th>Weakness</th></tr><tr><td><code>COMPOUND</code></td><td>Very fast range scans on the leading column (e.g., <code>sale_date</code>)</td><td>Little benefit when filtering only on trailing columns</td></tr><tr><td><code>INTERLEAVED</code></td><td>Handles queries filtering on any subset of key columns</td><td>Slower VACUUM and data loads due to index rebuilds</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not use a high-cardinality column like <code>customer_id</code> as a sort key. Millions of unique values produce no zone-map benefit because nearly every block could contain a matching row.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🧹 VACUUM and ANALYZE: Cluster Health</div>
+<p>VACUUM removes invisible deleted rows and re-sorts data on disk; ANALYZE refreshes the statistics the query planner needs to choose efficient join strategies.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Reclaim space and re-sort all unsorted rows
+VACUUM table_name;
+
+-- Reclaim space only (faster, skips re-sort)
+VACUUM DELETE ONLY table_name;
+
+-- Rebuild interleaved sort key index
+VACUUM REINDEX table_name;
+
+-- Refresh query planner statistics
+ANALYZE table_name;</pre></div>
+<ul class="wl-points"><li><strong>Ghost rows</strong> are deleted rows that Redshift marks invisible but keeps on disk; they still occupy space and are still scanned, slowing every query over time.</li><li><strong>VACUUM</strong> physically removes ghost rows and re-sorts unsorted data; run it after large <code>DELETE</code> or <code>UPDATE</code> operations.</li><li><strong>VACUUM REINDEX</strong> is required after changes to a table with an interleaved sort key to rebuild the interleaved index.</li><li><strong>ANALYZE</strong> must run after every large bulk load; without fresh statistics the planner may choose a slow join strategy.</li><li><strong>COPY loads</strong> do not create ghost rows, so VACUUM is not needed after a <code>COPY</code> — but ANALYZE still is.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Skipping ANALYZE after a bulk load leaves the query planner working from stale statistics. It may choose a slow join or scan strategy even when a faster one exists, silently degrading performance.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📦 Loading Data with COPY from S3</div>
+<p>The COPY command reads files directly from S3 and distributes rows across slices in parallel, making it far faster than row-by-row INSERT statements.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>COPY target_table
+FROM 's3://bucket_name/prefix/'
+IAM_ROLE 'arn:aws:iam::account_id:role/role_name'
+FORMAT AS PARQUET; -- or CSV, JSON, etc.</pre></div>
+<ul class="wl-points"><li><strong>Row-by-row INSERT</strong> bypasses parallelism and can be up to 100 times slower than a COPY load for bulk data.</li><li><strong>Parquet format</strong> is preferred because it is columnar and compressed, so COPY reads less data from S3.</li><li><strong>File splitting</strong> matters: split S3 files so the file count is a multiple of your slice count, letting each slice read its own file in parallel.</li><li><strong>IAM role ARN</strong> is passed in the COPY command so Redshift authenticates with S3 without storing credentials in SQL.</li><li><strong>stl_load_errors</strong> is the system table to check when a COPY fails — it shows the exact file, line number, and reason for each rejected row.</li><li><strong>ANALYZE</strong> should always be run after a COPY to refresh planner statistics.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Always check <code>stl_load_errors</code> when a COPY fails before retrying. It pinpoints the exact file and line number of each rejected row, saving significant debugging time.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">☁️ Redshift Serverless: No Cluster Management</div>
+<p>Redshift Serverless removes the need to size or manage a cluster by auto-scaling compute using RPUs (Redshift Processing Units) and charging only for what you use.</p>
+<ul class="wl-points"><li><strong>RPUs (Redshift Processing Units)</strong> are the compute unit for Serverless; billing is based on RPU-hours actually consumed.</li><li><strong>Auto-scaling</strong> means Serverless adjusts capacity automatically — no manual node resizing or cluster maintenance required.</li><li><strong>Best fit</strong> is unpredictable or intermittent workloads where pre-sizing a fixed cluster would waste money during idle periods.</li><li><strong>Cluster-based Redshift</strong> remains the better choice for steady, predictable workloads where reserved pricing reduces cost.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Option</th><th>Compute model</th><th>Best for</th></tr><tr><td>Cluster-based Redshift</td><td>Fixed nodes sized in advance; reserved pricing available</td><td>Steady, predictable workloads</td></tr><tr><td>Redshift Serverless</td><td>Auto-scales with RPUs; billed per RPU-hour consumed</td><td>Intermittent or unpredictable workloads</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Redshift Serverless is a newer option and does not require you to choose node types or slice counts. It is a practical starting point when you cannot yet predict query volume or concurrency.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>MPP (Massively Parallel Processing)</dt><dd>Architecture where data is split across many machines that each process their portion simultaneously, then combine results.</dd><dt>Leader node</dt><dd>The Redshift node that receives SQL queries, builds a query plan, and coordinates compute nodes. Stores no user data.</dd><dt>Compute node slice</dt><dd>A subdivision of a compute node with its own CPU and memory; the smallest unit that processes a portion of table data.</dd><dt>Distribution style</dt><dd>The rule that decides which slice each row of a table is stored on; KEY, EVEN, ALL, or AUTO.</dd><dt>Redistribution</dt><dd>Network movement of rows between slices during a join when matching rows do not already live on the same slice.</dd><dt>Zone map pruning</dt><dd>Redshift skips entire 1 MB disk blocks whose min/max values cannot satisfy a WHERE clause, reducing I/O.</dd><dt>Ghost rows</dt><dd>Rows marked deleted but not yet physically removed; they waste storage and slow scans until VACUUM is run.</dd></dl>
+</div>
+</div>
+<!-- VISUAL -->
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg4d6322t dg4d6322d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg4d6322t">Redshift Query Execution Flow</title><desc id="dg4d6322d">A query travels from the leader node to compute node slices, which process data in parallel and return results.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Client SQL</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Your query arrives</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">here</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Leader Node</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Plans &amp; coordinates</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">query</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Compute Slices</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Each slice runs in</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">parallel</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Result Set</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Leader merges &amp;</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">returns</text></g></svg><figcaption><strong>Redshift Query Execution Flow.</strong> A query travels from the leader node to compute node slices, which process data in parallel and return results.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-heading"><span class="icon">🔄</span>Distribution Styles Comparison</div>
+<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;font-size:.82rem">
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+<div style="border:2px solid var(--accent);border-radius:7px;padding:12px">
+<div style="color:var(--accent);font-weight:700">KEY Distribution</div>
+<div style="color:var(--text-muted);font-size:.76rem;margin-top:6px">Same key value = same slice<br/>Fact + dim join on key<br/>Zero data movement on join<br/>✔ Large fact tables<br/>✔ Large dimensions joining with fact</div>
+</div>
+<div style="border:2px solid var(--success);border-radius:7px;padding:12px">
+<div style="color:var(--success);font-weight:700">EVEN Distribution</div>
+<div style="color:var(--text-muted);font-size:.76rem;margin-top:6px">Round-robin across slices<br/>No skew. Even load<br/>Join requires redistribution<br/>✔ No dominant join key<br/>✔ Staging tables</div>
+</div>
+<div style="border:2px solid var(--warning);border-radius:7px;padding:12px">
+<div style="color:var(--warning);font-weight:700">ALL Distribution</div>
+<div style="color:var(--text-muted);font-size:.76rem;margin-top:6px">Full copy on every node<br/>No redistribution for joins<br/>High storage use<br/>✔ Small dims (≤50MB)<br/>⚠️ Never on large tables</div>
+</div>
+</div>
+</div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">You have a 400 GB fact table and a 30 MB dimension table. Both are joined on customer_id. What distribution style would you choose for each, and why?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Give the fact table DISTKEY(customer_id) so its rows are spread by customer. Give the dimension table DISTSTYLE ALL because it is under 50 MB — a full copy on every node means the join always finds matching rows locally with zero redistribution.</p></details></div></div>
+<!-- CODE -->
+<div class="tab-pane" id="code">
+<div class="section-heading"><span class="icon">💻</span>Code Examples</div>
+<h3>Example 1 — Distribution &amp; Sort Keys DDL</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to declare distribution and sort keys at table creation time — the most important DDL decisions in Redshift. Getting these right at the start avoids expensive table rebuilds later.</p><ol class="wl-steps"><li>fact_sales uses DISTKEY(customer_id) so rows with the same customer land on the same slice as dim_customer rows.</li><li>COMPOUND SORTKEY(sale_date, region) means Redshift stores rows in date order first; queries filtering by date range skip most blocks.</li><li>dim_store uses DISTSTYLE ALL because it is under 50 MB — every node gets a full copy, eliminating join redistribution.</li><li>dim_customer uses DISTKEY(customer_id) matching fact_sales, so the join between them requires zero network movement.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · redshift_ddl.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- Large fact table: KEY distribution on customer_id
+-- Compound sort key on date (leading), region (secondary)
+CREATE TABLE fact_sales (
+    sales_key       BIGINT IDENTITY(1,1),
+    sale_date       DATE         NOT NULL,
+    customer_id     VARCHAR(20)  NOT NULL,
+    product_id      VARCHAR(30),
+    region          VARCHAR(100),
+    net_revenue     DECIMAL(12,2),
+    cost            DECIMAL(12,2)
+)
+DISTKEY(customer_id)                    -- KEY dist: colocates fact with dim_customer
+COMPOUND SORTKEY(sale_date, region);    -- compound: efficient for date range queries
+
+-- Small dimension (&lt; 50MB): ALL distribution
+CREATE TABLE dim_store (
+    store_key    INT  IDENTITY(1,1),
+    store_id     VARCHAR(20),
+    city         VARCHAR(100),
+    region       VARCHAR(100)
+)
+DISTSTYLE ALL;  -- copy to every node; no redistribution when joining
+
+-- Medium dimension (100MB-1GB): KEY distribution matching the fact table
+CREATE TABLE dim_customer (
+    customer_key INT  IDENTITY(1,1),
+    customer_id  VARCHAR(20)  NOT NULL,
+    name         VARCHAR(200),
+    region       VARCHAR(100),
+    segment      VARCHAR(50)
+)
+DISTKEY(customer_id);  -- matches fact_sales DISTKEY; zero redistribution on join</pre>
+</div>
+<h3 class="mt-16">Example 2 — VACUUM and ANALYZE</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates the VACUUM and ANALYZE commands that keep Redshift performant after data changes. Without them, queries slow down silently over time.</p><ol class="wl-steps"><li>VACUUM fact_sales reclaims space from ghost rows and re-sorts unsorted data in one pass.</li><li>The three VACUUM variants let you choose speed vs. completeness: DELETE ONLY is fastest, REINDEX is needed for interleaved sort keys.</li><li>ANALYZE fact_sales updates the query planner's statistics so it can choose optimal join strategies after a bulk load.</li><li>The monitoring queries against svv_vacuum_progress and svv_table_info let you find tables with high deleted-row percentages before they become a problem.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · redshift_maintenance.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- After large DELETE: reclaim disk space and re-sort
+VACUUM fact_sales;
+-- Variants:
+VACUUM DELETE ONLY fact_sales;  -- reclaim space only, faster
+VACUUM SORT ONLY   fact_sales;  -- re-sort only, no space reclaim
+VACUUM REINDEX     fact_sales;  -- rebuild interleaved sort key index
+
+-- Update query planner statistics after bulk load
+ANALYZE fact_sales;
+-- Full cluster analyze (slower but comprehensive)
+ANALYZE;
+
+-- Monitor vacuum/analyze status
+SELECT 'vacuum'  AS operation, table_id, status, rows_before, rows_after,
+        modified_rows
+FROM   svv_vacuum_progress
+UNION ALL
+SELECT 'analyze', table_id, status, 0, 0, rows_modified
+FROM   svv_analyze_status
+ORDER BY operation;
+
+-- Check for tables that need vacuum (deleted row pct &gt; 5%)
+SELECT t.name, s.pct_deleted
+FROM   svv_table_info t
+JOIN   svv_diskusage  s ON s.name = t.table_name
+WHERE  s.pct_deleted &gt; 5
+ORDER BY pct_deleted DESC;</pre>
+</div>
+<h3 class="mt-16">Example 3 — Distribution Skew Check</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to detect distribution skew and data movement — the two main causes of slow Redshift queries — using system views and EXPLAIN.</p><ol class="wl-steps"><li>The skew query reads svv_diskusage and calculates what percentage of a table's rows each slice holds; ideal is roughly equal percentages.</li><li>EXPLAIN on the join query returns a plan with redistribution markers: DS_DIST_NONE means no movement (good), DS_BCAST means a small table was broadcast (acceptable), DS_DIST_BOTH means both tables were shuffled (bad).</li><li>Comparing the EXPLAIN output before and after changing distribution styles gives you concrete evidence that your design change worked.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · redshift_skew.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- Check data skew per node slice
+SELECT name,
+       slice,
+       num_values AS rows_on_slice,
+       ROUND(num_values * 100.0 / SUM(num_values) OVER (PARTITION BY name), 2) AS pct
+FROM   svv_diskusage
+WHERE  name = 'fact_sales'
+ORDER BY pct DESC;
+-- Ideal: all slices ~equal %. Heavy skew (one slice has 80%) = bad performance
+
+-- Identify data movement in a query (redistribution)
+EXPLAIN
+SELECT c.region, SUM(f.net_revenue)
+FROM   fact_sales f
+JOIN   dim_customer c ON c.customer_id = f.customer_id
+GROUP BY c.region;
+-- Look for: DS_BCAST (broadcast), DS_DIST_BOTH, DS_DIST_NONE
+-- DS_DIST_NONE = no redistribution (key distribution match) = good
+-- DS_BCAST = broadcast small table = acceptable for small dims</pre>
+</div>
+<h3 class="mt-16">Example 4 — Industry: Loading Data to Redshift via COPY</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the COPY command, the only production-grade way to bulk load data into Redshift from S3. It also covers error handling and post-load maintenance.</p><ol class="wl-steps"><li>COPY reads files from an S3 path in parallel across all compute slices; FORMAT AS PARQUET is fastest because Parquet is already columnar and compressed.</li><li>The CSV variant shows common options: IGNOREHEADER skips the header row, DATEFORMAT parses date strings, ACCEPTINVCHARS handles encoding issues.</li><li>stl_load_errors shows the exact file, line number, and reason for every rejected row — essential for debugging failed loads.</li><li>ANALYZE runs after COPY to refresh planner statistics; VACUUM is not needed after COPY because COPY does not create ghost rows.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · redshift_copy.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- COPY from S3 (recommended for bulk loads)
+COPY fact_sales
+FROM 's3://my-bucket/data/sales/2024-01-15/'
+IAM_ROLE 'arn:aws:iam::123456789:role/RedshiftRole'
+FORMAT AS PARQUET;  -- Parquet is fastest for Redshift COPY
+
+-- CSV with options
+COPY dim_product
+FROM 's3://my-bucket/data/products/'
+IAM_ROLE 'arn:aws:iam::123456789:role/RedshiftRole'
+CSV
+IGNOREHEADER 1
+DATEFORMAT 'YYYY-MM-DD'
+ACCEPTINVCHARS;
+
+-- Check COPY errors
+SELECT query, err_reason, filename, line_number, raw_line
+FROM   stl_load_errors
+ORDER BY starttime DESC
+LIMIT 10;
+
+-- After COPY: analyze to update stats
+ANALYZE fact_sales;
+-- Vacuum after large delete (not after COPY; COPY doesn't need vacuum)</pre>
+</div>
+<h3 class="mt-16">Try it in your browser — Redshift Distribution Styles in SQLite</h3><p>This console uses standard SQLite SQL to show the same idea as Redshift distribution styles — simulating how rows are assigned to slices and whether a join needs data movement. Change the hash expressions or add rows to see how slice balance shifts.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE fact_sales (
+  sale_id     INTEGER,
+  customer_id TEXT,
+  net_revenue REAL,
+  slice       INTEGER
+);
+
+INSERT INTO fact_sales VALUES
+  (1,  'C001', 320.50, ABS(CAST(('C001' || '0') AS BLOB) % 4)),
+  (2,  'C002', 145.00, ABS(CAST(('C002' || '0') AS BLOB) % 4)),
+  (3,  'C001', 89.99,  ABS(CAST(('C001' || '0') AS BLOB) % 4)),
+  (4,  'C003', 412.75, ABS(CAST(('C003' || '0') AS BLOB) % 4)),
+  (5,  'C002', 55.20,  ABS(CAST(('C002' || '0') AS BLOB) % 4)),
+  (6,  'C004', 200.00, ABS(CAST(('C004' || '0') AS BLOB) % 4)),
+  (7,  'C001', 310.00, ABS(CAST(('C001' || '0') AS BLOB) % 4)),
+  (8,  'C003', 99.00,  ABS(CAST(('C003' || '0') AS BLOB) % 4)),
+  (9,  'C005', 175.50, ABS(CAST(('C005' || '0') AS BLOB) % 4)),
+  (10, 'C004', 430.00, ABS(CAST(('C004' || '0') AS BLOB) % 4));
+
+CREATE TABLE dim_customer (
+  customer_id TEXT,
+  name        TEXT,
+  region      TEXT,
+  slice       INTEGER
+);
+
+INSERT INTO dim_customer VALUES
+  ('C001', 'Acme Corp',     'East',  ABS(CAST(('C001' || '0') AS BLOB) % 4)),
+  ('C002', 'Bright Ltd',   'West',  ABS(CAST(('C002' || '0') AS BLOB) % 4)),
+  ('C003', 'Crest Inc',    'North', ABS(CAST(('C003' || '0') AS BLOB) % 4)),
+  ('C004', 'Delta Co',     'South', ABS(CAST(('C004' || '0') AS BLOB) % 4)),
+  ('C005', 'Echo Systems', 'East',  ABS(CAST(('C005' || '0') AS BLOB) % 4));
+
+CREATE TABLE fact_sales_even (
+  sale_id     INTEGER,
+  customer_id TEXT,
+  net_revenue REAL,
+  slice       INTEGER
+);
+
+INSERT INTO fact_sales_even
+SELECT
+  sale_id,
+  customer_id,
+  net_revenue,
+  (sale_id - 1) % 4   -- round-robin: row 1 -&gt; slice 0, row 2 -&gt; slice 1, ...
+FROM fact_sales
+ORDER BY sale_id;" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- 1. Show how many rows land on each slice with KEY distribution (hash on customer_id)
+SELECT
+  slice,
+  COUNT(*)        AS row_count,
+  ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER (), 1) AS pct_of_total
+FROM fact_sales
+GROUP BY slice
+ORDER BY slice;
+
+-- 2. Check join co-location: KEY-KEY join needs no data movement when slices match
+SELECT
+  f.customer_id,
+  f.slice                                              AS fact_slice,
+  d.slice                                              AS dim_slice,
+  CASE
+    WHEN f.slice = d.slice THEN 'LOCAL — no shuffle'
+    ELSE                        'SHUFFLE NEEDED'
+  END                                                  AS data_movement
+FROM (
+  SELECT customer_id, slice
+  FROM   fact_sales
+  GROUP BY customer_id, slice
+) f
+JOIN dim_customer d ON d.customer_id = f.customer_id
+ORDER BY f.customer_id;
+
+-- 3. Show EVEN (round-robin) distribution — rows spread evenly but join needs shuffle
+SELECT
+  e.customer_id,
+  e.slice                                              AS even_fact_slice,
+  d.slice                                              AS key_dim_slice,
+  CASE
+    WHEN e.slice = d.slice THEN 'LOCAL'
+    ELSE                        'SHUFFLE NEEDED'
+  END                                                  AS data_movement
+FROM (
+  SELECT customer_id, MIN(slice) AS slice
+  FROM   fact_sales_even
+  GROUP BY customer_id
+) e
+JOIN dim_customer d ON d.customer_id = e.customer_id
+ORDER BY e.customer_id;
+
+-- 4. Aggregate revenue by region — the kind of query KEY distribution accelerates
+SELECT
+  d.region,
+  COUNT(f.sale_id)          AS total_sales,
+  ROUND(SUM(f.net_revenue), 2) AS total_revenue
+FROM fact_sales f
+JOIN dim_customer d ON d.customer_id = f.customer_id
+GROUP BY d.region
+ORDER BY total_revenue DESC;
+
+-- 5. Spot skew: flag any slice carrying more than 30 % of rows (bad in real Redshift)
+SELECT
+  slice,
+  row_count,
+  pct_of_total,
+  CASE
+    WHEN pct_of_total &gt; 30 THEN 'SKEWED — consider a different DISTKEY'
+    ELSE                        'Balanced'
+  END AS skew_warning
+FROM (
+  SELECT
+    slice,
+    COUNT(*)                                                   AS row_count,
+    ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER (), 1)        AS pct_of_total
+  FROM fact_sales
+  GROUP BY slice
+)
+ORDER BY pct_of_total DESC;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add five more rows for a single customer (e.g., 'C001') and re-run query 5 to watch skew grow</li><li>Change the round-robin formula in fact_sales_even from % 4 to % 2 and see how slice counts shift in query 3</li><li>Create a dim_store table with DISTSTYLE ALL logic by inserting the same rows for every slice value (0–3) and count how many copies exist per slice</li></ul></div>
+<!-- PRACTICE -->
+<div class="tab-pane" id="practice">
+<div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: Choose Distribution Style</div><p>For each table, recommend distribution style: (a) fact_sales (500GB, joins to dim_customer on customer_id); (b) dim_date (10MB, joined by all fact tables); (c) dim_product (500MB, no single dominant join key); (d) fact_returns (200GB, joins to dim_customer on customer_id).</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: Sort Key Decision</div><p>For fact_sales: (a) most queries filter on sale_date; (b) 20% of queries filter on region alone; (c) 30% filter on both sale_date and region. Choose between compound sortkey(sale_date, region) vs interleaved sortkey(sale_date, region) and justify.</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: Interpret EXPLAIN Output</div><p>Research Redshift's EXPLAIN plan. For this query: SELECT c.region, SUM(f.revenue) FROM fact_sales f JOIN dim_customer c ON c.customer_key = f.customer_key GROUP BY c.region — what redistribution marker would you expect if both tables use DISTKEY(customer_key) vs if fact_sales uses EVEN and dim_customer uses KEY?</p></div>
+</div>
+<!-- ASSIGNMENTS -->
+<div class="tab-pane" id="assignments">
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — Distribution Choice Analysis</div><p>For the MegaMart star schema, determine the correct distribution style and sort key for ALL 6 tables. Write DDL for each with DISTSTYLE/DISTKEY and SORTKEY specified. Justify each choice in a comment.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Maintenance Script</div><p>Write a Python script that: (1) connects to a Redshift cluster via psycopg2; (2) checks for tables with &gt;5% deleted rows (using svv_diskusage); (3) automatically runs VACUUM on each; (4) runs ANALYZE on all tables; (5) logs timing for each operation. Test with Redshift Serverless free tier.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — COPY Performance Benchmark</div><p>Load 1M rows into fact_sales via: (a) single CSV file; (b) 10 CSV files in parallel; (c) Parquet files. Measure COPY time for each. Read stl_load_errors and stl_query for timing. Analyze which file format and split strategy is fastest. Document your findings and best practices.</p></div></details>
+</div>
+<!-- QUIZ -->
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Daily Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">A Redshift query joins fact_sales (DISTKEY=customer_id) to dim_customer (DISTKEY=customer_id). What data movement happens during the join?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Both tables are redistributed across all slices (DS_DIST_BOTH)</div>
+<div class="quiz-opt" data-correct="true">B) No redistribution (DS_DIST_NONE). Both tables are distributed on customer_id, so matching rows already reside on the same slice. The join executes entirely locally on each slice.</div>
+<div class="quiz-opt" data-correct="false">C) dim_customer is broadcast to all slices</div>
+<div class="quiz-opt" data-correct="false">D) fact_sales is redistributed by customer_id hash</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Why should you use DISTSTYLE ALL for small dimension tables?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) ALL distribution is the fastest for loading data</div>
+<div class="quiz-opt" data-correct="true">B) Each compute node has a complete copy of the dimension. When the fact table joins to the dimension, no data movement is needed. The join happens locally on every node. Storage cost is small (table replicated 2-8x) but join performance is optimal.</div>
+<div class="quiz-opt" data-correct="false">C) ALL prevents data skew in dimension tables</div>
+<div class="quiz-opt" data-correct="false">D) ALL is required by Redshift for tables with a SORTKEY</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Why does Redshift require VACUUM after large DELETE operations?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) DELETE in Redshift doesn't work without VACUUM</div>
+<div class="quiz-opt" data-correct="true">B) Redshift marks deleted rows as invisible but doesn't immediately reclaim disk space. Over time, deleted rows accumulate (ghost rows). VACUUM physically removes them, reclaims storage, and re-sorts unsorted rows in the sort zone to restore query performance.</div>
+<div class="quiz-opt" data-correct="false">C) VACUUM is needed because Redshift doesn't have auto-commit</div>
+<div class="quiz-opt" data-correct="false">D) VACUUM only runs on Redshift RA3 nodes, not older node types</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">When should you choose an interleaved sort key over a compound sort key?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Always — interleaved is strictly better than compound</div>
+<div class="quiz-opt" data-correct="true">B) When queries frequently filter on different subsets of the sort key columns (e.g., some queries filter on column A only, others on column B only, others on both). Compound excels when most queries always filter on the leading column.</div>
+<div class="quiz-opt" data-correct="false">C) For tables with more than 10 billion rows</div>
+<div class="quiz-opt" data-correct="false">D) When using Redshift Serverless</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What is the recommended way to bulk load data into Redshift?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) INSERT INTO ... VALUES for each row from an application</div>
+<div class="quiz-opt" data-correct="true">B) COPY command from S3, reading compressed Parquet or CSV files. COPY parallelizes across compute node slices automatically. Row-by-row INSERT is 100x slower. COPY is the only production-grade load method.</div>
+<div class="quiz-opt" data-correct="false">C) Redshift JDBC driver batch inserts</div>
+<div class="quiz-opt" data-correct="false">D) psycopg2 executemany with large batches</div>
+</div>
+</div>
+<div class="quiz-actions">
+<button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+<button class="btn btn-ghost" id="quizReset">Reset</button>
+</div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<!-- ANSWERS -->
+<div class="tab-pane" id="answers">
+<div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+<div class="card mb-12"><div class="card-title">Q1 — Answer: B — DS_DIST_NONE</div><p>This is the payoff of careful DISTKEY selection. When two large tables share the same DISTKEY column and you join on that column, Redshift identifies that matching rows are already co-located on the same slice. No data shuffles across the network. This is called a collocated join. It's the single biggest performance gain you can design into a Redshift schema.</p></div>
+<div class="card mb-12"><div class="card-title">Q2 — Answer: B</div><p>For a dim_date table (10MB) duplicated across 16 slices on 2 compute nodes, the extra storage is 10MB x 32 slices = 320MB — negligible. But when fact_sales (EVEN dist, 500GB) joins to dim_date, every slice already has its own complete copy of dim_date. Zero redistribution. The join is fully local on all 32 slices in parallel. The ~320MB storage cost is worth the elimination of all join data movement.</p></div>
+<div class="card mb-12"><div class="card-title">Q3 — Answer: B</div><p>Redshift is a write-once columnar store. DELETEd rows are marked with a deleted flag but the blocks aren't reorganized. Over time these ghost rows slow down full-table scans (they're still read but ignored). VACUUM physically removes them and optionally re-sorts data back into sort order. Without regular VACUUM, query performance degrades over time. Redshift's auto-vacuum handles small tables but large tables should be explicitly VACUUM'd after major delete operations.</p></div>
+<div class="card mb-12"><div class="card-title">Q4 — Answer: B</div><p>Compound SORTKEY(date, region): efficient if most queries filter on date (the leading column). Filtering on region alone gives minimal benefit. Interleaved SORTKEY(date, region): gives roughly equal weight to both columns. Better when 50% of queries use only date and 50% use only region. Trade-off: interleaved VACUUM is much slower and more expensive than compound. Prefer compound unless you have clear evidence of multi-column filter diversity.</p></div>
+<div class="card mb-12"><div class="card-title">Q5 — Answer: B</div><p>COPY is Redshift's MPP-native load mechanism. It reads multiple files from S3 in parallel, one file per compute node slice. A 16-slice cluster loading 16 files processes them fully in parallel. Row-by-row INSERT doesn't leverage parallelism and bypasses the columnar storage optimization. Always stage data in S3 as Parquet or gzip CSV, then COPY.</p></div>
+</div>
+<!-- INTERVIEW -->
+<div class="tab-pane" id="interview">
+<div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
+<div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What are Redshift's distribution styles?</strong></p><p>KEY: same key value = same slice. Ideal for large tables with frequent joins on the key. ALL: full copy on every node. Ideal for small dimension tables. EVEN: round-robin. No join optimization but prevents skew. Choose KEY for large tables that join on a single column, ALL for small dims, EVEN otherwise.</p></div>
+<div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>A Redshift query is slow. Walk me through your diagnosis.</strong></p><p>Run EXPLAIN to check for redistribution (DS_DIST_BOTH = bad). Check svv_table_info.pct_deleted for tables needing VACUUM. Run ANALYZE if statistics are stale. Check for data skew (one slice has most rows). Check if the sort key matches the query's range filter. Look at STL_QUERY and STL_WLM_QUERY for queue time vs execution time.</p></div>
+<div class="card mb-12"><div class="iq-badge adv">Advanced</div><p><strong>What is WLM and how would you configure it?</strong></p><p>Workload Management (WLM) controls how Redshift queues and prioritizes queries. Without WLM config, all queries share one queue. Production setup: (1) Separate queue for ETL (5 slots, high memory) and BI (20 slots, lower memory each); (2) Short-query acceleration for queries under 5 seconds; (3) Query monitoring rules to abort runaway queries using more than 10GB memory or running &gt;10 minutes. Use automatic WLM for simpler management.</p></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between the leader node and a compute node in Redshift?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The <strong>leader node</strong> receives client connections, parses SQL, and builds a query plan. It holds no user data. <strong>Compute nodes</strong> store the actual table data in slices and execute the query plan in parallel. Results from all slices are sent back to the leader, which merges them and returns the final answer to the client.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>You have a 300 GB fact table and a 200 MB dimension table that are joined on product_id in almost every query. What distribution styles would you choose and why?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Give the fact table <code>DISTKEY(product_id)</code> so its rows are spread by product across slices. Give the dimension table <code>DISTKEY(product_id)</code> as well — because it is 200 MB, <strong>DISTSTYLE ALL</strong> would replicate 200 MB to every node, which is too large. Matching DISTKEYs ensure that rows with the same <code>product_id</code> in both tables land on the same slice, producing <strong>DS_DIST_NONE</strong> (zero redistribution) on every join.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A Redshift table has had 40% of its rows deleted over the past week and queries are noticeably slower. Walk through the diagnosis and fix.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Query <code>svv_table_info</code> or <code>svv_diskusage</code> to confirm a high <code>pct_deleted</code> value — above 5% is a warning sign. The slowdown is caused by <strong>ghost rows</strong>: deleted rows still on disk that every scan must read. Run <code>VACUUM DELETE ONLY fact_sales;</code> to physically remove them quickly, or <code>VACUUM fact_sales;</code> for a full vacuum that also re-sorts unsorted data. Then run <code>ANALYZE fact_sales;</code> to refresh planner statistics, because stale stats can cause the planner to choose a suboptimal join strategy even after the ghost rows are gone.</p></div></div></div>
+<!-- MISTAKES -->
+<div class="tab-pane" id="mistakes">
+<div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 1: Using DISTSTYLE ALL on large tables</div><p>ALL replicates the full table to every compute node. A 50GB table with ALL on a 4-node cluster uses 200GB total. Queries also run slower because ALL tables are loaded on each node, consuming memory. Only use ALL for tables under 50MB.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 2: Not choosing a DISTKEY that matches your join keys</div><p>EVEN distribution joins cause full table redistribution (DS_DIST_BOTH), which moves half of both tables across the network. Match DISTKEY to the most common join column between your largest tables.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 3: Skipping VACUUM after large deletes</div><p>After deleting 30% of a table's rows, queries are 30% slower because they still read all ghost rows. A simple VACUUM DELETE ONLY reclaims space in minutes and restores scan performance.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Mistake 4: Using high-cardinality columns as SORTKEY</div><p>Sorting by customer_id (millions of unique values) doesn't help range scans at all. SORTKEY should match range-filtered columns in your most common queries: dates, timestamps, regions.</p></div></details>
+</div>
+<!-- SUMMARY -->
+<div class="tab-pane" id="summary">
+<div class="section-heading"><span class="icon">📋</span>Summary</div>
+<div class="card">
+<ul style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+<li>Redshift: MPP with leader node (coordinator) + compute nodes (executors). Each node split into slices.</li>
+<li>DISTKEY KEY: co-locate join rows, zero redistribution. EVEN: no skew. ALL: small dims, zero join movement.</li>
+<li>SORTKEY compound: best when leading column always in WHERE. Interleaved: queries filter on varying column subsets.</li>
+<li>VACUUM: reclaim deleted row space + re-sort. Run after large DELETEs. ANALYZE: update planner stats. Run after bulk loads.</li>
+<li>Load data via COPY from S3. Use Parquet. Split files to match slice count for maximum parallelism.</li>
+</ul>
+</div>
+</div>
+<!-- CHEATSHEET -->
+<div class="tab-pane" id="cheatsheet">
+<div class="section-heading"><span class="icon">📄</span>Redshift Cheat Sheet</div>
+<div class="grid-2">
+<div class="card"><div class="card-title">Distribution Styles</div><pre style="font-size:.78rem">KEY(col):  same key = same slice
+           use for large tables + big dims
+EVEN:      round-robin, no join optimization
+           use when no dominant join key
+ALL:       full copy on every node
+           use for small dims (&lt;50MB)
+AUTO:      Redshift decides (good default)</pre></div>
+<div class="card"><div class="card-title">Sort Keys</div><pre style="font-size:.78rem">COMPOUND SORTKEY(date, region)
+  Best: always filter leading col (date)
+INTERLEAVED SORTKEY(date, region)
+  Best: queries vary which cols are filtered
+  Slower VACUUM/load
+Tip: always use SORTKEY on date columns</pre></div>
+<div class="card"><div class="card-title">Maintenance Commands</div><pre style="font-size:.78rem">VACUUM fact_sales;         -- full
+VACUUM DELETE ONLY fact;   -- fast space reclaim
+VACUUM REINDEX fact;       -- interleaved keys
+ANALYZE fact_sales;        -- update stats
+ANALYZE;                   -- full cluster</pre></div>
+<div class="card"><div class="card-title">COPY Best Practices</div><pre style="font-size:.78rem">-- Use Parquet (fastest)
+COPY t FROM 's3://bucket/data/'
+IAM_ROLE 'arn:...'
+FORMAT AS PARQUET;
+
+-- Split files = 1 per slice for max parallel
+-- 4 nodes x 8 slices = 32 files ideal
+-- Run ANALYZE after COPY</pre></div>
+</div>
+</div>
+<!-- FLASHCARDS -->
+<div class="tab-pane" id="flashcards">
+<div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+<p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+<div class="flashcard-area">
+<div class="flashcard-wrap">
+<div id="flashcardArea"></div>
+</div>
+<div class="fc-nav">
+<button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button>
+<span class="fc-counter" id="fcCounter">1 / 6</span>
+<button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button>
+</div>
+<div class="fc-actions">
+<button class="btn btn-ghost btn-sm btn-known" id="fcKnown">✓ Known</button>
+<button class="btn btn-ghost btn-sm btn-review" id="fcReview">↻ Review Again</button>
+</div>
+</div>
+</div>
+<div class="day-nav">
+<a class="btn btn-ghost prev-btn" href="day-03.html">← Day 3: BigQuery</a>
+<a class="btn btn-primary next-btn" href="day-05.html">Day 5: Partitioning &amp; File Layout →</a>
+</div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [
+  {q:'Redshift architecture: leader vs compute nodes', a:'Leader: coordinates queries, parses SQL, builds plan. Compute: executes plan slices in parallel, stores data. Each node has multiple slices.'},
+  {q:'When to use KEY distribution?', a:'For large fact tables and large dimensions they join with. Both tables have the same DISTKEY column. Matching rows co-locate on the same slice: zero redistribution.'},
+  {q:'When to use ALL distribution?', a:'For small dimension tables (<50MB). Full copy on every node. Any join to it has zero data movement. Never use ALL on large tables.'},
+  {q:'Compound vs interleaved sort key', a:'Compound: use when most queries always filter on leading column. Interleaved: use when queries filter on varying subsets of sort columns. Compound is cheaper to maintain.'},
+  {q:'Why run VACUUM in Redshift?', a:'DELETEd rows are marked invisible but occupy disk. VACUUM reclaims space and re-sorts data. Without it, scans slow over time from ghost rows. Run after large deletes.'},
+  {q:'Best way to load data into Redshift?', a:'COPY from S3 with Parquet files. Parallelizes across all slices. Split files to match slice count for maximum throughput. Row-by-row INSERT is 100x slower.'},
+];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/sqlrunner.js?v=2"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-08';</script>
+</body>
+</html>

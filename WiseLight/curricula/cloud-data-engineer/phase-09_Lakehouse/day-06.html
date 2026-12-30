@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<title>Phase 9 Day 6 — Parquet, ORC &amp; Avro | CDE Platform</title>
+<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb">
+<a href="../../../index.html">🏠</a><span class="sep">›</span>
+<a href="index.html">Phase 9 — Lakehouse &amp; Modern Data Storage</a> <span>›</span>
+<span class="current">Day 6</span>
+</div>
+<div class="topbar-right">
+<button class="btn btn-primary" data-day="day-06" data-phase="phase-09" id="markCompleteBtn">○ Mark as Complete</button>
+<button class="btn btn-sm" id="themeToggle">Theme</button>
+</div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 6 of 8</span></div>
+<div class="meta-item">⏱️ <span>~90 min</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 6 — Parquet, ORC &amp; Avro — Columnar Formats, Compression &amp; Schemas</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Understand the internal structure, compression options, schema evolution behavior, and right use cases for the three dominant binary data formats in modern data engineering.</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 7 min</span></div><p class="wl-hook-text">Your pipeline writes millions of rows every hour. Choosing the wrong file format means queries that take 10 minutes instead of 10 seconds, storage bills that are twice as high, and schema changes that silently corrupt data. This lesson shows you exactly how Parquet, ORC, and Avro store data internally so you can make the right choice every time.</p><p class="wl-bigidea"><strong>Big idea:</strong> The file format you choose determines query speed, storage cost, and how safely your schema can change.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Explain Parquet's row groups and predicate pushdown</strong>Understanding the internal layout tells you why Parquet skips irrelevant data automatically, making analytical queries fast.</div></div>
+<div class="obj-item"><span class="obj-icon">🦉</span><div class="obj-text"><strong>Describe ORC stripes and Hive-native ACID support</strong>ORC's stripe-based design and built-in indexes make it the right choice for Hive ACID workloads and complex nested types.</div></div>
+<div class="obj-item"><span class="obj-icon">🌊</span><div class="obj-text"><strong>Explain why Avro suits streaming and schema evolution</strong>Avro's row-based layout and Schema Registry integration make it the safest format for Kafka pipelines with changing schemas.</div></div>
+<div class="obj-item"><span class="obj-icon">⚖️</span><div class="obj-text"><strong>Select the right compression codec for each workload</strong>Matching the codec to the access pattern avoids wasting CPU on decompression for hot data or wasting storage for cold data.</div></div>
+</div></div>
+<!-- THEORY -->
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🗂️ Three Formats: A Plain-Words Primer</div><p>Picture a big spreadsheet of customer orders. You can save it one customer at a time, or one column at a time. That choice sounds small, but it shapes how fast everything runs later.</p><p>Parquet and ORC store data column-by-column. Avro stores it row-by-row. This one difference sits behind nearly every trade-off in this lesson, so a data engineer needs it first.</p>
+
+<ul class="wl-points"><li><strong>Parquet</strong> keeps every value of column A together, then every value of column B. If your query needs 3 of 50 columns, you read roughly 3/50 of the file.</li><li><strong>ORC</strong> is also columnar. It was built for Apache Hive, and it adds a row-level index inside each stripe, which works like a small table of contents.</li><li><strong>Avro</strong> writes each whole row in one go. That suits a stream of incoming events. It is slower when you scan a huge table to analyse a few fields.</li><li><strong>Binary formats</strong> beat CSV and JSON once data gets big. You get smaller files, type information stored inside, compression support, and predicate pushdown.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Format</th><th>Layout</th><th>Created For</th><th>Default Compression</th></tr><tr><td><code>Parquet</code></td><td>Columnar</td><td>General analytics (Cloudera + Twitter, 2013)</td><td><code>Snappy</code> → <code>Zstd</code> (Spark 3.2+)</td></tr><tr><td><code>ORC</code></td><td>Columnar</td><td>Apache Hive (Hortonworks, 2013)</td><td><code>Zlib</code></td></tr><tr><td><code>Avro</code></td><td>Row-based</td><td>Hadoop streaming / Kafka</td><td><code>Null</code> (codec pluggable)</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a filing cabinet. In a columnar format, each drawer holds one column for every customer, so totalling sales means opening one drawer. In a row format, each customer has their own folder. That is great for adding a customer and slow for summing one field. The picture stops working because real files also compress data and keep metadata, which drawers and folders do not show.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📄 Apache Parquet: Structure &amp; Pushdown</div><p>Imagine a library where each shelf has a label saying the lowest and highest book number on it. You could skip whole shelves without walking down them. Parquet does something very similar with your data.</p><p>Cloudera and Twitter created Parquet in 2013. It is the default file format under Delta Lake, Iceberg, and Hudi. Its columnar layout and its ability to skip data it does not need are the reasons.</p><ol class="wl-steps"><li>Spark opens the file and reads the footer first.</li><li>It checks the min/max statistics stored for each row group.</li><li>If a row group cannot match your filter, Spark skips it completely and does no I/O for it.</li><li>For the row groups that remain, it reads only the column chunks your query needs.</li></ol>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df.write
+  .format("parquet")              # columnar format
+  .option("compression", "zstd")  # recommended codec for new pipelines
+  .option("parquet.block.size", str(128 * 1024 * 1024))  # row group = 128 MB
+  .save(output_path)</pre></div>
+<ul class="wl-points"><li><strong>Row group</strong> is a horizontal slice of rows, 128 MB by default. Inside it, each column's values form their own column chunk.</li><li><strong>Column chunk</strong> holds all the values of one column for that row group. It is cut into pages of about 1 MB so it can be compressed.</li><li><strong>Footer</strong> is written last, after every row group. It stores the schema, the byte offsets of the row groups, and min, max, and null-count statistics for each column.</li><li><strong>Predicate pushdown</strong> means Spark trusts those footer statistics. If <code>max(amount) ≤ 1000</code> for a row group and you want bigger amounts, the whole group is skipped.</li><li><strong>Bloom filters</strong> are optional, per column chunk. They quickly answer whether a value might exist there. They help most on columns with many distinct values, like <code>user_id</code>.</li><li><strong>Schema evolution</strong> is friendly to new columns. Renaming one breaks readers, because Parquet matches columns by name and not by position.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not rename or reorder Parquet columns. Names act as the keys, so a renamed column no longer matches older files and reads break. When the schema grows, add new columns at the end.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🦉 Apache ORC: Hive-Native Columnar Format</div><p>Suppose your company runs everything on Hive. You would want a file format that was designed for that world from day one. That is ORC.</p><p>ORC (Optimized Row Columnar) came out of Hortonworks in 2013 for Apache Hive. It brings a built-in row index and ACID support, which Parquet lacks.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df.write
+  .format("orc")                  # Hive-native columnar format
+  .option("compression", "zlib")  # default ORC codec
+  .save(output_path)</pre></div>
+<ul class="wl-points"><li><strong>Stripe</strong> is ORC's horizontal slice of rows, 256 MB by default. Each stripe holds index data, row data, and a stripe footer.</li><li><strong>Row index</strong> keeps per-column statistics every 10,000 rows. That lets the reader skip small row groups even inside one stripe.</li><li><strong>Hive ACID</strong> is what ORC was designed for. Inserts, updates, and deletes go into separate delta files, and they are merged when you read.</li><li><strong>Schema evolution</strong> allows adding and removing columns. ORC tracks columns by internal, position-based IDs. Removing a column and then adding it back can cause mismatches.</li><li><strong>Complex types</strong> such as STRUCT, MAP, and ARRAY are handled efficiently. That is a real strength inside Hive environments.</li><li><strong>Outside Hive</strong>, steer clear of ORC. Spark and other engines support Parquet better, and the tooling around ORC is narrower.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Because ORC tracks columns by position internally, a column ID can be reused. Remove a column, add a new one later, and the new column may take the old ID. Older files can then be read wrongly, and nothing tells you.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🌊 Apache Avro: Row-Based Streaming Format</div><p>Think of a busy post office where parcels arrive nonstop. You do not want to sort each one by content. You want to stamp it, pack it small, and move on. Avro works like that for data.</p><p>Avro is a row-based serialization format from the Hadoop project. It is tuned for streaming writes and compact payloads. Of the three formats, it handles schema changes best.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">json · syntax</span><button class="code-copy">📋 Copy</button></div><pre>{
+  "type": "record",
+  "name": "SalesEvent",
+  "fields": [
+    { "name": "user_id",   "type": "string" },
+    { "name": "amount",    "type": "double" },
+    { "name": "region",    "type": ["null", "string"], "default": null }  // new field — safe to add with default
+  ]
+}</pre></div>
+<ul class="wl-points"><li><strong>Row-based layout</strong> writes each whole row together. Ingesting a stream is efficient. Columnar analytical queries are slow.</li><li><strong>Self-describing</strong> means each Avro file carries its full schema in the header. You need no outside catalog to read it.</li><li><strong>Schema Registry</strong> is a central place where Kafka pipelines keep schemas, such as Confluent or AWS Glue. Producers send a schema ID. Consumers use it to decode the message.</li><li><strong>Best schema evolution</strong> covers adding fields with defaults, removing fields, renaming through aliases, and compatible type changes. That makes it safe for streaming pipelines that live a long time.</li><li><strong>Compact binary encoding</strong> avoids per-value column metadata. Payloads stay very small, which suits streaming.</li><li><strong>Not for analytics</strong>, because the row layout forces you to read the full row even when you need one column.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>A common pattern is to land Kafka messages as Avro in the Bronze layer, then convert to Parquet when writing to Silver. You get Avro's safe schema evolution at ingest and Parquet's fast columnar scans for queries.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗜️ Compression Codecs &amp; Schema Evolution</div><p>Compression is like vacuum-packing your clothes for a trip. Some bags squeeze harder but take longer to seal. Others are quick but save less space.</p><p>All three formats let you plug in a compression codec. Each format also deals with schema changes in its own way. Pick well and you avoid silent data corruption and wasted storage.</p>
+
+<ul class="wl-points"><li><strong>Zstd</strong> gives the best balance of ratio and speed. It is available since Spark 3.2 and widely recommended for new Parquet pipelines. Snappy is still the out-of-the-box default.</li><li><strong>Snappy</strong> compresses at a medium level, runs very fast, and uses little CPU. Choose it when older tools must be able to read your files.</li><li><strong>Gzip</strong> compresses a lot but is slow. Keep it for cold archives, where saving storage matters more than read speed.</li><li><strong>LZ4</strong> is extremely fast but shrinks files less. It fits streaming and low-latency I/O.</li><li><strong>Parquet evolution</strong> lets you add columns freely. Renaming and reordering are not supported.</li><li><strong>Avro evolution</strong> is the most flexible. With a Schema Registry you can add, remove, rename through aliases, and change compatible types safely.</li></ul>
+<div class="wl-table-wrap"><table class="comparison-table">
+<thead><tr><th>Codec</th><th>Compression Ratio</th><th>Speed</th><th>CPU Cost</th><th>Best Use Case</th></tr></thead>
+<tbody>
+<tr><td>Snappy</td><td>Medium (~2–3x)</td><td>Very fast</td><td>Low</td><td>Default for Parquet — balanced analytics</td></tr>
+<tr><td>Gzip / Deflate</td><td>High (~4–6x)</td><td>Slow</td><td>High</td><td>Cold storage, archival, cost-sensitive</td></tr>
+<tr><td>Zstd</td><td>High (~4–5x)</td><td>Fast</td><td>Medium</td><td>Modern default — best ratio/speed balance</td></tr>
+<tr><td>LZ4</td><td>Low (~1.5–2x)</td><td>Extremely fast</td><td>Very low</td><td>Streaming, low-latency I/O</td></tr>
+<tr><td>Brotli</td><td>Very high (~5–7x)</td><td>Slow</td><td>Very high</td><td>Web delivery, static cold datasets</td></tr>
+<tr><td>None (uncompressed)</td><td>1x</td><td>Maximum</td><td>Zero</td><td>Dev/test only, in-memory shuffle</td></tr>
+</tbody>
+</table></div>
+<div class="wl-table-wrap"><table class="comparison-table">
+<thead><tr><th>Operation</th><th>Parquet</th><th>ORC</th><th>Avro</th></tr></thead>
+<tbody>
+<tr><td>Add column</td><td>✅ Supported</td><td>✅ Supported</td><td>✅ (with default)</td></tr>
+<tr><td>Remove column</td><td>⚠️ Files retain column; readers see null</td><td>✅ Supported</td><td>✅ Supported</td></tr>
+<tr><td>Rename column</td><td>❌ Not supported</td><td>❌ Not supported</td><td>✅ Via aliases</td></tr>
+<tr><td>Reorder columns</td><td>❌ Position-sensitive</td><td>⚠️ ID-based, risky</td><td>✅ Name-based</td></tr>
+<tr><td>Change type</td><td>⚠️ Compatible widening only</td><td>⚠️ Limited</td><td>✅ Compatible types</td></tr>
+<tr><td>Schema registry</td><td>No (per-file)</td><td>No (per-file)</td><td>✅ Confluent / AWS Glue</td></tr>
+</tbody>
+</table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not use uncompressed files in production. They belong in dev/test or in-memory shuffle. Even LZ4 shrinks files noticeably for almost no CPU cost.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🧭 When to Use Which Format</div><p>Choosing a format is like choosing a vehicle. A bicycle, a truck, and a train each win on a different route. Your workload tells you which one to pick.</p><p>Analytical batch queries, Hive ACID tables, and streaming pipelines each have a clear best format.</p><ol class="wl-steps"><li>Kafka carries the messages in Avro, so schema changes stay safe at ingest.</li><li>The data lands in the Bronze layer as Avro.</li><li>At the Bronze-to-Silver boundary, you convert it to Parquet.</li><li>Analytical queries then run on fast columnar files.</li></ol>
+
+<ul class="wl-points"><li><strong>Parquet</strong> is the default for OLAP queries and BI dashboards. It is also the base file format under Delta Lake, Iceberg, and Hudi.</li><li><strong>ORC</strong> makes sense only if your stack is Hive-native or you need Hive ACID transactions. Outside the Hive ecosystem, avoid it.</li><li><strong>Avro</strong> fits Kafka message serialization, streaming Bronze-layer landing, and any pipeline whose schemas change often.</li><li><strong>Hybrid pattern</strong> combines the two. You get Avro's safe evolution in Kafka and Parquet's quick scans after conversion.</li></ul>
+<div class="wl-table-wrap"><table class="comparison-table">
+<thead><tr><th>Scenario</th><th>Best Format</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>OLAP / BI analytical queries</td><td>Parquet</td><td>Columnar scan, predicate pushdown</td></tr>
+<tr><td>Delta/Iceberg/Hudi base files</td><td>Parquet</td><td>Native format for all three table formats</td></tr>
+<tr><td>Hive ACID tables</td><td>ORC</td><td>Hive-native, ACID support, complex types</td></tr>
+<tr><td>Kafka streaming messages</td><td>Avro</td><td>Row-based, compact, schema registry</td></tr>
+<tr><td>Streaming Bronze ingestion</td><td>Avro → Parquet</td><td>Avro in Kafka, convert to Parquet at Bronze</td></tr>
+<tr><td>Frequent schema changes</td><td>Avro</td><td>Best schema evolution including rename</td></tr>
+</tbody>
+</table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>If you are unsure, pick Parquet with Zstd compression. Every major open table format uses it natively. You get predicate pushdown, column pruning, and broad engine support without extra work.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Row group</dt><dd>A horizontal slice of rows in a Parquet file, typically 128 MB; the unit at which predicate pushdown skips data.</dd><dt>Column chunk</dt><dd>All values for one column within a single Parquet row group; stores min/max statistics used for skipping.</dd><dt>Footer (Parquet)</dt><dd>Metadata block at the end of a Parquet file containing the schema, row group offsets, and column statistics.</dd><dt>Stripe (ORC)</dt><dd>ORC's equivalent of a Parquet row group; a horizontal partition of rows, default 256 MB, with its own index and footer.</dd><dt>Predicate pushdown</dt><dd>Skipping entire row groups or stripes at read time by checking stored statistics before reading any actual data.</dd><dt>Schema Registry</dt><dd>A central service (e.g., Confluent, AWS Glue) that stores Avro schemas so producers and consumers stay in sync safely.</dd><dt>mergeSchema</dt><dd>A Spark read option that unions schemas from multiple Parquet files, filling missing columns with NULL for older files.</dd></dl>
+</div>
+</div>
+<!-- VISUAL -->
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg8c32a1t dg8c32a1d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg8c32a1t">Parquet file read path</title><desc id="dg8c32a1d">Spark reads only the footer to decide which row groups to skip, then fetches only the needed column chunks.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Parquet File</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">Row groups + footer</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Footer check</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Min/max stats per</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">column</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Skip row groups</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Zero I/O for</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">non-matching</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Read col chunks</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">Only needed columns</text></g></svg><figcaption><strong>Parquet file read path.</strong> Spark reads only the footer to decide which row groups to skip, then fetches only the needed column chunks.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="card">
+<h2>Parquet File Layout</h2>
+<div style="background:#0f172a;border-radius:10px;padding:20px;margin-top:12px;overflow-x:auto;">
+<div style="min-width:500px;">
+<div style="background:#1e3a5f;border-radius:8px;padding:12px;text-align:center;margin-bottom:8px;">
+<span style="color:#60a5fa;font-weight:700;">📄 Parquet File</span>
+</div>
+<div style="display:flex;gap:8px;margin-bottom:8px;">
+<div style="flex:1;background:#1e293b;border-radius:6px;padding:10px;text-align:center;font-size:0.78rem;color:#94a3b8;">Magic bytes<br/><span style="color:#fbbf24;">PAR1</span></div>
+<div style="flex:4;background:#1e3a5f;border-radius:6px;padding:10px;">
+<div style="color:#60a5fa;font-weight:700;margin-bottom:6px;font-size:0.85rem;">Row Group 1 (128MB)</div>
+<div style="display:flex;gap:6px;">
+<div style="flex:1;background:#0f172a;border-radius:4px;padding:8px;text-align:center;font-size:0.75rem;"><div style="color:#34d399;">Col A</div><div style="color:#6b7280;">col chunk</div></div>
+<div style="flex:1;background:#0f172a;border-radius:4px;padding:8px;text-align:center;font-size:0.75rem;"><div style="color:#34d399;">Col B</div><div style="color:#6b7280;">col chunk</div></div>
+<div style="flex:1;background:#0f172a;border-radius:4px;padding:8px;text-align:center;font-size:0.75rem;"><div style="color:#34d399;">Col C</div><div style="color:#6b7280;">col chunk</div></div>
+</div>
+</div>
+<div style="flex:4;background:#1e3a5f;border-radius:6px;padding:10px;">
+<div style="color:#60a5fa;font-weight:700;margin-bottom:6px;font-size:0.85rem;">Row Group 2 (128MB)</div>
+<div style="display:flex;gap:6px;">
+<div style="flex:1;background:#0f172a;border-radius:4px;padding:8px;text-align:center;font-size:0.75rem;"><div style="color:#a78bfa;">Col A</div><div style="color:#6b7280;">col chunk</div></div>
+<div style="flex:1;background:#0f172a;border-radius:4px;padding:8px;text-align:center;font-size:0.75rem;"><div style="color:#a78bfa;">Col B</div><div style="color:#6b7280;">col chunk</div></div>
+<div style="flex:1;background:#0f172a;border-radius:4px;padding:8px;text-align:center;font-size:0.75rem;"><div style="color:#a78bfa;">Col C</div><div style="color:#6b7280;">col chunk</div></div>
+</div>
+</div>
+<div style="flex:2;background:#312e81;border-radius:6px;padding:10px;text-align:center;font-size:0.78rem;">
+<div style="color:#a78bfa;font-weight:700;">Footer</div>
+<div style="color:#94a3b8;margin-top:6px;line-height:1.6;">Schema<br/>Row group offsets<br/>Col statistics<br/>Min/Max/Count</div>
+</div>
+</div>
+</div>
+<div style="text-align:center;margin-top:8px;color:#6b7280;font-size:0.8rem;">Predicate pushdown: check footer stats → skip entire row groups where condition can't match</div>
+</div>
+</div>
+<div class="card">
+<h2>Columnar vs Row Storage — Query Comparison</h2>
+<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:16px;">
+<div style="flex:1;min-width:240px;background:#0f172a;border-radius:10px;padding:16px;">
+<div style="color:#f87171;font-weight:700;margin-bottom:10px;">Row Storage (CSV/Avro)</div>
+<div style="font-size:0.78rem;color:#94a3b8;margin-bottom:10px;font-style:italic;">Query: SELECT SUM(amount) FROM orders</div>
+<div style="display:flex;flex-direction:column;gap:4px;font-size:0.75rem;">
+<div style="background:#1e293b;padding:6px;border-radius:4px;color:#94a3b8;">id=1 | name=Alice | amount=100 | date=2024-01 ← read ALL</div>
+<div style="background:#1e293b;padding:6px;border-radius:4px;color:#94a3b8;">id=2 | name=Bob   | amount=200 | date=2024-01 ← read ALL</div>
+<div style="background:#1e293b;padding:6px;border-radius:4px;color:#94a3b8;">id=3 | name=Carol | amount=150 | date=2024-01 ← read ALL</div>
+</div>
+<div style="margin-top:8px;color:#f87171;font-size:0.8rem;">❌ Reads ALL columns to get one</div>
+</div>
+<div style="flex:1;min-width:240px;background:#0f172a;border-radius:10px;padding:16px;">
+<div style="color:#34d399;font-weight:700;margin-bottom:10px;">Columnar Storage (Parquet/ORC)</div>
+<div style="font-size:0.78rem;color:#94a3b8;margin-bottom:10px;font-style:italic;">Query: SELECT SUM(amount) FROM orders</div>
+<div style="display:flex;gap:6px;font-size:0.75rem;">
+<div style="background:#1e293b;padding:8px;border-radius:4px;color:#6b7280;opacity:0.5;flex:1;text-align:center;">id col<br/>(skipped)</div>
+<div style="background:#1e293b;padding:8px;border-radius:4px;color:#6b7280;opacity:0.5;flex:1;text-align:center;">name col<br/>(skipped)</div>
+<div style="background:#065f46;padding:8px;border-radius:4px;color:#34d399;flex:1;text-align:center;font-weight:700;">amount col<br/>100,200,150<br/>↑ READ</div>
+<div style="background:#1e293b;padding:8px;border-radius:4px;color:#6b7280;opacity:0.5;flex:1;text-align:center;">date col<br/>(skipped)</div>
+</div>
+<div style="margin-top:8px;color:#34d399;font-size:0.8rem;">✅ Reads only the amount column</div>
+</div>
+</div>
+</div>
+<div class="card">
+<h2>Compression Codec Speed vs Ratio</h2>
+<div style="background:#0f172a;border-radius:10px;padding:20px;margin-top:12px;">
+<div style="display:flex;flex-direction:column;gap:10px;">
+<div style="display:flex;align-items:center;gap:10px;">
+<div style="width:60px;font-size:0.78rem;color:#94a3b8;text-align:right;">LZ4</div>
+<div style="flex:2;background:#1e3a5f;border-radius:4px;height:24px;position:relative;overflow:hidden;">
+<div style="width:90%;background:#60a5fa;height:100%;display:flex;align-items:center;padding-left:8px;font-size:0.75rem;color:white;font-weight:700;">Very Fast</div>
+</div>
+<div style="flex:1;background:#1e293b;border-radius:4px;height:24px;position:relative;overflow:hidden;">
+<div style="width:30%;background:#6b7280;height:100%;"></div>
+</div>
+<div style="width:60px;font-size:0.75rem;color:#6b7280;">Low ratio</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;">
+<div style="width:60px;font-size:0.78rem;color:#94a3b8;text-align:right;">Snappy</div>
+<div style="flex:2;background:#1e3a5f;border-radius:4px;height:24px;position:relative;overflow:hidden;">
+<div style="width:75%;background:#60a5fa;height:100%;display:flex;align-items:center;padding-left:8px;font-size:0.75rem;color:white;">Fast</div>
+</div>
+<div style="flex:1;background:#1e293b;border-radius:4px;height:24px;position:relative;overflow:hidden;">
+<div style="width:50%;background:#fbbf24;height:100%;"></div>
+</div>
+<div style="width:60px;font-size:0.75rem;color:#6b7280;">Medium</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;">
+<div style="width:60px;font-size:0.78rem;color:#34d399;text-align:right;font-weight:700;">Zstd ★</div>
+<div style="flex:2;background:#1e3a5f;border-radius:4px;height:24px;position:relative;overflow:hidden;">
+<div style="width:65%;background:#34d399;height:100%;display:flex;align-items:center;padding-left:8px;font-size:0.75rem;color:black;">Fast</div>
+</div>
+<div style="flex:1;background:#1e293b;border-radius:4px;height:24px;position:relative;overflow:hidden;">
+<div style="width:80%;background:#34d399;height:100%;"></div>
+</div>
+<div style="width:60px;font-size:0.75rem;color:#34d399;">High ★</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;">
+<div style="width:60px;font-size:0.78rem;color:#94a3b8;text-align:right;">Gzip</div>
+<div style="flex:2;background:#1e3a5f;border-radius:4px;height:24px;position:relative;overflow:hidden;">
+<div style="width:25%;background:#f87171;height:100%;display:flex;align-items:center;padding-left:8px;font-size:0.75rem;color:white;">Slow</div>
+</div>
+<div style="flex:1;background:#1e293b;border-radius:4px;height:24px;position:relative;overflow:hidden;">
+<div style="width:90%;background:#f87171;height:100%;"></div>
+</div>
+<div style="width:60px;font-size:0.75rem;color:#6b7280;">Very high</div>
+</div>
+</div>
+<div style="display:flex;margin-top:8px;gap:10px;font-size:0.75rem;color:#6b7280;">
+<div style="width:60px;"></div>
+<div style="flex:2;text-align:center;">← Speed →</div>
+<div style="flex:1;text-align:center;">← Compression ratio →</div>
+<div style="width:60px;"></div>
+</div>
+</div>
+</div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">A Parquet file has four row groups. A query filters WHERE amount &gt; 5000. The max(amount) in row groups 1, 3, and 4 is below 5000. How many row groups does Spark actually read data from?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Spark reads data from only row group 2. It checks the min/max statistics stored in the footer for each row group and skips any row group where the maximum value of the amount column is less than or equal to 5000, so no bytes of actual row data are read from groups 1, 3, or 4.</p></details></div></div>
+<!-- CODE -->
+<div class="tab-pane" id="code">
+<div class="section-block">
+<h3>Example 1 — Read &amp; Write All Three Formats (Simple)</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> Parquet, ORC and Avro suit different jobs; writing the same data to each shows the size and layout trade-offs.</p></div><p>Write the same DataFrame to Parquet, ORC, and Avro, then read back and compare file sizes.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to write and read the same dataset in all three formats using PySpark, confirming that schemas and row counts survive the round-trip. It is the baseline you need before comparing formats.</p><ol class="wl-steps"><li>A 10,000-row DataFrame is created with a fully typed schema (IntegerType, StringType, DoubleType).</li><li>The DataFrame is written to separate paths using .parquet(), .orc(), and .format('avro').save().</li><li>Each file is read back and the row count is printed to confirm no data was lost.</li><li>printSchema() on the Parquet result shows that type information is preserved, unlike CSV.</li></ol></div><div class="code-block"><pre>from pyspark.sql import SparkSession
+from pyspark.sql.types import (
+    StructType, StructField, IntegerType, StringType, DoubleType, DateType
+)
+import os
+
+spark = SparkSession.builder.appName("FormatComparison").getOrCreate()
+
+# Sample dataset
+data = [(i, f"user_{i}", f"user{i}@example.com",
+         float(i * 99.99), "2024-01-15")
+        for i in range(1, 10001)]
+
+schema = StructType([
+    StructField("user_id",    IntegerType(), False),
+    StructField("name",       StringType(),  True),
+    StructField("email",      StringType(),  True),
+    StructField("spend",      DoubleType(),  True),
+    StructField("signup_date",StringType(),  True),
+])
+
+df = spark.createDataFrame(data, schema)
+base = "/tmp/formats"
+
+# Write in all three formats
+df.write.mode("overwrite").parquet(f"{base}/parquet")
+df.write.mode("overwrite").orc(f"{base}/orc")
+df.write.mode("overwrite").format("avro").save(f"{base}/avro")
+
+# Read back
+df_parquet = spark.read.parquet(f"{base}/parquet")
+df_orc     = spark.read.orc(f"{base}/orc")
+df_avro    = spark.read.format("avro").load(f"{base}/avro")
+
+print(f"Parquet count: {df_parquet.count()}")
+print(f"ORC count    : {df_orc.count()}")
+print(f"Avro count   : {df_avro.count()}")
+
+# Show schemas are preserved
+print("\nParquet schema:")
+df_parquet.printSchema()</pre></div>
+<div class="output-block"><pre>Parquet count: 10000
+ORC count    : 10000
+Avro count   : 10000
+
+Parquet schema:
+root
+ |-- user_id: integer (nullable = false)
+ |-- name: string (nullable = true)
+ |-- email: string (nullable = true)
+ |-- spend: double (nullable = true)
+ |-- signup_date: string (nullable = true)</pre></div>
+<h3 class="mt-16">Try it in your browser — Simulate columnar vs row-based I/O</h3><p>This simulation models how a columnar store (Parquet-style) and a row store (Avro-style) differ in bytes read when a query needs only one column. It also shows predicate pushdown: row groups whose max value cannot match the filter are skipped. Change TOTAL_COLUMNS, COLUMNS_NEEDED or FILTER_THRESHOLD to see how each cost changes.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: columnar vs row-based I/O cost
+# Runs in-browser with the Python standard library only (no PySpark).
+# Models bytes read for SELECT SUM(amount) ... WHERE amount &gt; FILTER_THRESHOLD.
+
+import random
+
+random.seed(42)
+
+# --- Parameters (change these to experiment) ---
+NUM_ROWS = 10_000
+TOTAL_COLUMNS = 20   # total columns in the table
+COLUMNS_NEEDED = 1   # columns the query actually uses
+BYTES_PER_VALUE = 8  # 8 bytes per numeric value
+
+# --- Simulate row-based storage (Avro style) ---
+# Every row is stored together; reading one column means
+# reading the entire row for every row.
+row_bytes_read = NUM_ROWS * TOTAL_COLUMNS * BYTES_PER_VALUE
+
+# --- Simulate columnar storage (Parquet style) ---
+# Only the needed column chunks are read.
+col_bytes_read = NUM_ROWS * COLUMNS_NEEDED * BYTES_PER_VALUE
+
+# --- Simulate predicate pushdown on row groups ---
+ROW_GROUP_SIZE = 1000  # rows per row group
+num_row_groups = NUM_ROWS // ROW_GROUP_SIZE
+
+# Assign a random amount range to each row group
+row_groups = []
+for rg in range(num_row_groups):
+    min_val = random.randint(0, 900)
+    max_val = min_val + random.randint(50, 100)
+    row_groups.append({"id": rg, "min": min_val, "max": max_val})
+
+# Query: WHERE amount &gt; FILTER_THRESHOLD
+# A row group is skipped when its max statistic shows no row can match.
+FILTER_THRESHOLD = 700
+matching_rgs = [rg for rg in row_groups if rg["max"] &gt; FILTER_THRESHOLD]
+skipped_rgs = num_row_groups - len(matching_rgs)
+
+pushdown_bytes = len(matching_rgs) * ROW_GROUP_SIZE * COLUMNS_NEEDED * BYTES_PER_VALUE
+no_pushdown_bytes = NUM_ROWS * COLUMNS_NEEDED * BYTES_PER_VALUE
+
+# --- Print results ---
+print("=== Columnar vs Row-Based I/O Simulation ===")
+print(f"Table: {NUM_ROWS:,} rows x {TOTAL_COLUMNS} columns")
+print(f"Query needs: {COLUMNS_NEEDED} column(s)")
+print()
+print(f"Row-based (Avro style) bytes read : {row_bytes_read:&gt;10,}")
+print(f"Columnar  (Parquet style) bytes   : {col_bytes_read:&gt;10,}")
+print(f"Columnar saves                    : {row_bytes_read - col_bytes_read:&gt;10,} bytes")
+print(f"Ratio (row / columnar)            : {row_bytes_read / col_bytes_read:.1f}x")
+print()
+print("=== Predicate Pushdown Simulation ===")
+print(f"Row groups total  : {num_row_groups}")
+print(f"Row groups skipped: {skipped_rgs} (max amount &lt;= {FILTER_THRESHOLD})")
+print(f"Row groups read   : {len(matching_rgs)}")
+print(f"Without pushdown  : {no_pushdown_bytes:&gt;10,} bytes")
+print(f"With pushdown     : {pushdown_bytes:&gt;10,} bytes")
+if no_pushdown_bytes &gt; 0:
+    print(f"Pushdown saves    : {100*(1 - pushdown_bytes/no_pushdown_bytes):.1f}% of columnar I/O")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set <code>TOTAL_COLUMNS</code> to 50: row-based bytes grow to 4,000,000 (50x the columnar cost) while columnar stays at 80,000.</li><li>Set <code>COLUMNS_NEEDED</code> to 10: columnar reads 800,000 bytes and the advantage shrinks to 2x.</li><li>Lower <code>FILTER_THRESHOLD</code> to 500: more row groups can match, so only 5 are skipped and pushdown reads 40,000 bytes instead of 24,000.</li></ul></div>
+<div class="section-block">
+<h3>Example 2 — Compression Codec Comparison (Intermediate)</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> The codec choice changes storage cost and read speed; measuring them on the same data shows the real trade-off.</p></div><p>Write the same dataset with Snappy, Gzip, and Zstd compression and compare file sizes and read times.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example benchmarks Snappy, Gzip, and Zstd compression on a 100,000-row Parquet file, measuring write time, read time, and file size so you can see the speed-versus-ratio trade-off directly.</p><ol class="wl-steps"><li>A large DataFrame with repetitive string data is created to make compression differences visible.</li><li>For each codec, the DataFrame is written with .option('compression', codec) and the elapsed time is recorded.</li><li>File sizes are measured by summing the bytes of all part files in the output directory.</li><li>A read benchmark runs a SUM aggregation and records elapsed time, showing that Gzip is slowest to decompress.</li></ol></div><div class="code-block"><pre>import time, os, glob
+
+# Large dataset to make compression differences visible
+large_data = [(i, f"customer_{i}", f"c{i}@test.com",
+               float(i % 1000) * 1.5, i % 50)
+              for i in range(100000)]
+df_large = spark.createDataFrame(
+    large_data, ["id","name","email","amount","category"])
+
+codecs = ["snappy", "gzip", "zstd"]
+results = []
+
+for codec in codecs:
+    path = f"/tmp/codec_test/{codec}"
+    t0 = time.time()
+    df_large.write.mode("overwrite") \
+        .option("compression", codec) \
+        .parquet(path)
+    write_ms = int((time.time()-t0)*1000)
+
+    # Measure file size
+    size_bytes = sum(
+        os.path.getsize(f) for f in glob.glob(f"{path}/part-*")
+    )
+    size_kb = size_bytes // 1024
+
+    # Measure read time
+    t0 = time.time()
+    spark.read.parquet(path).agg({"amount":"sum"}).collect()
+    read_ms = int((time.time()-t0)*1000)
+
+    results.append((codec, write_ms, read_ms, size_kb))
+    print(f"{codec:8} | write={write_ms:5}ms | read={read_ms:4}ms | size={size_kb:6}KB")
+
+print("\nRecommendation: Zstd — best ratio/speed balance for new Parquet files")</pre></div>
+<div class="output-block"><pre>snappy   | write= 1240ms | read= 180ms | size= 18420KB
+gzip     | write= 3870ms | read= 175ms | size= 14230KB
+zstd     | write= 1560ms | read= 172ms | size= 15680KB
+
+Recommendation: Zstd — best ratio/speed balance for new Parquet files
+(Gzip saves ~12% more space but takes 2.5x longer to write)</pre></div>
+</div>
+<div class="section-block">
+<h3>Example 3 — Schema Evolution with Parquet (Advanced)</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> Source schemas change over time; additive evolution lets old and new files be read together without rewriting history.</p></div><p>Demonstrate Parquet's additive schema evolution: write v1 files, add a column in v2, then read both with <code>mergeSchema</code>.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example simulates a real schema evolution scenario: V1 files have three columns, V2 files add a fourth. It shows the difference between reading without and with mergeSchema so you understand what happens in production when schemas drift.</p><ol class="wl-steps"><li>V1 data (id, name, amount) is written to a Parquet path, then V2 data (id, name, amount, region) is appended.</li><li>Reading without mergeSchema returns only the columns from the first file Spark inspects; the region column may be missing.</li><li>Reading with .option('mergeSchema', 'true') returns all four columns; V1 rows show NULL for region.</li><li>A manual rename attempt (writing a column called description instead of name) shows that old and new files produce two separate columns, not one merged column.</li></ol></div><div class="code-block"><pre>from pyspark.sql.functions import lit
+
+evo_path = "/tmp/schema_evo/parquet"
+
+# V1 schema: id, name, amount
+v1_data = [(1, "Alice", 100.0), (2, "Bob", 200.0)]
+df_v1 = spark.createDataFrame(v1_data, ["id","name","amount"])
+df_v1.write.mode("overwrite").parquet(evo_path)
+print("V1 written:", df_v1.columns)
+
+# V2 schema: id, name, amount, region (new column)
+v2_data = [(3, "Carol", 150.0, "US"), (4, "Dave", 250.0, "EU")]
+df_v2 = spark.createDataFrame(v2_data, ["id","name","amount","region"])
+df_v2.write.mode("append").parquet(evo_path)
+print("V2 written:", df_v2.columns)
+
+# Read without mergeSchema — fails or ignores new column
+df_no_merge = spark.read.parquet(evo_path)
+print("\nWithout mergeSchema (columns based on first file):")
+print("Columns:", df_no_merge.columns)
+df_no_merge.show()
+
+# Read with mergeSchema — union of all schemas
+df_merged = spark.read \
+    .option("mergeSchema", "true") \
+    .parquet(evo_path)
+print("\nWith mergeSchema (union of all schemas):")
+print("Columns:", df_merged.columns)
+df_merged.show()</pre></div>
+<div class="output-block"><pre>V1 written: ['id', 'name', 'amount']
+V2 written: ['id', 'name', 'amount', 'region']
+
+Without mergeSchema (columns based on first file):
+Columns: ['id', 'name', 'amount']
++---+-----+------+
+| id| name|amount|
++---+-----+------+
+|  1|Alice| 100.0|
+|  2|  Bob| 200.0|
+|  3|Carol| 150.0|   &lt;-- region column dropped
+|  4| Dave| 250.0|   &lt;-- region column dropped
++---+-----+------+
+
+With mergeSchema (union of all schemas):
+Columns: ['id', 'name', 'amount', 'region']
++---+-----+------+------+
+| id| name|amount|region|
++---+-----+------+------+
+|  1|Alice| 100.0|  null|   &lt;-- region null for old records
+|  2|  Bob| 200.0|  null|
+|  3|Carol| 150.0|    US|
+|  4| Dave| 250.0|    EU|
++---+-----+------+------+</pre></div>
+</div>
+<div class="section-block">
+<h3>Example 4 — Parquet Predicate Pushdown (Industry)</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> Column statistics let the engine skip whole row groups, so filtered queries read far less data.</p></div><p>Demonstrate how Parquet column statistics enable row group skipping, reducing actual I/O for filtered queries.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates predicate pushdown in action by sorting data before writing so that row groups contain non-overlapping ranges, then filtering on region and inspecting the query plan to confirm skipping occurs.</p><ol class="wl-steps"><li>100,000 rows are created with four regions and sorted by region before writing, so each row group holds one region's data.</li><li>The Parquet block size is set small (8 MB) to create multiple row groups and make skipping observable.</li><li>A filter on region = 'NORTH' is applied and the result is collected.</li><li>explain() prints the physical plan; look for 'PushedFilters' to confirm Spark pushed the predicate into the Parquet reader.</li></ol></div><div class="code-block"><pre>from pyspark.sql.functions import col, spark_partition_id
+
+# Write a dataset where region data is naturally sorted
+# (so Parquet row groups have non-overlapping min/max for region)
+partitioned_data = []
+regions = ["NORTH", "SOUTH", "EAST", "WEST"]
+for region_idx, region in enumerate(regions):
+    for i in range(25000):
+        partitioned_data.append((
+            region_idx * 25000 + i,
+            region,
+            float(i * 1.5),
+            f"2024-{(i%12)+1:02d}-01"
+        ))
+
+df_part = spark.createDataFrame(
+    partitioned_data, ["id","region","amount","date"])
+
+# Sort by region before writing to maximize row group effectiveness
+df_sorted = df_part.orderBy("region")
+df_sorted.write.mode("overwrite") \
+    .option("parquet.block.size", str(8*1024*1024)) \
+    .parquet("/tmp/pushdown/orders")
+
+# Enable Parquet filter pushdown (enabled by default in Spark)
+spark.conf.set("spark.sql.parquet.filterPushdown", "true")
+
+print("Query: SELECT SUM(amount) WHERE region = 'NORTH'")
+print("Parquet will check row group statistics and skip non-NORTH groups")
+print()
+
+result = spark.read.parquet("/tmp/pushdown/orders") \
+    .filter(col("region") == "NORTH") \
+    .agg({"amount": "sum"}) \
+    .collect()
+
+print(f"Result: {result[0][0]:.2f}")
+print()
+print("Check query plan to verify pushdown:")
+spark.read.parquet("/tmp/pushdown/orders") \
+    .filter(col("region") == "NORTH") \
+    .explain()</pre></div>
+<div class="output-block"><pre>Query: SELECT SUM(amount) WHERE region = 'NORTH'
+Parquet will check row group statistics and skip non-NORTH groups
+
+Result: 468731250.00
+
+Check query plan to verify pushdown:
+== Physical Plan ==
+*(1) HashAggregate(keys=[], functions=[sum(amount#12)])
++- Exchange SinglePartition, ENSURE_REQUIREMENTS
+   +- *(1) HashAggregate(keys=[], functions=[partial_sum(amount#12)])
+      +- *(1) Project [amount#12]
+         +- *(1) Filter (isnotnull(region#11) AND (region#11 = NORTH))
+            +- *(1) ColumnarToRow
+               +- FileScan parquet [region#11,amount#12] Batched: true,
+                  DataFilters: [isnotnull(region#11),(region#11=NORTH)],
+                  PushedFilters: [IsNotNull(region),(EqualTo(region,NORTH))]
+                  &lt;-- ✅ Pushed to Parquet reader</pre></div>
+</div>
+</div>
+<!-- PRACTICE -->
+<div class="tab-pane" id="practice">
+<div class="card">
+<h3>Exercise 1 — Format Round-Trip</h3>
+<p>Create a DataFrame with 10 columns of mixed types (int, string, double, boolean, date). Write it in Parquet, ORC, and Avro format. Read each back and verify: (a) schema is preserved correctly, (b) row count matches, (c) a specific value you wrote is readable. Note which format throws any schema mismatch and why.</p>
+</div>
+<div class="card">
+<h3>Exercise 2 — Compression Benchmark</h3>
+<p>Generate a 500K row dataset with repetitive string data (to maximize compression benefit). Write it using Snappy, Gzip, Zstd, and uncompressed Parquet. Compare file sizes (in MB) and write times. Explain: which codec would you use for a data warehouse hot tier (frequently queried), and which for a cold archive tier?</p>
+</div>
+<div class="card">
+<h3>Exercise 3 — Schema Evolution Demo</h3>
+<p>Simulate 3 generations of a <code>products</code> table schema: V1 (id, name, price), V2 (+ category), V3 (+ stock_count). Write each version as separate Parquet files. Read all three together with <code>mergeSchema=true</code>. Verify that old records show NULL for newer columns and that all rows are present. Then try to "rename" a column (write V4 with description instead of name) and observe what happens.</p>
+</div>
+</div>
+<!-- ASSIGNMENTS -->
+<div class="tab-pane" id="assignments"><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card">
+<div class="badge badge-green">🟢 Mini Assignment</div>
+<h3>Format Comparison Report</h3>
+<p>Write a 50K row e-commerce dataset (order_id, customer, product, amount, status, date) in Parquet, ORC, and Avro. Run three queries against each: (1) SELECT COUNT(*), (2) SELECT SUM(amount) WHERE status='COMPLETED', (3) SELECT * WHERE customer='C001'. Compare query time and file size for each format. Write a 5-line comment explaining which format is best for each of the three queries.</p>
+</div><div class="card">
+<div class="badge badge-yellow">🟡 Medium Assignment</div>
+<h3>Production Parquet Pipeline with Optimization</h3>
+<p>Build a Parquet pipeline for a web events table (event_id, user_id, event_type, timestamp, properties). Write with Zstd compression, sorted by user_id to maximize predicate pushdown for user-level queries. Demonstrate: (a) predicate pushdown on user_id using .explain(), (b) schema evolution by adding a session_id column in V2, (c) reading V1 + V2 together with mergeSchema.</p>
+</div><div class="card">
+<div class="badge badge-red">🔴 Advanced Assignment</div>
+<h3>Streaming Format Pipeline: Avro → Parquet</h3>
+<p>Simulate a streaming pipeline: (1) Write event data in Avro format (simulating Kafka output). (2) Build a Bronze ingestion job that reads Avro and writes to Delta (Parquet base) with audit columns. (3) Introduce a schema change in the Avro events (add a new field) and show that Bronze captures it correctly using mergeSchema. (4) Write a schema evolution summary comparing how you would handle this schema change in Avro (schema registry pattern) vs plain Parquet.</p>
+</div></details>
+</div>
+<!-- QUIZ -->
+<div class="tab-pane" id="quiz">
+<div class="quiz-q">
+<div class="quiz-num">1</div>
+<div class="quiz-text">What is a Parquet "row group" and what statistic does it store that enables predicate pushdown?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. A sorted index of all column values in the file</div>
+<div class="quiz-opt" data-correct="true">B. A horizontal partition of rows; stores min/max/null count per column chunk in the footer</div>
+<div class="quiz-opt" data-correct="false">C. A compression block that groups related rows by a sort key</div>
+<div class="quiz-opt" data-correct="false">D. A page-level dictionary encoding table for string deduplication</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">2</div>
+<div class="quiz-text">You are designing a Kafka-based streaming ingestion system where message schemas change frequently (new fields added, fields renamed). Which format should you use for Kafka messages?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. Parquet — best columnar performance</div>
+<div class="quiz-opt" data-correct="false">B. ORC — best Hive integration</div>
+<div class="quiz-opt" data-correct="true">C. Avro — row-based, compact, best schema evolution with Schema Registry</div>
+<div class="quiz-opt" data-correct="false">D. CSV — simplest format for schema changes</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">3</div>
+<div class="quiz-text">Which compression codec offers the best balance of compression ratio and write speed for modern analytical Parquet workloads?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. Gzip — highest compression ratio</div>
+<div class="quiz-opt" data-correct="false">B. LZ4 — fastest write speed</div>
+<div class="quiz-opt" data-correct="false">C. Snappy — legacy default</div>
+<div class="quiz-opt" data-correct="true">D. Zstd — modern default, best ratio/speed balance</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">4</div>
+<div class="quiz-text">You have V1 Parquet files (id, name, amount) and V2 files (id, name, amount, region). What Spark option lets you read both together and see all four columns?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. .option("schemaEvolution", "true")</div>
+<div class="quiz-opt" data-correct="true">B. .option("mergeSchema", "true")</div>
+<div class="quiz-opt" data-correct="false">C. .option("overwriteSchema", "true")</div>
+<div class="quiz-opt" data-correct="false">D. .option("inferSchema", "true")</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">5</div>
+<div class="quiz-text">Which schema evolution operation does Parquet NOT support natively?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. Adding a new column at the end of the schema</div>
+<div class="quiz-opt" data-correct="true">B. Renaming an existing column</div>
+<div class="quiz-opt" data-correct="false">C. Merging schemas from multiple Parquet files</div>
+<div class="quiz-opt" data-correct="false">D. Adding a nullable column with no default value</div>
+</div>
+</div>
+<div class="quiz-actions">
+<button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+<button class="btn btn-ghost" id="quizReset">Reset</button>
+</div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<!-- ANSWERS -->
+<div class="tab-pane" id="answers">
+<div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+<div class="answer-item">
+<div class="answer-q">Q1: What is a Parquet "row group" and what statistic does it store that enables predicate pushdown?</div>
+<div class="answer-correct">✅ B. A horizontal partition of rows; stores min/max/null count per column chunk in the footer</div>
+<div class="answer-explain">A row group is a horizontal partition (typically 128 MB) of the Parquet file. Each row group's footer stores per-column-chunk statistics: min value, max value, and null count. Spark uses these to skip entire row groups where the filter condition cannot match — zero I/O for those row groups.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q2: You are designing a Kafka-based streaming ingestion system where message schemas change frequently (new fields added, fields renamed). Which format should you use for Kafka messages?</div>
+<div class="answer-correct">✅ C. Avro — row-based, compact, best schema evolution with Schema Registry</div>
+<div class="answer-explain">Avro is row-based (ideal for streaming one record at a time), extremely compact, self-describing (schema in the file), and pairs naturally with Schema Registry for safe forward/backward-compatible schema evolution. Parquet is designed for batch analytical reads, not streaming record-by-record writes.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q3: Which compression codec offers the best balance of compression ratio and write speed for modern analytical Parquet workloads?</div>
+<div class="answer-correct">✅ D. Zstd — modern default, best ratio/speed balance</div>
+<div class="answer-explain">Zstd achieves compression ratios close to Gzip while writing nearly as fast as Snappy. It has been the recommended default for Parquet in Spark 3.2+ for this reason. LZ4 is faster but provides much lower compression. Gzip provides higher compression but is 2–3x slower to write.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q4: You have V1 Parquet files (id, name, amount) and V2 files (id, name, amount, region). What Spark option lets you read both together and see all four columns?</div>
+<div class="answer-correct">✅ B. .option("mergeSchema", "true")</div>
+<div class="answer-explain">This instructs Spark to take the union of all schemas found across Parquet files in the path. Old records will have NULL for columns that didn't exist in their files. This is the standard way to handle additive schema evolution in Parquet.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q5: Which schema evolution operation does Parquet NOT support natively?</div>
+<div class="answer-correct">✅ B. Renaming an existing column</div>
+<div class="answer-explain">Parquet identifies columns by name in the footer. Renaming a column in new files creates a new column name, while old files still have the old name — they don't merge. Avro supports renaming via field aliases. Iceberg and Delta Lake's schema evolution layers add rename support on top of Parquet.</div>
+</div>
+</div>
+<div class="tab-pane" id="interview">
+<div class="card"><span class="iq-badge basic">Basic</span><h3>What is the difference between Parquet and Avro?</h3><p>Parquet is columnar — all values for a column are stored together, making it ideal for analytical queries that scan a few columns across millions of rows. Avro is row-based — complete rows are stored together, making it ideal for streaming (write one record at a time) and for schema evolution-heavy use cases with a Schema Registry. Parquet is the right choice for OLAP and data lake storage; Avro is the right choice for Kafka messages and event streaming.</p></div>
+<div class="card"><span class="iq-badge basic">Basic</span><h3>How does Parquet predicate pushdown work?</h3><p>Parquet stores min/max/null count statistics for each column chunk in the file footer. When Spark runs a filtered query (e.g., WHERE amount &gt; 1000), it first checks the footer statistics for each row group. If max(amount) in a row group is ≤ 1000, Spark skips the entire row group — no data is read from disk. This can reduce I/O by orders of magnitude for sorted or clustered data.</p></div>
+<div class="card"><span class="iq-badge inter">Intermediate</span><h3>How would you handle schema evolution in a Parquet-based data pipeline?</h3><p>For additive changes (new columns), use mergeSchema=true when reading — old files return NULL for the new column. For production Delta/Iceberg tables, use ALTER TABLE ADD COLUMN or mergeSchema option on write. For breaking changes (rename, type change), create a new table and backfill. For streaming Kafka pipelines, use Avro + Schema Registry to handle evolution before data lands in Parquet.</p></div>
+<div class="card"><span class="iq-badge adv">Advanced</span><h3>Walk me through your compression codec selection decision process.</h3><p>Start with the workload type: streaming ingestion → LZ4 (minimize write latency); hot analytical tier → Zstd (good ratio with fast read); cold archive tier → Gzip or Zstd level 15 (maximize storage cost savings); shuffle-heavy Spark jobs → Snappy or LZ4 (CPU is the bottleneck, not storage). For new Parquet pipelines I default to Zstd at level 3 — it matches or beats Gzip on ratio while writing nearly as fast as Snappy. I only switch to Snappy when I need compatibility with older tools that don't support Zstd.</p></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is predicate pushdown in Parquet and why does it matter for query performance?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Predicate pushdown means Spark reads the <strong>footer</strong> of a Parquet file first to check the <code>min</code> and <code>max</code> statistics stored for each column chunk in every row group. If a query has <code>WHERE amount &gt; 1000</code> and a row group's <code>max(amount)</code> is 800, Spark skips that entire row group — zero bytes of actual data are read from it. This matters because it can reduce I/O by orders of magnitude on large datasets, turning a full-file scan into a targeted read.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A team wants to use Avro for all layers of their lakehouse, including the Gold analytical layer. What would you tell them?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Avro is <strong>row-based</strong>, so a query that needs only 2 of 30 columns must still read all 30 column values for every row. For OLAP queries on large datasets this can be 10–50x slower than Parquet. The right pattern is to use Avro for <strong>Kafka streaming ingestion and the Bronze landing layer</strong> — where its compact encoding, self-describing schema, and Schema Registry support shine — and then convert to <strong>Parquet</strong> for Silver and Gold layers where analytical queries dominate. Mixing formats this way gives you the best of both worlds.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>You need to rename a column in a large Parquet-based data lake table that has hundreds of existing files. What are your options and what are the trade-offs?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Parquet identifies columns by <strong>name</strong>, not position. Writing new files with the renamed column alongside old files produces two separate columns at read time — the old name with data and the new name with data — which is almost certainly wrong. You have two safe options. First, <strong>rewrite all existing files</strong> with the new column name; this is correct but expensive for large tables. Second, use a <strong>table format's schema evolution API</strong> — Delta Lake's <code>ALTER TABLE RENAME COLUMN</code> or Iceberg's equivalent — which stores a mapping layer in the transaction log so old files are read under the new name without rewriting any data. The table format approach is strongly preferred for production tables.</p></div></div></div>
+<!-- MISTAKES -->
+<div class="tab-pane" id="mistakes">
+<div class="card"><h3>❌ Using Avro for analytical batch queries</h3><p>Avro is row-based — a query scanning only 2 of 30 columns must still read all 30 columns per row. For OLAP queries on large datasets, Avro is 10–50x slower than Parquet. Use Avro for streaming ingestion and Bronze landing, then convert to Parquet for analytical layers.</p></div>
+<div class="card"><h3>❌ Using Gzip for hot analytical data</h3><p>Gzip's high compression ratio comes at the cost of slow decompression. For frequently-queried tables, the CPU cost of decompressing Gzip on every query read adds up quickly. Use Snappy or Zstd for hot-path data; reserve Gzip for cold archives where storage cost matters more than read latency.</p></div>
+<div class="card"><h3>❌ Trying to rename Parquet columns directly</h3><p>Parquet identifies columns by name. If you write new files with a renamed column, reading old + new files together gives you two separate columns (old name with data, new name with data) — not a merged column. To "rename" a column in Parquet, you must either rewrite all files or use a table format's (Delta/Iceberg) schema evolution API which handles the mapping layer for you.</p></div>
+<details class="wl-more"><summary>2 more pitfalls</summary><div class="card"><h3>❌ Forgetting to set parquet.block.size for optimal row group size</h3><p>Default row group size is 128 MB in Spark. Too small = too many row groups, too much footer overhead, poor scan throughput. Too large = poor predicate pushdown (each row group covers too many distinct values). For sorted analytical data, 256 MB–512 MB row groups work well. Adjust with <code>.option("parquet.block.size", str(256*1024*1024))</code>.</p></div><div class="card"><h3>❌ Reading Parquet without mergeSchema when files have different schemas</h3><p>Without <code>mergeSchema=true</code>, Spark infers the schema from one file (often the first). Columns that exist in other files are silently dropped, leading to missing data with no error message. Always use <code>mergeSchema=true</code> when reading directories of Parquet files that may have been written at different times with different schemas.</p></div></details>
+</div>
+<!-- SUMMARY -->
+<div class="tab-pane" id="summary">
+<div class="card">
+<h2>Day 6 Summary</h2>
+<ul>
+<li>Parquet: columnar, row groups + column chunks + footer stats; predicate pushdown; default for Delta/Iceberg/Hudi</li>
+<li>ORC: columnar with stripes; Hive-native; supports ACID; good for complex nested types</li>
+<li>Avro: row-based; self-describing (schema in file); Schema Registry support; best for Kafka/streaming</li>
+<li>Use Parquet for OLAP; ORC for Hive ACID; Avro for streaming ingestion and frequent schema changes</li>
+<li>Parquet schema evolution: add columns OK; rename/reorder NOT natively supported</li>
+<li>Avro schema evolution: best of all three — supports add, remove, rename (aliases), compatible type change</li>
+<li>Compression: LZ4 (fastest), Snappy (balanced legacy), Zstd (modern best ratio/speed), Gzip (cold archive)</li>
+<li>Use Zstd for new Parquet pipelines; Snappy when older tool compatibility is required</li>
+<li>Predicate pushdown: Parquet footer stores min/max per column chunk → Spark skips entire row groups</li>
+<li>mergeSchema=true reads union of schemas from mixed Parquet files; old records show NULL for new columns</li>
+</ul>
+</div>
+</div>
+<!-- CHEATSHEET -->
+<div class="tab-pane" id="cheatsheet">
+<div class="grid-2">
+<div class="card">
+<h3>Write Each Format</h3>
+<pre># Parquet (default)
+df.write.mode("overwrite")
+  .option("compression","zstd")
+  .parquet("/path")
+
+# ORC
+df.write.mode("overwrite")
+  .orc("/path")
+
+# Avro
+df.write.mode("overwrite")
+  .format("avro")
+  .save("/path")</pre>
+</div>
+<div class="card">
+<h3>Read Each Format</h3>
+<pre># Parquet
+spark.read.parquet("/path")
+
+# Parquet with schema merge
+spark.read
+  .option("mergeSchema","true")
+  .parquet("/path")
+
+# ORC
+spark.read.orc("/path")
+
+# Avro
+spark.read.format("avro")
+  .load("/path")</pre>
+</div>
+<div class="card">
+<h3>Format Selection Quick Ref</h3>
+<pre>OLAP / BI queries → Parquet
+Delta/Iceberg/Hudi → Parquet
+Hive ACID tables  → ORC
+Kafka messages    → Avro
+Frequent schema Δ → Avro
+Streaming Bronze  → Avro→Parquet</pre>
+</div>
+<div class="card">
+<h3>Compression Selection</h3>
+<pre>Hot analytical tier:
+  → zstd (best ratio/speed)
+
+Legacy compatibility:
+  → snappy
+
+Cold archive:
+  → gzip (max ratio)
+
+Streaming / low latency:
+  → lz4 (fastest)</pre>
+</div>
+<div class="card">
+<h3>Schema Evolution Summary</h3>
+<pre>Parquet:
+  ✅ Add columns (mergeSchema)
+  ❌ Rename columns
+  ❌ Reorder columns
+
+ORC:
+  ✅ Add / remove columns
+  ❌ Rename columns
+
+Avro:
+  ✅ Add (with default)
+  ✅ Remove fields
+  ✅ Rename (via aliases)
+  ✅ Compatible type change</pre>
+</div>
+<div class="card">
+<h3>Predicate Pushdown</h3>
+<pre># Enable (on by default)
+spark.conf.set(
+  "spark.sql.parquet
+    .filterPushdown","true")
+
+# Verify in query plan
+df.filter(col("x")==1).explain()
+# Look for: PushedFilters
+
+# Bloom filter for high cardinality
+.option("parquet.bloom.filter
+  .enabled#col_name","true")</pre>
+</div>
+</div>
+</div>
+<!-- FLASHCARDS -->
+<div class="tab-pane" id="flashcards">
+<div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+<p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+<div class="flashcard-area">
+<div class="flashcard-wrap">
+<div id="flashcardArea"></div>
+</div>
+<div class="fc-nav">
+<button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button>
+<span class="fc-counter" id="fcCounter">1 / 10</span>
+<button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button>
+</div>
+<div class="fc-actions">
+<button class="btn btn-ghost btn-sm btn-known" id="fcKnown">✓ Known</button>
+<button class="btn btn-ghost btn-sm btn-review" id="fcReview">↻ Review Again</button>
+</div>
+</div>
+</div>
+<div class="day-nav">
+<a class="btn btn-ghost prev-btn" href="day-05.html">← Day 5: Medallion Architecture</a>
+<a class="btn btn-primary next-btn" href="day-07.html">Day 7: JSON &amp; CSV at Scale →</a>
+</div>
+</div>
+<script>
+window.FLASHCARD_DATA = [
+  {q:"What is a Parquet row group?", a:"A horizontal partition of rows (typically 128 MB) within a Parquet file. Each row group contains one column chunk per column, and its footer stores min/max/null count statistics that enable predicate pushdown."},
+  {q:"Why is Avro better than Parquet for Kafka streaming?", a:"Avro is row-based (writes complete records at a time — perfect for one-record-at-a-time streaming), self-describing (schema in the file), compact binary encoding, and integrates with Schema Registry for safe schema evolution."},
+  {q:"How does Parquet predicate pushdown work?", a:"Parquet stores min/max/null count per column chunk in the file footer. When a query has a filter, Spark checks these statistics and skips entire row groups where the filter condition cannot match — zero disk I/O for those row groups."},
+  {q:"Which compression codec is the modern recommendation for Parquet?", a:"Zstd — it achieves compression ratios close to Gzip while writing nearly as fast as Snappy. It replaced Snappy as the recommended default in Spark 3.2+."},
+  {q:"What schema evolution operations does Parquet NOT support?", a:"Parquet does not support renaming columns or reordering columns natively. Only additive changes (new columns at the end) are supported via mergeSchema."},
+  {q:"What does mergeSchema=true do when reading Parquet?", a:"It takes the union of all schemas found across Parquet files in the path. Old records show NULL for columns that didn't exist in their files, and all rows are returned."},
+  {q:"What is the key advantage of ORC over Parquet?", a:"ORC is Hive-native and was designed to support Hive ACID transactions. It also has fine-grained row-level indexes within stripes and handles complex nested types (STRUCT/MAP/ARRAY) particularly efficiently."},
+  {q:"What is an Avro Schema Registry?", a:"A central service (e.g., Confluent Schema Registry) that stores versioned Avro schemas. Producers register schemas and embed a schema ID in each message. Consumers decode using the registry, enabling forward/backward-compatible schema evolution without rewriting consumers."},
+  {q:"Which compression codec should you use for cold archival storage?", a:"Gzip (or Zstd at high level) — it achieves the highest compression ratios, minimizing storage cost. The slower write/read speed is acceptable for rarely-accessed archival data."},
+  {q:"In what order are Parquet, ORC, and Avro best suited for a streaming pipeline?", a:"Avro for Kafka messages (row-based, compact, schema-registry friendly) → Parquet for Bronze and beyond (columnar, predicate pushdown, best for OLAP queries). ORC is used when Hive or HiveQL ACID is required."}
+];
+</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-09';</script>
+</main>
+</body>
+</html>

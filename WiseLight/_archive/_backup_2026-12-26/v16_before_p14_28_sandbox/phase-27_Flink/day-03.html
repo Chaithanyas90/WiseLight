@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 21 Day 3 — Event Time, Watermarks &amp; Windows | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 21 — Stream Processing: Apache Flink</a><span class="sep">›</span><span class="current">Day 3</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-03" data-phase="cde-flink" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 3 of 6</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Advanced</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 3 — Event Time, Watermarks &amp; Windows</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Processing vs event time, out-of-order events, watermarks, tumbling, sliding and session windows, late data</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline counts orders per minute, but a mobile app sends events 10 seconds late. Do you drop them, or do you get the wrong totals? This lesson shows you how Flink handles time correctly so your aggregations are both complete and reproducible.</p><p class="wl-bigidea"><strong>Big idea:</strong> Event time plus watermarks let you aggregate streaming data correctly even when events arrive late or out of order.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🕐</span><div class="obj-text"><strong>Distinguish processing time from event time</strong>Knowing which clock drives your aggregations determines whether replays and delays change your results.</div></div>
+<div class="obj-item"><span class="obj-icon">💧</span><div class="obj-text"><strong>Explain watermarks and bounded out-of-orderness</strong>Watermarks tell Flink how far event time has progressed so windows know when to fire.</div></div>
+<div class="obj-item"><span class="obj-icon">🪟</span><div class="obj-text"><strong>Apply tumbling, sliding, and session windows</strong>Each window type fits a different business question, from per-minute totals to user session lengths.</div></div>
+<div class="obj-item"><span class="obj-icon">📤</span><div class="obj-text"><strong>Handle late data with side outputs</strong>Allowed lateness and side outputs ensure no event is silently dropped from your pipeline.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🕐 Processing Time vs Event Time</div><p>Imagine a friend sends you a postcard from holiday. The postmark shows the day it reached your mailbox. The date they scribbled on the back shows the day they wrote it. Those two dates can be very different.</p><p>Flink faces the same choice for every record. It can use its own machine clock when it handles the record, or the timestamp the producer put inside the event. A data engineer cares because that choice decides whether your numbers are trustworthy.</p>
+
+<ul class="wl-points"><li><strong>Processing time</strong> is just the wall clock of the Flink machine at the instant it touches a record. It is the postmark.</li><li><strong>Event time</strong> is a timestamp stored inside the event, for example <code>event_ts_ms</code> set by a mobile app when the user tapped a button. It is the handwritten date.</li><li><strong>Processing time is fragile</strong>. Restart the pipeline, let the Kafka consumer fall behind, or replay old data, and every timestamp shifts. Your aggregations then no longer mean what you think.</li><li><strong>Event time is reproducible</strong>. The timestamp rides along with the event, so you get the same answer whether the event arrives now or three hours later.</li><li><strong>Business metrics</strong> nearly always want event time. A manager asks how many orders happened at 9 a.m., not how many Flink happened to see at 9 a.m.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Dimension</th><th>Processing Time</th><th>Event Time</th></tr><tr><td>Source of timestamp</td><td>Flink machine wall clock</td><td>Field inside the event</td></tr><tr><td>Reproducible on replay?</td><td>No</td><td>Yes</td></tr><tr><td>Complexity</td><td>Simple</td><td>Requires watermarks</td></tr><tr><td>Best for</td><td>Low-latency monitoring</td><td>Business metrics, audits</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Picture the postcard again: postmark is processing time, handwritten date is event time. Where it stops working: a postcard can never arrive before it was written, but network events can show up badly out of order.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💧 Watermarks: Tracking Event-Time Progress</div><p>Suppose you run a school bus and need to know when every kid has boarded. You cannot wait forever, so at some point you say, "Nobody from before 8:00 is coming now," and drive off.</p><p>A watermark is exactly that announcement. Flink emits it to say no more events with a timestamp at or before time T are expected. It is how Flink knows event time has moved forward.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>WatermarkStrategy \
+    .for_bounded_out_of_orderness(Duration.of_seconds(5)) \
+    .with_timestamp_assigner(lambda event, _: event['event_ts_ms']) \
+    .with_idleness(Duration.of_minutes(1))  # ignore idle partitions</pre></div>
+<ul class="wl-points"><li><strong>Watermark W(t)</strong> says everything up to time T has arrived. Flink then fires any window whose end is ≤ T.</li><li><strong>Bounded out-of-orderness</strong> is the usual recipe. You take <code>max_seen_ts − max_delay</code>, say with a 5-second delay, so Flink gives stragglers a short grace period.</li><li><strong>Parallel watermarks</strong> work like a group hike. Each operator instance reports its own watermark, and Flink moves forward only when the <em>minimum</em> across all inputs moves. The slowest hiker sets the pace.</li><li><strong>Idle partitions</strong> are hikers who sat down and stopped. They hold the minimum back. Use <code>withIdleness</code> so Flink ignores a partition that has been silent for a set time.</li><li><strong>Missing timestamp assigner</strong> is a sneaky mistake. Flink quietly falls back to processing time and gives no error, so you may not notice for a while.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If the Flink Web UI shows a watermark of <code>-9223372036854775808</code> (Long.MIN_VALUE), no watermark has been emitted yet. Look for idle sources or a missing timestamp assigner.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🪟 Window Types: Tumbling, Sliding, Session</div><p>A stream never ends, so you cannot ask for "the total" without picking a slice. A window is that slice. It collects the events inside a time range so Flink can boil them down to one result.</p><p>There are three common shapes. Think of a calendar page, a rolling camera view, and a conversation that ends when people go quiet.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Tumbling window — 1-minute non-overlapping buckets
+stream.key_by(key_field).window(TumblingEventTimeWindows.of(Time.minutes(1)))
+
+# Sliding window — 10-minute window, slides every 1 minute
+stream.key_by(key_field).window(SlidingEventTimeWindows.of(Time.minutes(10), Time.minutes(1)))
+
+# Session window — closes after 30 minutes of inactivity per key
+stream.key_by(key_field).window(EventTimeSessionWindows.with_gap(Time.minutes(30)))</pre></div>
+<ul class="wl-points"><li><strong>Tumbling window</strong> is a fixed-size block with no overlap. Each event lands in exactly one window, which suits per-minute or per-hour totals.</li><li><strong>Sliding window</strong> has a fixed size but moves forward by a slide interval. A 10-minute window sliding every 1 minute puts each event in up to 10 windows.</li><li><strong>Session window</strong> closes after a quiet gap for a given key. Its length depends on how the user behaves, not on the clock.</li><li><strong>State size</strong> grows with sliding windows, because Flink keeps the same event in several windows at once.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Type</th><th>Shape</th><th>Event membership</th><th>Use case</th></tr><tr><td>Tumbling</td><td>Fixed, non-overlapping</td><td>Exactly 1 window</td><td>Hourly totals</td></tr><tr><td>Sliding</td><td>Fixed size, overlapping</td><td>Up to <code>size/slide</code> windows</td><td>Moving averages</td></tr><tr><td>Session</td><td>Variable, gap-based per key</td><td>1 window per activity burst</td><td>User session analytics</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Keep the window size and slide interval in a sensible ratio. A 1-hour window sliding every 1 second stores each event in 3 600 windows at once, so your state becomes 3 600 times bigger.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📤 Late Data: Allowed Lateness &amp; Side Outputs</div><p>Picture a bakery that closes its order book at noon, and then a customer's order turns up at 12:02. By default Flink treats that order as too late and drops it without a word. Your totals end up too low, and nobody tells you.</p><p>Flink gives you two tools to handle this: a grace period, and a separate bin for events that miss even that.</p><ol class="wl-steps"><li>The watermark passes the end of the window, and the window fires its first result.</li><li>A late event arrives while the <code>allowed_lateness</code> grace period is still running. The window re-fires with an updated result.</li><li>The grace period ends and the window state is released.</li><li>An even later event arrives. It is routed to the side output, tagged with an <code>OutputTag</code>.</li><li>You write that side output to a dead-letter table so you can investigate or reprocess it.</li></ol>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>late_tag = OutputTag('late-events')  # tag identifies the side output stream
+
+result = (
+    stream
+    .key_by(key_field)
+    .window(TumblingEventTimeWindows.of(Time.minutes(1)))
+    .allowed_lateness(Time.minutes(2))   # re-fire window for each late event
+    .side_output_late_data(late_tag)     # route post-lateness events here
+    .aggregate(my_aggregator)
+)
+
+late_stream = result.get_side_output(late_tag)  # write to dead-letter table</pre></div>
+<ul class="wl-points"><li><strong>allowedLateness</strong> keeps window state open a bit longer after the watermark passes. Every late event inside that time triggers another firing.</li><li><strong>Re-fires</strong> mean the same window can produce several results, each a correction. Downstream systems must be able to accept updates.</li><li><strong>sideOutputLateData</strong> catches events that arrive after both the watermark and the allowed lateness, and sends them to their own tagged stream.</li><li><strong>Dead-letter table</strong> is the natural home for that side stream. Rows there can be inspected or reprocessed by hand.</li><li><strong>Avoid oversized lateness bounds</strong>. The longer you wait, the longer state stays in memory and the later downstream results appear.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Tool</th><th>When it applies</th><th>Effect</th></tr><tr><td><code>allowed_lateness</code></td><td>Event arrives after watermark but within grace period</td><td>Window re-fires with updated result</td></tr><tr><td><code>side_output_late_data</code></td><td>Event arrives after watermark + allowed lateness</td><td>Routed to a tagged side output stream</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not set a huge <code>allowed_lateness</code> just to feel safe. It keeps window state in memory longer and delays every downstream result. Choose the bound from your real data-delivery SLA.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔍 Debugging Stuck Watermarks</div><p>Imagine a conveyor belt that stops moving. Boxes pile up and nothing gets shipped. A stuck watermark does the same: windows never fire, and state keeps growing.</p><p>It is one of the most common Flink production problems. The good news is that it usually comes down to a short list of causes.</p><ol class="wl-steps"><li>Open the Flink Web UI and go to the operator, then check its watermark metric.</li><li>If it shows <code>-9223372036854775808</code>, no watermark has ever been emitted. Check for an idle source or a missing timestamp assigner.</li><li>If it is frozen at a real timestamp, suspect an idle Kafka partition and add <code>.with_idleness(Duration.of_minutes(1))</code>.</li><li>If windows fire but very late, look at the out-of-orderness bound and shrink it to a realistic value.</li></ol>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">text · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Flink Web UI path to inspect watermarks
+Job → operator_name → Metrics → watermark
+
+# Sentinel value meaning no watermark emitted yet
+-9223372036854775808   # Long.MIN_VALUE</pre></div>
+<ul class="wl-points"><li><strong>Idle Kafka partition</strong>: a partition with no new messages pins the minimum watermark at its last value. Adding idleness handling lets Flink move on without it.</li><li><strong>Oversized out-of-orderness bound</strong>: a 10-minute bound delays every window result by at least 10 minutes. Pick the smallest value that is still realistic.</li><li><strong>Missing timestamp assigner</strong>: Flink silently uses processing time, and in event-time mode the watermarks may never advance.</li><li><strong>Flink Web UI</strong>: the watermark metric on the operator is your fastest clue, and the Long.MIN_VALUE number confirms nothing has been emitted.</li><li><strong>State growth</strong>: windows cannot be evicted while the watermark is stuck, so heap or RocksDB state keeps growing until the job fails.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Root cause</th><th>Symptom</th><th>Fix</th></tr><tr><td>Idle Kafka partition</td><td>Watermark frozen at last event timestamp</td><td>Add <code>.with_idleness(Duration.of_minutes(1))</code></td></tr><tr><td>Huge out-of-orderness bound</td><td>Windows fire very late</td><td>Reduce bound to realistic SLA value</td></tr><tr><td>Missing timestamp assigner</td><td>Watermark shows <code>Long.MIN_VALUE</code></td><td>Configure a <code>TimestampAssigner</code></td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>When windows stop firing, check the watermark metric first. A reading of <code>-9223372036854775808</code> clearly tells you the source is idle or misconfigured, so there is no need to guess.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Event time</dt><dd>The timestamp embedded inside an event by the producer, used to place the event on a logical timeline regardless of when it arrives.</dd><dt>Processing time</dt><dd>The wall-clock time on the Flink worker machine at the moment a record is processed; simple but not reproducible.</dd><dt>Watermark</dt><dd>A signal W(t) that tells Flink no more events with event-time timestamp at or before t are expected, triggering window evaluation.</dd><dt>Bounded out-of-orderness</dt><dd>A watermark strategy that sets W(t) = max_seen_timestamp minus a fixed delay, giving late events a window to arrive.</dd><dt>Tumbling window</dt><dd>A fixed-size, non-overlapping time window; each event belongs to exactly one window.</dd><dt>Sliding window</dt><dd>A fixed-size window that advances by a smaller slide interval; each event can belong to multiple overlapping windows.</dd><dt>Side output</dt><dd>A secondary output stream in Flink, tagged with an OutputTag, used to capture late or exceptional events without dropping them.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgbbade0t dgbbade0d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgbbade0t">Event Time Pipeline Flow</title><desc id="dgbbade0d">Events flow from a source through timestamp assignment and watermarking before being grouped into windows and emitted as results.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Kafka Source</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Raw events with</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">event_ts_ms</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">WM Strategy</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Assign ts + emit</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">watermarks</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Window Op</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78"></text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">Tumbling/Sliding/Session</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Sink + Late Out</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Results + side</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">output</text></g></svg><figcaption><strong>Event Time Pipeline Flow.</strong> Events flow from a source through timestamp assignment and watermarking before being grouped into windows and emitted as results.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Watermarks and a tumbling window</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">event time →   12:00        12:01        12:02
+window         [12:00 ─────── 12:01)
+events          e(12:00:10) e(12:00:40)  e(12:00:55, arrives late)
+max ts seen     12:01:03  → watermark = 12:01:03 - 5s = 12:00:58
+                                  window [12:00,12:01) fires when W ≥ 12:01:00
+
+session window (gap 30 min):  ●●●  ●   ....30 min gap....  ●●  → two sessions</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does an idle Kafka partition cause problems in a Flink event-time pipeline, and how do you fix it?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Flink advances the watermark only to the minimum watermark across all parallel inputs. An idle partition emits no new events, so its watermark never advances, stalling the entire pipeline. Adding withIdleness to the watermark strategy tells Flink to exclude that partition from the minimum calculation after a configured timeout.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows the complete Python DataStream API pattern for event-time windowing: assigning timestamps, configuring bounded out-of-orderness, handling idle partitions, and capturing late events via a side output. It is the foundation for any production event-time pipeline in PyFlink.</p><ol class="wl-steps"><li>Define a custom TimestampAssigner that reads the event_ts_ms field from each order dict to tell Flink which field holds event time.</li><li>Build a WatermarkStrategy combining for_bounded_out_of_orderness (5-second delay tolerance), the custom assigner, and with_idleness (1-minute idle timeout) to prevent stalled watermarks.</li><li>Apply the strategy to the stream, key by store_id, attach a 1-minute tumbling event-time window, set 30-second allowed lateness, and register a side output tag for events that arrive even later.</li><li>Call get_side_output(late) on the result to obtain the late-events stream and print it, ensuring no order is silently discarded.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · windows.py</span></div><pre><code>from pyflink.common import Duration, WatermarkStrategy, Types
+from pyflink.common.watermark_strategy import TimestampAssigner
+from pyflink.datastream.window import TumblingEventTimeWindows, Time
+from pyflink.datastream import OutputTag
+
+class OrderTs(TimestampAssigner):
+    def extract_timestamp(self, value, record_ts):
+        return value["event_ts_ms"]
+
+wm = (WatermarkStrategy
+      .for_bounded_out_of_orderness(Duration.of_seconds(5))
+      .with_timestamp_assigner(OrderTs())
+      .with_idleness(Duration.of_minutes(1)))
+
+late = OutputTag("late-orders", Types.PICKLED_BYTE_ARRAY())
+
+per_minute = (orders.assign_timestamps_and_watermarks(wm)
+    .key_by(lambda o: o["store_id"])
+    .window(TumblingEventTimeWindows.of(Time.minutes(1)))
+    .allowed_lateness(30_000)
+    .side_output_late_data(late)
+    .reduce(lambda a, b: {**a, "amount": a["amount"] + b["amount"]}))
+
+per_minute.get_side_output(late).print()</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how the same event-time windowing logic is expressed in Flink SQL using window table-valued functions (TVFs), which are more concise and portable than the DataStream API for analysts who prefer SQL.</p><ol class="wl-steps"><li>The TUMBLE TVF wraps the orders table, specifying the event_ts column as the time attribute and INTERVAL '1' MINUTE as the window size, producing window_start and window_end columns automatically.</li><li>GROUP BY store_id, window_start, window_end aggregates revenue per store per minute, equivalent to the DataStream keyBy + window + reduce pattern.</li><li>The HOP TVF implements a sliding window: the first interval (1 MINUTE) is the slide, the second (10 MINUTE) is the window size, so each event contributes to 10 overlapping windows.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · windows.sql</span></div><pre><code>-- Same idea in Flink SQL with window table-valued functions
+SELECT store_id, window_start, window_end, SUM(amount) AS revenue
+FROM TABLE(TUMBLE(TABLE orders, DESCRIPTOR(event_ts), INTERVAL '1' MINUTE))
+GROUP BY store_id, window_start, window_end;
+
+SELECT user_id, window_start, window_end, COUNT(*) AS clicks
+FROM TABLE(HOP(TABLE clicks, DESCRIPTOR(event_ts), INTERVAL '1' MINUTE, INTERVAL '10' MINUTE))
+GROUP BY user_id, window_start, window_end;</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Event-Time Windows in Python</h3><p>This simulation recreates the core logic of Flink event-time tumbling windows using only the Python standard library. It generates order events with timestamps, applies a bounded out-of-orderness watermark, assigns events to 1-minute windows, and routes late arrivals to a side output. Change LATENESS_BOUND_S or ALLOWED_LATENESS_S to see how the watermark and late-event behaviour change.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Flink event-time tumbling windows (no Flink installed)
+# Uses only Python standard library. Fixed seed for reproducibility.
+
+import random
+from collections import defaultdict
+
+random.seed(42)
+
+# --- Config ---
+WINDOW_SIZE_S = 60        # 1-minute tumbling windows
+LATENESS_BOUND_S = 5      # out-of-orderness tolerance
+ALLOWED_LATENESS_S = 10   # extra grace period after watermark passes window end
+BASE_TS = 0               # treat timestamps as seconds from 0
+
+# --- Generate synthetic order events ---
+# Most events arrive in order; a few arrive late.
+events_in_arrival_order = [
+    {"order_id": i, "store": f"S{random.randint(1,3)}",
+     "amount": round(random.uniform(10, 200), 2),
+     "event_ts": random.randint(0, 179)}   # event time 0-179 s (3 windows)
+    for i in range(20)
+]
+# Inject 3 deliberately late events
+events_in_arrival_order += [
+    {"order_id": 100, "store": "S1", "amount": 50.0, "event_ts": 30},  # late
+    {"order_id": 101, "store": "S2", "amount": 75.0, "event_ts": 5},   # very late
+    {"order_id": 102, "store": "S1", "amount": 20.0, "event_ts": 62},  # slightly late
+]
+
+# Sort by a simulated arrival time (event_ts + random delay)
+for e in events_in_arrival_order:
+    e["arrival_ts"] = e["event_ts"] + random.randint(0, 8)
+events_in_arrival_order.sort(key=lambda e: e["arrival_ts"])
+
+# --- Simulate watermark and window assignment ---
+max_event_ts_seen = -1
+window_buckets = defaultdict(lambda: defaultdict(float))  # window_start -&gt; store -&gt; revenue
+side_output_late = []
+
+def window_start(ts):
+    return (ts // WINDOW_SIZE_S) * WINDOW_SIZE_S
+
+print("Processing events in arrival order:")
+for e in events_in_arrival_order:
+    max_event_ts_seen = max(max_event_ts_seen, e["arrival_ts"])
+    watermark = max_event_ts_seen - LATENESS_BOUND_S
+    ws = window_start(e["event_ts"])
+    window_end = ws + WINDOW_SIZE_S
+
+    if e["event_ts"] &gt;= watermark - ALLOWED_LATENESS_S:
+        # Within allowed lateness: include in window (may re-fire in real Flink)
+        window_buckets[ws][e["store"]] += e["amount"]
+        status = "OK" if watermark &lt; window_end else "LATE-but-allowed"
+    else:
+        # Beyond allowed lateness: side output
+        side_output_late.append(e)
+        status = "SIDE-OUTPUT"
+
+    print(f"  order={e['order_id']:3d} event_ts={e['event_ts']:3d}s "
+          f"watermark={watermark:3d}s  -&gt; {status}")
+
+print("\n--- Window Results ---")
+for ws in sorted(window_buckets):
+    we = ws + WINDOW_SIZE_S
+    print(f"Window [{ws:3d}s, {we:3d}s):")
+    for store, rev in sorted(window_buckets[ws].items()):
+        print(f"  {store}: ${rev:.2f}")
+
+print(f"\n--- Side Output (dropped as too late) ---")
+if side_output_late:
+    for e in side_output_late:
+        print(f"  order={e['order_id']} event_ts={e['event_ts']}s amount=${e['amount']}")
+else:
+    print("  (none)")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set LATENESS_BOUND_S = 0 to remove out-of-orderness tolerance and watch more events become late.</li><li>Increase ALLOWED_LATENESS_S to 30 to see previously dropped side-output events get accepted into windows.</li><li>Change WINDOW_SIZE_S to 30 to split events across six smaller windows instead of three.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Tumbling</div><p>Count orders per store per minute using event time and a 5-second out-of-orderness bound.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Late events</div><p>Send an event 20 seconds late and observe allowed lateness and the late side output.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Sliding</div><p>Compute a 10-minute moving revenue updated every minute.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Sessions</div><p>Group clickstream events into sessions with a 30-minute gap and report session length.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Choosing bounds</div><p>Given producers that are up to 2 minutes behind, choose watermark bounds and allowed lateness, and explain the latency versus completeness trade-off.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Stuck job</div><p>A windowed job stops emitting after one Kafka partition goes quiet. Diagnose and fix it.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Using processing time for business metrics</div><p>Replays and delays change the numbers. Use event time for correctness.</p></div><div class="card mb-12"><div class="card-title">Idle partitions stall watermarks</div><p>The minimum watermark across inputs stops advancing. Configure withIdleness.</p></div><div class="card mb-12"><div class="card-title">Huge out-of-orderness bounds</div><p>Large bounds delay every result and grow state. Use a realistic bound plus allowed lateness.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Event time is taken from:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) The machine clock</div><div class="quiz-opt" data-correct="true">B) A timestamp in the event</div><div class="quiz-opt" data-correct="false">C) The Kafka broker log only</div><div class="quiz-opt" data-correct="false">D) The JobManager</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">A watermark of 12:00:58 means:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) All windows are closed</div><div class="quiz-opt" data-correct="true">B) No more events with timestamp ≤ 12:00:58 are expected</div><div class="quiz-opt" data-correct="false">C) The job restarted</div><div class="quiz-opt" data-correct="false">D) Latency is 58 seconds</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">An event belongs to several windows in a:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Tumbling window</div><div class="quiz-opt" data-correct="true">B) Sliding window</div><div class="quiz-opt" data-correct="false">C) Global window only</div><div class="quiz-opt" data-correct="false">D) Session window always</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Session windows close when:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A fixed time passes</div><div class="quiz-opt" data-correct="true">B) A gap of inactivity per key occurs</div><div class="quiz-opt" data-correct="false">C) The job ends</div><div class="quiz-opt" data-correct="false">D) A checkpoint completes</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">How to keep events that are later than allowed lateness?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Drop them</div><div class="quiz-opt" data-correct="true">B) sideOutputLateData</div><div class="quiz-opt" data-correct="false">C) Increase parallelism</div><div class="quiz-opt" data-correct="false">D) Use processing time</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Event time is taken from:</div><div class="answer-correct">B) A timestamp in the event</div><p>Event time comes from the record itself.</p><div class="answer-explain">Event time comes from a timestamp field written into the event by the producer (option B). The machine clock (option A) is processing time, which changes if the job restarts or data is replayed, making results non-reproducible.</div></div><div class="answer-item"><div class="answer-q">Q2: A watermark of 12:00:58 means:</div><div class="answer-correct">B) No more events with timestamp ≤ 12:00:58 are expected</div><p>It is a progress assertion about event time.</p><div class="answer-explain">A watermark of 12:00:58 is a promise that no more events timestamped at or before 12:00:58 are expected (option B). It does not close all windows — only windows whose end time is at or before 12:00:58 will fire; later windows remain open.</div></div><div class="answer-item"><div class="answer-q">Q3: An event belongs to several windows in a:</div><div class="answer-correct">B) Sliding window</div><p>Sliding windows overlap.</p><div class="answer-explain">In a sliding window (option B) the window size is larger than the slide interval, so consecutive windows overlap and each event falls inside multiple windows. A tumbling window (option A) has no overlap, so each event belongs to exactly one window.</div></div><div class="answer-item"><div class="answer-q">Q4: Session windows close when:</div><div class="answer-correct">B) A gap of inactivity per key occurs</div><p>Sessions are gap based.</p><div class="answer-explain">Session windows are defined by inactivity, not by a fixed clock interval (option B). When no event arrives for a key within the configured gap duration, the session closes. This makes session length variable and key-specific, unlike tumbling or sliding windows.</div></div><div class="answer-item"><div class="answer-q">Q5: How to keep events that are later than allowed lateness?</div><div class="answer-correct">B) sideOutputLateData</div><p>The late side output captures them.</p><div class="answer-explain">sideOutputLateData (option B) routes events that arrive after both the watermark and the allowed lateness period to a separate tagged stream, so they can be inspected or reprocessed. Dropping them (option A) would cause silent data loss, which is dangerous for business metrics.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is a watermark?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A marker flowing with the stream that tells operators event time has progressed to t, so windows ending before t can fire.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you handle out-of-order events?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use event time with a bounded out-of-orderness watermark, allowed lateness for updates, and a late side output for the rest.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Why can a job stop producing windowed output?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Watermarks may be stuck because of an idle partition, missing timestamps, or a source far behind. Check watermark metrics per subtask, add idleness, and fix timestamp extraction.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Event time gives correct, reproducible results</li><li class="obj-item">Watermarks signal event-time progress</li><li class="obj-item">Bounded out-of-orderness trades latency for completeness</li><li class="obj-item">Tumbling, sliding and session windows cover most needs</li><li class="obj-item">Allowed lateness and side outputs handle late data</li><li class="obj-item">Idle sources can stall watermarks</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>for_bounded_out_of_orderness(d)</code></td><td>Watermark with fixed delay</td></tr><tr><td><code>with_idleness(d)</code></td><td>Ignore idle partitions</td></tr><tr><td><code>TumblingEventTimeWindows.of(t)</code></td><td>Fixed windows</td></tr><tr><td><code>SlidingEventTimeWindows.of(s, sl)</code></td><td>Overlapping windows</td></tr><tr><td><code>EventTimeSessionWindows.with_gap(g)</code></td><td>Session windows</td></tr><tr><td><code>allowed_lateness(ms)</code></td><td>Re-fire on late data</td></tr><tr><td><code>side_output_late_data(tag)</code></td><td>Capture very late data</td></tr><tr><td><code>TUMBLE / HOP / SESSION TVF</code></td><td>Windows in Flink SQL</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-02.html">← Day 2</a><a class="btn btn-primary next-btn" href="day-04.html">Day 4 — State, Checkpoints, Savepoints &amp; Exactly-once →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Processing vs event time?", "a": "Processing uses wall clock; event time uses the record timestamp."}, {"q": "How is a bounded watermark computed?", "a": "Max timestamp seen minus the bound."}, {"q": "Operator watermark with many inputs?", "a": "The minimum of its input watermarks."}, {"q": "When does a window fire?", "a": "When the watermark passes the window end."}, {"q": "What is allowed lateness?", "a": "Extra time to accept late events and update results."}, {"q": "Tumbling vs sliding?", "a": "Tumbling does not overlap; sliding does."}, {"q": "Session window parameter?", "a": "The inactivity gap."}, {"q": "Fix for idle partitions?", "a": "withIdleness in the watermark strategy."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-flink';</script>
+</body></html>

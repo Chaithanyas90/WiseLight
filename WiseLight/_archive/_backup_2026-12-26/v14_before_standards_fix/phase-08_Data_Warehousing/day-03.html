@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Day 3 — BigQuery Architecture | Phase 8 | Cloud Data Engineer</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb">
+<a href="../index.html">🏠</a> ›
+      <a href="index.html">Phase 8 — Data Warehousing</a> ›
+      <span class="current">Day 3</span>
+</div>
+<div class="topbar-right">
+<button class="btn btn-primary btn-sm" data-day="day-03" data-phase="phase-08" id="markCompleteBtn">○ Mark as Complete</button>
+<button class="theme-toggle" id="themeToggle">Theme</button>
+</div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 3 of 7</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 3 — BigQuery Architecture &amp; Serverless Analytics</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">BigQuery pioneered the serverless DWH model. Understand Capacitor columnar storage, slot-based compute, partitioning, clustering, reservations, and how to control costs in the world's most-used cloud analytics platform.</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<!-- OBJECTIVES -->
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A single unfiltered query on a 500 TB sales table can cost $2,500 and finish in seconds — or cost $0.05 and finish just as fast, depending on how the table is designed. This lesson shows you exactly how BigQuery works so you can make the cheap query the default.</p><p class="wl-bigidea"><strong>Big idea:</strong> BigQuery separates storage from compute, so smart table design — not hardware — controls your cost.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">☀️</span><div class="obj-text"><strong>Explain BigQuery's serverless architecture and components</strong>Knowing how Dremel, Capacitor, and slots fit together helps you predict query behaviour and avoid surprises.</div></div>
+<div class="obj-item"><span class="obj-icon">🔧</span><div class="obj-text"><strong>Design partitioned and clustered tables correctly</strong>Choosing the right partition column and cluster order is the single biggest lever for reducing bytes scanned.</div></div>
+<div class="obj-item"><span class="obj-icon">💰</span><div class="obj-text"><strong>Choose between on-demand and slot reservation billing</strong>Picking the wrong billing model can cost tens of thousands of dollars per month at production scale.</div></div>
+<div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Use dry runs and INFORMATION_SCHEMA to control costs</strong>Estimating bytes before a query runs lets you catch expensive mistakes before they appear on your bill.</div></div>
+</div></div>
+<!-- THEORY -->
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">☀️ Serverless: No Clusters to Manage</div>
+<p>BigQuery allocates compute automatically when you submit a query, then releases it when the query finishes — you never configure a cluster.</p>
+<ul class="wl-points"><li><strong>Dremel engine</strong> splits every query into a tree of worker nodes that execute in parallel, scaling to petabytes automatically.</li><li><strong>Capacitor format</strong> is BigQuery's proprietary columnar compressed storage format, holding the actual table data.</li><li><strong>Colossus filesystem</strong> is Google's distributed filesystem where Capacitor files live.</li><li><strong>Separated storage and compute</strong> means the same data can be queried by as many workers as needed without moving it.</li><li><strong>No idle cost</strong> — compute is only allocated while a query runs, not while data sits waiting.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of BigQuery like a taxi service: you call a taxi (submit a query), pay only for that trip, and it arrives instantly. The analogy breaks down because BigQuery dispatches thousands of taxis simultaneously for one query — no real taxi company works that way.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Slots, Projects, and Data Hierarchy</div>
+<p>A slot is one unit of BigQuery compute — roughly one virtual CPU — and queries are billed or reserved based on how slots are allocated.</p>
+<ul class="wl-points"><li><strong>More slots</strong> means faster parallel execution on large queries.</li><li><strong>On-demand pricing</strong> draws from a shared Google-managed slot pool; you pay per byte scanned, not per slot.</li><li><strong>Reservations pricing</strong> gives you dedicated slots (minimum 100) at a fixed hourly rate, unaffected by other customers.</li><li><strong>Three-level hierarchy</strong> organises all data as <code>Project → Dataset → Table</code>.</li><li><strong>Billing</strong> is tracked at the project level; access control can be set at project, dataset, or table level.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Model</th><th>Unit Charged</th><th>Minimum</th><th>Best For</th></tr><tr><td>On-demand</td><td>Per TB scanned ($5/TB)</td><td>None (1 TB/month free)</td><td>Ad-hoc, low-to-medium volume</td></tr><tr><td>Reservations</td><td>$0.04 per slot per hour</td><td>100 slots</td><td>High, predictable query volume</td></tr></table></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔧 Partitioning: Skip Entire Data Segments</div>
+<p>A partition is a physically separate segment of a table's data; BigQuery skips non-matching partitions entirely when your query filter matches the partition column.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE TABLE dataset.table_name
+  PARTITION BY DATE(event_timestamp)  -- or INTEGER_RANGE or ingestion-time
+OPTIONS (
+  require_partition_filter = TRUE      -- forces every query to filter on partition column
+);</pre></div>
+<ul class="wl-points"><li><strong>Partition pruning</strong> is the process of skipping non-matching partitions before any data is read or billed.</li><li><strong>DATE/TIMESTAMP partitioning</strong> creates one partition per day based on a column you choose; most common for event and transaction tables.</li><li><strong>INTEGER RANGE partitioning</strong> splits data into numeric buckets, useful for device IDs or customer segments.</li><li><strong>Ingestion-time partitioning</strong> automatically partitions rows by load date; query it with the <code>_PARTITIONTIME</code> pseudo-column in a WHERE clause.</li><li><strong>require_partition_filter</strong> set to TRUE prevents accidental full-table scans on large tables.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>On on-demand pricing, bytes scanned equals cost. A 1 TB table filtered to 3 days might scan only 8 GB — a 99% cost reduction with no change to query logic, only to table design.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📐 Clustering: Sort Rows Within Partitions</div>
+<p>Clustering physically sorts rows inside each partition by columns you choose, so BigQuery can skip sorted blocks that don't match your filter.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE TABLE dataset.table_name
+  PARTITION BY DATE(event_timestamp)
+  CLUSTER BY region, category  -- up to 4 columns; most selective column first
+AS
+  SELECT * FROM source_table;</pre></div>
+<ul class="wl-points"><li><strong>Up to 4 columns</strong> can be used for clustering; column order matters.</li><li><strong>Most selective column first</strong> — the column that narrows data the most should be listed first (e.g., <code>region</code> before <code>category</code>).</li><li><strong>High-cardinality columns</strong> benefit most; clustering a boolean column (only two values) gives almost no benefit.</li><li><strong>Pruning order</strong>: partition pruning eliminates entire date segments first; clustering pruning then eliminates sorted blocks within remaining partitions.</li><li><strong>Always partition before clustering</strong> — partitioning is the bigger cost lever; clustering refines what partitioning leaves behind.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Clustering a low-cardinality column like a boolean wastes the feature — only two groups exist, so almost no blocks are skipped. Choose columns with many distinct values.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💰 Billing Models and Storage Costs</div>
+<p>BigQuery charges separately for compute (queries) and storage, with two compute models that suit different usage patterns.</p>
+<ul class="wl-points"><li><strong>On-demand compute</strong> costs $5 per TB scanned; the first 1 TB per month is free.</li><li><strong>Reservations break-even</strong> is roughly 58 TB scanned per month at the 100-slot minimum — above that, reserved slots cost less than on-demand.</li><li><strong>Active storage</strong> costs approximately $0.02/GB/month; tables unmodified for 90 days drop to long-term storage at ~$0.01/GB/month automatically.</li><li><strong>Dry run</strong> returns bytes that would be scanned without executing the query or charging you — always use it before running large queries.</li><li><strong>Materialized views</strong> pre-compute common aggregations; matching queries are automatically routed to the pre-computed result instead of the full base table.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Cost Control</th><th>How to Use</th><th>Benefit</th></tr><tr><td>Dry run</td><td>Add <code>--dry_run</code> flag or set <code>dryRun: true</code> in API</td><td>See bytes scanned before paying</td></tr><tr><td>Materialized view</td><td><code>CREATE MATERIALIZED VIEW</code> on common aggregation</td><td>Queries auto-route to pre-computed result</td></tr><tr><td>Partition filter required</td><td><code>require_partition_filter = TRUE</code></td><td>Blocks accidental full-table scans</td></tr><tr><td>Long-term storage</td><td>Leave table unmodified for 90 days</td><td>Cost halves automatically</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>BigQuery UPDATE and DELETE support partition pruning only when a partition filter is in the WHERE clause, but they never benefit from cluster pruning. Unfiltered DML scans the entire table. For large replacements, INSERT into a new table, then drop and rename the original.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Dremel</dt><dd>BigQuery's massively parallel query engine that splits queries into a tree of worker nodes, scaling to petabytes automatically.</dd><dt>Capacitor</dt><dd>BigQuery's proprietary columnar compressed storage format, stored on Google's distributed filesystem Colossus.</dd><dt>Slot</dt><dd>One virtual CPU unit of BigQuery compute. On-demand queries share a pool; reservations purchase dedicated slots.</dd><dt>Partition pruning</dt><dd>BigQuery skipping entire physical file segments that do not match a query's partition filter, reducing bytes scanned.</dd><dt>Clustering</dt><dd>Sorting rows within each partition by specified columns so BigQuery can skip non-matching sorted blocks during a query.</dd><dt>_PARTITIONTIME</dt><dd>A pseudo-column available on ingestion-time partitioned tables, holding the timestamp of when each row was loaded.</dd><dt>Dry run</dt><dd>A BigQuery mode that estimates bytes a query would scan and its cost, without executing the query or charging you.</dd></dl>
+</div>
+</div>
+<!-- VISUAL -->
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg7ae015t dg7ae015d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg7ae015t">BigQuery Query Execution Flow</title><desc id="dg7ae015d">A query passes through the Dremel engine, applies partition then cluster pruning on Capacitor storage, and returns results — you pay only for bytes that survive both pruning steps.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">SQL Query</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Submitted by user or</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">pipeline</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Dremel Engine</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Parallel worker</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">tree, slots</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Capacitor Store</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Partitioned +</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">clustered files</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Result + Bill</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">Bytes scanned = cost</text></g></svg><figcaption><strong>BigQuery Query Execution Flow.</strong> A query passes through the Dremel engine, applies partition then cluster pruning on Capacitor storage, and returns results — you pay only for bytes that survive both pruning steps.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-heading"><span class="icon">🔧</span>Partitioning + Clustering Structure</div>
+<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;font-size:.82rem">
+<div style="margin-bottom:12px;color:var(--text-secondary)">fact_sales PARTITION BY DATE(sale_date) CLUSTER BY (region, category)</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap">
+<div style="border:2px solid var(--accent);border-radius:7px;padding:10px;min-width:130px">
+<div style="color:var(--accent);font-weight:700">Partition 2024-01-01</div>
+<div style="color:var(--text-muted);font-size:.74rem;margin-top:4px">Sorted by region, category<br/>North • Electronics<br/>North • Clothing<br/>South • Electronics<br/>South • Clothing</div>
+</div>
+<div style="border:2px solid var(--success);border-radius:7px;padding:10px;min-width:130px">
+<div style="color:var(--success);font-weight:700">Partition 2024-01-02</div>
+<div style="color:var(--text-muted);font-size:.74rem;margin-top:4px">Sorted by region, category<br/>North • Electronics<br/>North • Clothing<br/>...</div>
+</div>
+<div style="border:2px solid var(--text-muted);border-radius:7px;padding:10px;min-width:80px;opacity:.5">
+<div style="color:var(--text-muted);font-weight:700">..365 days..</div>
+</div>
+</div>
+<div style="margin-top:12px;color:var(--text-muted);font-size:.78rem">
+          WHERE sale_date = '2024-01-01' AND region = 'North'→ scans only Jan 1 partition, North rows only
+        </div>
+</div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">A table is partitioned by sale_date and clustered by region. A query filters WHERE sale_date = '2024-03-01' AND region = 'North'. In what order does BigQuery apply these filters, and why does the order matter?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>BigQuery applies partition pruning first, eliminating all date segments except March 1 2024. Within that partition, clustering pruning then skips sorted blocks that do not contain region = 'North'. The order matters because partition pruning eliminates the most data first, and clustering only operates on what remains — so partitioning is always the bigger cost lever.</p></details></div></div>
+<!-- CODE -->
+<div class="tab-pane" id="code">
+<div class="section-heading"><span class="icon">💻</span>Code Examples</div>
+<h3>Example 1 — Partitioned + Clustered Table DDL</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This DDL example shows how to create a production-ready BigQuery table with both partitioning and clustering declared at creation time. Getting this right at the start avoids expensive table rebuilds later.</p><ol class="wl-steps"><li>PARTITION BY sale_date tells BigQuery to store each day's rows in a separate physical segment, enabling partition pruning on date filters.</li><li>CLUSTER BY region, category sorts rows within each partition by those two columns in order, so region filters are applied before category filters.</li><li>partition_expiration_days = 1825 automatically deletes partitions older than five years, controlling long-term storage costs without manual cleanup.</li><li>require_partition_filter = TRUE forces every caller to include a date filter, preventing accidental full-table scans on this table.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · bigquery_ddl.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- BigQuery: partitioned by sale_date, clustered by region + category
+CREATE OR REPLACE TABLE `project.analytics.fact_sales`
+(
+    sale_id       STRING,
+    sale_date     DATE         NOT NULL,
+    customer_id   STRING,
+    product_id    STRING,
+    region        STRING,
+    category      STRING,
+    quantity      INT64,
+    net_revenue   NUMERIC,
+    cost          NUMERIC
+)
+PARTITION BY sale_date              -- date partition
+CLUSTER BY region, category         -- sorted within each partition
+OPTIONS (
+    partition_expiration_days = 1825,  -- expire partitions after 5 years
+    require_partition_filter  = TRUE   -- force callers to filter on partition
+);
+
+-- Check bytes that will be scanned BEFORE running (use DRY RUN)
+-- In bq CLI: bq query --dry_run --use_legacy_sql=false 'SELECT ...'
+-- In Python: job_config.dry_run = True</pre>
+</div>
+<h3 class="mt-16">Example 2 — Efficient vs Expensive Query Patterns</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example contrasts query patterns that are cheap versus expensive on BigQuery, and shows how to inspect table sizes using INFORMATION_SCHEMA before writing queries against unknown tables.</p><ol class="wl-steps"><li>The GOOD SELECT includes a WHERE clause on sale_date (the partition column) and region (the first cluster column), so BigQuery prunes both partitions and sorted blocks.</li><li>The BAD SELECT * with no filter scans every partition and every column — on a large table this is the most expensive possible query.</li><li>The INFORMATION_SCHEMA query reads metadata only, not table data, so it costs nothing and tells you the table's size in GB before you query it.</li><li>The cost comment (200 GB × $5/TB = $1.00) shows the mental arithmetic every data engineer should do before running an unfamiliar query.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · bq_query_patterns.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- GOOD: partition filter present = only scans Jan 2024 data
+SELECT region, category, SUM(net_revenue) AS revenue
+FROM   `project.analytics.fact_sales`
+WHERE  sale_date BETWEEN '2024-01-01' AND '2024-01-31'
+  AND  region = 'North'
+GROUP BY region, category;
+
+-- BAD: full table scan (no partition filter)
+-- This scans ALL years of data -- very expensive!
+-- SELECT * FROM `project.analytics.fact_sales`;
+
+-- BAD: SELECT * reads ALL columns unnecessarily
+-- SELECT * FROM `project.analytics.fact_sales`
+-- WHERE sale_date = '2024-01-15';
+
+-- GOOD: use INFORMATION_SCHEMA to check table size
+SELECT table_id, row_count,
+       ROUND(size_bytes / 1e9, 2) AS size_gb,
+       last_modified_time
+FROM   `project.analytics.__TABLES__`
+ORDER BY size_bytes DESC;
+
+-- Estimate query cost before running
+-- Each TB scanned = $5 on on-demand
+-- Query scans 200GB = $1.00</pre>
+</div>
+<h3 class="mt-16">Example 3 — Materialized Views for Cost Reduction</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> Materialized views pre-compute aggregations so repeated dashboard or reporting queries read a small pre-built result instead of scanning the full fact table every time.</p><ol class="wl-steps"><li>CREATE MATERIALIZED VIEW defines the aggregation once; BigQuery stores the result and automatically refreshes it when the base table changes.</li><li>The materialized view groups by sale_date, region, and category — the dimensions most commonly used in reporting queries on this table.</li><li>When a downstream query matches the materialized view's pattern, BigQuery automatically routes it to the pre-computed view without any change to the query itself.</li><li>This means a query that previously scanned 1 TB of fact_sales now reads only the small aggregated view, reducing both cost and latency.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · bq_materialized_views.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- Create a materialized view for common aggregations
+-- BigQuery auto-refreshes the MV when base table changes
+CREATE MATERIALIZED VIEW `project.analytics.mv_daily_revenue`
+AS
+SELECT  sale_date,
+        region,
+        category,
+        COUNT(*)          AS transaction_count,
+        SUM(net_revenue)  AS total_revenue,
+        SUM(cost)         AS total_cost
+FROM   `project.analytics.fact_sales`
+WHERE  sale_date &gt;= '2020-01-01'
+GROUP BY sale_date, region, category;
+
+-- Queries that match the MV pattern will be automatically routed
+-- to the pre-computed materialized view, not the full fact table
+SELECT sale_date, SUM(total_revenue)
+FROM   `project.analytics.mv_daily_revenue`
+WHERE  sale_date BETWEEN '2024-01-01' AND '2024-01-31'
+GROUP BY sale_date;</pre>
+</div>
+<h3 class="mt-16">Example 4 — Industry: Python BigQuery Client</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This Python example shows how to interact with BigQuery programmatically: estimating cost before running a query (dry run) and loading a DataFrame with partitioning and clustering configured in code.</p><ol class="wl-steps"><li>estimate_query_cost sets dry_run=True on the QueryJobConfig; BigQuery returns total_bytes_processed without executing the query, and the function converts that to a dollar estimate at $5/TB.</li><li>load_df_to_bq builds a LoadJobConfig that specifies the schema, write disposition, time partitioning by the sale_date field, and clustering by region — mirroring the DDL options from Example 1.</li><li>job.result() blocks until the load job completes, so the function only returns after the data is confirmed written to BigQuery.</li><li>The example usage at the bottom shows the intended workflow: estimate cost first, then load data, keeping both operations in the same script for auditability.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">python · bigquery_python.py</span><button class="code-copy">📋 Copy</button></div>
+<pre>from google.cloud import bigquery
+import pandas as pd
+
+client = bigquery.Client(project='my-project')
+
+# Dry run to estimate cost before executing
+def estimate_query_cost(sql: str) -&gt; float:
+    job_config = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False)
+    job = client.query(sql, job_config=job_config)
+    bytes_processed = job.total_bytes_processed
+    cost_usd = bytes_processed / 1e12 * 5.0  # $5 per TB
+    print(f'Estimated bytes: {bytes_processed/1e9:.2f} GB  Cost: ${cost_usd:.4f}')
+    return cost_usd
+
+# Load data to BigQuery from DataFrame
+def load_df_to_bq(df: pd.DataFrame, table_id: str) -&gt; None:
+    job_config = bigquery.LoadJobConfig(
+        schema=[
+            bigquery.SchemaField('sale_date', 'DATE'),
+            bigquery.SchemaField('region',    'STRING'),
+            bigquery.SchemaField('revenue',   'NUMERIC'),
+        ],
+        write_disposition='WRITE_APPEND',
+        time_partitioning=bigquery.TimePartitioning(
+            type_=bigquery.TimePartitioningType.DAY,
+            field='sale_date',
+        ),
+        clustering_fields=['region'],
+    )
+    job = client.load_table_from_dataframe(df, table_id, job_config=job_config)
+    job.result()  # wait for completion
+    print(f'Loaded {job.output_rows} rows to {table_id}')
+
+# Example usage
+sql = '''
+    SELECT region, SUM(revenue) AS total
+    FROM `my-project.analytics.fact_sales`
+    WHERE sale_date &gt;= '2024-01-01'
+    GROUP BY region
+'''
+estimate_query_cost(sql)
+df = client.query(sql).to_dataframe()
+print(df)</pre>
+</div>
+<h3 class="mt-16">Try it in your browser — Simulate BigQuery Partition Pruning in SQLite</h3><p>This console builds a small sales table and shows how filtering on a partition column (sale_date) reduces the rows a query must read — the same pruning logic BigQuery applies at petabyte scale. Because BigQuery-specific syntax like PARTITION BY on CREATE TABLE and NUMERIC types are not supported here, this console uses standard SQLite SQL to show the same idea.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE fact_sales (
+  sale_id   INTEGER PRIMARY KEY,
+  sale_date TEXT NOT NULL,
+  region    TEXT NOT NULL,
+  category  TEXT NOT NULL,
+  revenue   REAL NOT NULL
+);
+INSERT INTO fact_sales VALUES
+  (1,  '2024-01-05', 'North', 'Electronics', 320.50),
+  (2,  '2024-01-05', 'North', 'Clothing',    89.99),
+  (3,  '2024-01-05', 'South', 'Food',        45.00),
+  (4,  '2024-01-12', 'East',  'Tools',       210.75),
+  (5,  '2024-01-12', 'West',  'Electronics', 499.00),
+  (6,  '2024-01-12', 'North', 'Food',         33.20),
+  (7,  '2024-01-20', 'South', 'Clothing',    150.00),
+  (8,  '2024-01-20', 'East',  'Electronics', 275.40),
+  (9,  '2024-02-03', 'West',  'Tools',        88.60),
+  (10, '2024-02-03', 'North', 'Clothing',    120.00),
+  (11, '2024-02-14', 'South', 'Electronics', 399.99),
+  (12, '2024-02-14', 'East',  'Food',         60.10);
+
+CREATE VIEW mv_daily_revenue AS
+SELECT  sale_date,
+        region,
+        category,
+        COUNT(*)       AS transaction_count,
+        SUM(revenue)   AS total_revenue
+FROM    fact_sales
+GROUP BY sale_date, region, category;" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- 1. Full table scan: reads every row (expensive in BigQuery — no partition filter)
+SELECT region,
+       category,
+       SUM(revenue) AS total_revenue
+FROM   fact_sales
+GROUP BY region, category;
+
+-- 2. Partition filter only: limits rows to one date (BigQuery skips all other partitions)
+SELECT region,
+       category,
+       SUM(revenue) AS total_revenue
+FROM   fact_sales
+WHERE  sale_date = '2024-01-05'
+GROUP BY region, category;
+
+-- 3. Partition + cluster filter: date AND region (fewest rows read — lowest cost)
+SELECT region,
+       category,
+       SUM(revenue) AS total_revenue
+FROM   fact_sales
+WHERE  sale_date = '2024-01-05'
+  AND  region    = 'North'
+GROUP BY region, category;
+
+-- 4. Query the materialized view directly (pre-aggregated; BigQuery auto-routes matching queries here)
+SELECT sale_date,
+       SUM(total_revenue) AS daily_revenue
+FROM   mv_daily_revenue
+WHERE  sale_date BETWEEN '2024-01-01' AND '2024-01-31'
+GROUP BY sale_date
+ORDER BY sale_date;
+
+-- 5. Count rows each filter level touches to see pruning savings side by side
+SELECT 'full scan'             AS scenario, COUNT(*) AS rows_read FROM fact_sales
+UNION ALL
+SELECT 'partition filter',     COUNT(*) FROM fact_sales WHERE sale_date = '2024-01-05'
+UNION ALL
+SELECT 'partition + cluster',  COUNT(*) FROM fact_sales WHERE sale_date = '2024-01-05' AND region = 'North';</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a second partition date (2024-01-12) to the WHERE clause and observe how the row count in scenario 5 changes</li><li>Insert three new rows for a new region called 'Central' and re-run query 3 to confirm it still returns only North rows</li><li>Rewrite query 4 to filter on a single sale_date instead of a range and compare the result to query 3</li></ul></div>
+<!-- PRACTICE -->
+<div class="tab-pane" id="practice">
+<div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: Partition Design</div><p>For each table, recommend partition type and column: (a) fact_web_events (500TB, queries filter by event_date); (b) dim_customer (5GB, joins by customer_id); (c) fact_iot_readings (2TB, queries filter by device_id ranges 0-9999).</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: On-Demand vs Reservation</div><p>A team scans 50TB/day with on-demand pricing. Calculate: (a) monthly on-demand cost; (b) break-even point vs a 100-slot reservation at $0.04/slot-hr. When should they switch to reservations?</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: Cost Optimization</div><p>A colleague's query SELECT * FROM fact_sales runs every 30 minutes and costs $450/month. Rewrite it to: (a) select only needed columns; (b) add a partition filter; (c) use a materialized view for the daily aggregation. Estimate the new monthly cost.</p></div>
+</div>
+<!-- ASSIGNMENTS -->
+<div class="tab-pane" id="assignments">
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — BigQuery Sandbox Exploration</div><p>Create a free Google Cloud account. Open BigQuery sandbox. (1) Run 3 queries on the public bigquery-public-data.chicago_taxi_trips dataset; (2) Check bytes scanned for each; (3) Add a partition filter and observe the reduction; (4) Look at query execution plan in Query Details.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — MegaMart BigQuery Schema</div><p>Create the full MegaMart star schema on BigQuery: (1) Write DDL for all 5 dimension + 1 fact tables with partitioning and clustering; (2) Load sample data; (3) Write the 5 analytical queries from Day 6 Phase 7; (4) Use INFORMATION_SCHEMA to measure bytes scanned per query; (5) Add require_partition_filter to fact_sales.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Python BigQuery ETL Pipeline</div><p>Build a Python ETL that: (1) reads sales data from CSV; (2) estimates bytes before loading with dry_run; (3) loads to BigQuery with partitioning + clustering config; (4) creates a materialized view for daily aggregations; (5) runs the analytical queries and exports results to Parquet. Include cost estimation in the console output.</p></div></details>
+</div>
+<!-- QUIZ -->
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Daily Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">BigQuery charges $5 per TB scanned (on-demand). A query scans all 1TB of a non-partitioned table. You add a date partition and the same query now scans only 10GB. What is the cost reduction?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) No reduction — BigQuery charges per query, not per bytes</div>
+<div class="quiz-opt" data-correct="true">B) Before: 1TB x $5 = $5.00. After: 10GB x $5/TB = $0.05. Cost reduced by 99% ($4.95 savings per query execution).</div>
+<div class="quiz-opt" data-correct="false">C) 50% reduction because half the table is scanned</div>
+<div class="quiz-opt" data-correct="false">D) No reduction — partitioning only affects performance, not cost</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What is the order of operations in BigQuery: if a table has both partitioning and clustering, which filters data first?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Clustering first (more selective), then partitioning</div>
+<div class="quiz-opt" data-correct="true">B) Partitioning first (eliminates entire date partitions), then clustering (sorts rows within remaining partitions). Partition pruning happens before data is scanned; clustering reduces bytes within a partition.</div>
+<div class="quiz-opt" data-correct="false">C) Both happen simultaneously in parallel</div>
+<div class="quiz-opt" data-correct="false">D) Only one can apply per query — BigQuery chooses the more selective one</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What is a BigQuery slot?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) A partition of data in BigQuery storage</div>
+<div class="quiz-opt" data-correct="true">B) A virtual CPU unit of BigQuery compute. On-demand queries use shared slots from a pool. Reservations purchase dedicated slots (100 minimum) for guaranteed throughput at $0.04/slot-hr.</div>
+<div class="quiz-opt" data-correct="false">C) A unit of storage in BigQuery equivalent to 1GB</div>
+<div class="quiz-opt" data-correct="false">D) A connection slot to the BigQuery API</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">A table uses ingestion-time partitioning. How do you query data loaded yesterday?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Add WHERE loaded_date = DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY)</div>
+<div class="quiz-opt" data-correct="true">B) Use the _PARTITIONTIME pseudo-column: WHERE _PARTITIONTIME = TIMESTAMP(DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY))</div>
+<div class="quiz-opt" data-correct="false">C) Ingestion-time partitioned tables cannot be queried by load date</div>
+<div class="quiz-opt" data-correct="false">D) Use TABLE_SUFFIX: WHERE _TABLE_SUFFIX = FORMAT_DATE('%Y%m%d', DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY))</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">When should you use a BigQuery slot reservation instead of on-demand pricing?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Always — reservations are cheaper in all cases</div>
+<div class="quiz-opt" data-correct="true">B) When on-demand cost exceeds reservation cost: typically when scanning 200+ TB/month. At $5/TB x 200TB = $1,000/month vs 100 slots x $0.04/hr x 730 hrs = $2,920/month. Break-even at ~584 TB/month for 100 slots.</div>
+<div class="quiz-opt" data-correct="false">C) For all production workloads, regardless of volume</div>
+<div class="quiz-opt" data-correct="false">D) Only when using BigQuery ML features</div>
+</div>
+</div>
+<div class="quiz-actions">
+<button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+<button class="btn btn-ghost" id="quizReset">Reset</button>
+</div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<!-- ANSWERS -->
+<div class="tab-pane" id="answers">
+<div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+<div class="card mb-12"><div class="card-title">Q1 — Answer: B — 99% cost reduction</div><p>This is the killer use case for BigQuery partitioning. A 1TB table with a date partition: a query filtering on a single day scans ~2.7GB (365th of 1TB). The cost goes from $5 to ~$0.013. At 100 queries/day, the annual savings are 100 x $4.99 x 365 = $182,000+. Partitioning is the single highest-ROI optimization in BigQuery.</p></div>
+<div class="card mb-12"><div class="card-title">Q2 — Answer: B</div><p>BigQuery applies pruning top-down: first, it eliminates entire partitions (date ranges that don't match the WHERE clause are never opened). Within the remaining partitions, clustering determines the sort order of rows, further reducing bytes scanned within each micro-block. Always partition on the column with the broadest filter range (date), cluster on secondary filter columns (region, category).</p></div>
+<div class="card mb-12"><div class="card-title">Q3 — Answer: B</div><p>Slots are BigQuery's unit of compute parallelism. A query dispatched to BigQuery is broken into many sub-tasks. Each slot executes one sub-task. More slots = more parallelism = faster queries. On-demand: shared slot pool, queries compete for slots during high demand. Reservations: dedicated slots, guaranteed capacity, essential for SLA-backed production workloads.</p></div>
+<div class="card mb-12"><div class="card-title">Q4 — Answer: B</div><p>Ingestion-time partitioned tables use _PARTITIONTIME as the partition column. It's a TIMESTAMP representing the day the data was loaded, truncated to midnight UTC. Use TIMESTAMP_TRUNC in predicates: WHERE _PARTITIONTIME &gt;= TIMESTAMP('2024-01-15'). Note: _PARTITIONTIME is different from _PARTITIONDATE (which is a DATE type).</p></div>
+<div class="card mb-12"><div class="card-title">Q5 — Answer: B</div><p>Break-even calculation: 100 slots cost $0.04 x 730 hrs x 100 = $2,920/month. At $5/TB on-demand, that equals 584TB scanned per month. Below 584TB: on-demand is cheaper. Above 584TB: reservations are cheaper. Most small/medium teams scan far less than 584TB/month and should stay on on-demand. Large enterprises with consistent high volumes use reservations.</p></div>
+</div>
+<!-- INTERVIEW -->
+<div class="tab-pane" id="interview">
+<div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
+<div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>How does BigQuery billing work?</strong></p><p>On-demand: $5 per TB of data scanned. First 1TB/month free. Storage: ~$0.02/GB/month active, half for long-term. You can control cost with partitioning (scan fewer dates), clustering (scan fewer rows within partitions), materialized views, and column projection (avoid SELECT *).</p></div>
+<div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>What's the difference between partitioning and clustering in BigQuery?</strong></p><p>Partitioning divides the table into physical segments by date/range. BigQuery skips entire segments — full partition pruning, measured in TB. Clustering sorts rows within each partition by cluster columns. Reduces bytes within a partition. You should use both: partition on date (most selective for time-series), cluster on filter/group-by columns (region, category, user_id).</p></div>
+<div class="card mb-12"><div class="iq-badge adv">Advanced</div><p><strong>A BigQuery query costs $100 per run. How do you optimize it?</strong></p><p>Step 1: Examine INFORMATION_SCHEMA.JOBS_BY_PROJECT for bytes_processed. Step 2: Check if partition_filter is used — add WHERE event_date partition predicate. Step 3: Replace SELECT * with only needed columns. Step 4: Move repeated aggregation to a materialized view. Step 5: Consider using BI Engine for sub-second dashboard queries. Step 6: Use query cache — identical queries on unchanged tables are free.</p></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between partitioning and clustering in BigQuery, and which should you apply first?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Partitioning</strong> divides a table into separate physical file segments by a date, timestamp, or integer range column. When a query filters on that column, BigQuery skips entire segments — this is called partition pruning. <strong>Clustering</strong> sorts rows within each partition by one or more columns, allowing BigQuery to skip sorted blocks that do not match a filter. You always apply partitioning first because it eliminates the most data; clustering then refines within what partitioning leaves. On on-demand pricing, fewer bytes scanned means a lower bill, so both techniques directly reduce cost.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A team is spending $15,000 per month on BigQuery on-demand queries. How would you decide whether to switch to slot reservations, and what information would you need?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The break-even point for a 100-slot reservation is approximately <strong>584 TB scanned per month</strong> (100 slots × $0.04/hr × 730 hrs ≈ $2,920/month ÷ $5/TB). At $15,000/month on-demand, the team is scanning roughly 3,000 TB/month, well above break-even, so reservations would be significantly cheaper. Before switching, I would check <code>INFORMATION_SCHEMA.JOBS</code> to confirm the scan volume is consistent rather than driven by a few runaway queries, and I would also verify that the queries cannot be optimised further with better partitioning or materialized views — because fixing the query design is always cheaper than buying more slots.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Explain how BigQuery's separation of storage and compute affects query performance and cost compared to a traditional shared-nothing MPP warehouse.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>In a traditional <strong>shared-nothing MPP</strong> warehouse (such as a fixed Redshift cluster), storage and compute are co-located on each node. Scaling compute means adding nodes that also carry storage, and the cluster sits idle — still costing money — when no queries run. BigQuery stores all data in <strong>Capacitor files on Colossus</strong>, Google's distributed filesystem, completely separate from the Dremel compute layer. This means BigQuery can allocate thousands of slots to a single query without moving data, then release those slots immediately after. You pay only for bytes scanned (on-demand) or reserved slot-hours, never for idle compute. The trade-off is that network bandwidth between storage and compute becomes a bottleneck at extreme scale, which is why <strong>partition and cluster pruning</strong> — reducing bytes transferred from storage to compute — is the primary performance and cost optimisation lever in BigQuery.</p></div></div></div>
+<!-- MISTAKES -->
+<div class="tab-pane" id="mistakes">
+<div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 1: No partition filter on large tables</div><p>A production pipeline that SELECT * from a 500TB table costs $2,500 per run. Always add REQUIRE PARTITION FILTER = TRUE to force callers to include a date filter.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 2: Clustering on a column with low cardinality</div><p>Clustering on a boolean (is_premium: True/False) provides almost no benefit — only 2 clusters. Cluster on high-cardinality columns (region, category, user_id) where rows of the same value cluster together efficiently.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 3: Using wildcards without a shard filter</div><p>BigQuery supports wildcard tables (table_*). SELECT * FROM `project.dataset.events_*` without a _TABLE_SUFFIX filter scans all wildcard tables. Always add WHERE _TABLE_SUFFIX = '20240115' or similar.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Mistake 4: Forgetting that DML counts as bytes scanned</div><p>BigQuery UPDATE and DELETE statements scan the entire table (they can't use partition/cluster pruning in the same way). For large tables, use INSERT INTO new table + DROP + RENAME pattern instead of DML updates when replacing large amounts of data.</p></div></details>
+</div>
+<!-- SUMMARY -->
+<div class="tab-pane" id="summary">
+<div class="section-heading"><span class="icon">📋</span>Summary</div>
+<div class="card">
+<ul style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+<li>BigQuery: serverless, no cluster management. Dremel engine. Capacitor columnar storage.</li>
+<li>Partitioning: physical file segments by date/range. Full partition pruning. Biggest cost lever.</li>
+<li>Clustering: sort rows within partitions by column. Further reduces bytes within partitions.</li>
+<li>On-demand: $5/TB scanned. Best for low-medium volume. Reservations: $0.04/slot-hr, break-even ~584TB/month.</li>
+<li>Avoid SELECT *, always add partition filters, use materialized views for repeated aggregations.</li>
+<li>Dry run estimates bytes before executing. Query cache is free for unchanged tables.</li>
+</ul>
+</div>
+</div>
+<!-- CHEATSHEET -->
+<div class="tab-pane" id="cheatsheet">
+<div class="section-heading"><span class="icon">📄</span>BigQuery Cheat Sheet</div>
+<div class="grid-2">
+<div class="card"><div class="card-title">Partitioning DDL</div><pre style="font-size:.78rem">CREATE TABLE t (...)
+PARTITION BY sale_date
+CLUSTER BY region, category
+OPTIONS (
+  require_partition_filter = TRUE,
+  partition_expiration_days = 1825
+)</pre></div>
+<div class="card"><div class="card-title">On-Demand Cost</div><pre style="font-size:.78rem">$5 per TB scanned
+First 1TB/month: FREE
+1GB = $0.005
+100GB query = $0.50
+1TB query = $5.00
+Storage: ~$0.02/GB/month</pre></div>
+<div class="card"><div class="card-title">Optimization Checklist</div><pre style="font-size:.78rem">1. Partition by date column
+2. Cluster by filter/GROUP BY columns
+3. SELECT only needed columns
+4. Add partition filter in WHERE
+5. Use materialized views for repeating aggs
+6. Dry run to estimate cost
+7. Use query cache (free for unchanged data)</pre></div>
+<div class="card"><div class="card-title">Ingestion-Time Partition</div><pre style="font-size:.78rem">-- Filter by load date:
+WHERE _PARTITIONTIME = TIMESTAMP('2024-01-15')
+-- Yesterday:
+WHERE _PARTITIONTIME =
+  TIMESTAMP(DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY))</pre></div>
+</div>
+</div>
+<!-- FLASHCARDS -->
+<div class="tab-pane" id="flashcards">
+<div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+<p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+<div class="flashcard-area">
+<div class="flashcard-wrap">
+<div id="flashcardArea"></div>
+</div>
+<div class="fc-nav">
+<button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button>
+<span class="fc-counter" id="fcCounter">1 / 6</span>
+<button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button>
+</div>
+<div class="fc-actions">
+<button class="btn btn-ghost btn-sm btn-known" id="fcKnown">✓ Known</button>
+<button class="btn btn-ghost btn-sm btn-review" id="fcReview">↻ Review Again</button>
+</div>
+</div>
+</div>
+<div class="day-nav">
+<a class="btn btn-ghost prev-btn" href="day-02.html">← Day 2: Snowflake Architecture</a>
+<a class="btn btn-primary next-btn" href="day-04.html">Day 4: Redshift Architecture →</a>
+</div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [
+  {q:'BigQuery billing model?', a:'On-demand: $5 per TB scanned. First 1TB/month free. Reservations: $0.04/slot-hr, 100-slot minimum. Break-even ~584 TB/month.'},
+  {q:'What does BigQuery partitioning do?', a:'Divides table into physical file segments by date/range. Queries with a partition filter skip entire segments. Biggest single cost lever.'},
+  {q:'What does BigQuery clustering do?', a:'Sorts rows within each partition by cluster columns (up to 4). Reduces bytes scanned within a partition. Works after partition pruning.'},
+  {q:'What is a BigQuery slot?', a:'Virtual CPU unit of compute. On-demand uses shared slot pool. Reservations = dedicated slots for consistent throughput.'},
+  {q:'How do you query ingestion-time partitioned tables?', a:'Use _PARTITIONTIME pseudo-column: WHERE _PARTITIONTIME = TIMESTAMP(\'2024-01-15\')'},
+  {q:'Top 3 BigQuery cost optimizations?', a:'1. Add partition filter (biggest impact). 2. SELECT only needed columns. 3. Use materialized views for repeated aggregations.'},
+];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/sqlrunner.js?v=2"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-08';</script>
+</body>
+</html>

@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 19 Day 6 — Mini Project: Provision a Data Platform | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 19 — Terraform</a><span class="sep">›</span><span class="current">Day 6</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-06" data-phase="phase-19" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 6 of 6</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 6 — Mini Project: Provision a Data Platform</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Build S3/ADLS + compute cluster + Airflow + IAM with reusable Terraform modules</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+<button class="tab-btn" data-tab="resources">📚 Resources</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A data platform has many moving parts — storage buckets, compute clusters, IAM roles, and networking — and managing them by hand across dev and prod environments leads to drift, mistakes, and hours of debugging. This lesson shows you how to wire those parts together as reusable Terraform modules so the whole platform can be built, changed, and torn down reliably.</p><p class="wl-bigidea"><strong>Big idea:</strong> Compose a full data platform from tested, reusable Terraform modules.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a multi-module Terraform project layout</strong>Splitting a platform into focused modules keeps each piece small, testable, and reusable across environments.</div></div>
+<div class="obj-item"><span class="obj-icon">🪣</span><div class="obj-text"><strong>Build storage and compute modules with outputs</strong>Encapsulating S3 buckets and cluster config in modules lets you swap cloud providers or sizes without touching the root config.</div></div>
+<div class="obj-item"><span class="obj-icon">🔐</span><div class="obj-text"><strong>Apply least-privilege IAM policies per role</strong>Granting only the permissions each service needs limits the blast radius when credentials are compromised.</div></div>
+<div class="obj-item"><span class="obj-icon">🌍</span><div class="obj-text"><strong>Separate dev and prod with workspaces and tfvars</strong>Environment separation ensures a change tested in dev never silently affects production resources.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🏗️ Why Split Infrastructure Into Modules</div>
+<p>A module is a folder of .tf files that manages one logical piece of infrastructure, keeping related resources together and separate from everything else.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre># root main.tf calling a child module
+module "module_name" {
+  source = "./modules/module_name" # path to module folder
+
+  input_variable = var.some_value  # pass values in
+}</pre></div>
+<ul class="wl-points"><li><strong>Root module</strong> is your top-level <code>main.tf</code>; it calls child modules and wires their outputs together.</li><li><strong>Child modules</strong> each manage one service boundary — network, storage, compute, IAM, database, or monitoring.</li><li><strong>Inputs and outputs</strong> give each module a fixed interface; internal changes do not affect other modules.</li><li><strong>Independent testing</strong> is possible because each module is deployable on its own before wiring into the root.</li><li><strong>Isolated changes</strong> mean resizing a compute cluster only touches the compute module; storage and IAM are unaffected.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of modules like LEGO bricks: each has fixed connectors so you combine them freely without redesigning each one. The analogy breaks down because LEGO bricks are identical — your modules will differ in complexity and have their own internal state.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📁 Standard Project Layout and Composition</div>
+<p>A multi-module project uses a <code>modules/</code> directory where each subfolder owns one concern, and the root wires them together.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">text · syntax</span><button class="code-copy">📋 Copy</button></div><pre>project-root/
+├── main.tf              # root module — calls all child modules
+├── variables.tf
+├── outputs.tf
+└── modules/
+    ├── network/         # one subfolder per service boundary
+    │   ├── main.tf
+    │   ├── variables.tf
+    │   └── outputs.tf
+    ├── storage/
+    ├── compute/
+    ├── iam/
+    └── database/</pre></div>
+<ul class="wl-points"><li><strong>Each subfolder</strong> contains <code>main.tf</code>, <code>variables.tf</code>, and <code>outputs.tf</code> — nothing more is required.</li><li><strong>Composition pattern</strong> means complex infrastructure is built from small, well-understood, individually testable pieces.</li><li><strong>Cross-module wiring</strong> passes one module's output as another's input — for example, <code>module.network.vpc_id</code> feeds the database module.</li><li><strong>One module per service boundary</strong> is a reliable rule of thumb for deciding how to split responsibilities.</li></ul>
+</div>
+<div class="section-block">
+<div class="section-heading">🌍 Environment Separation: Dev vs Prod</div>
+<p>You reuse the same module code for every environment and change only the values passed in, keeping dev and prod safely isolated.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Option 1 — workspace-based isolation
+terraform workspace new dev
+terraform apply                          # state stored under 'dev' workspace
+
+# Option 2 — var-file-based isolation
+terraform apply -var-file=environments/prod.tfvars  # pass prod values</pre></div>
+<ul class="wl-points"><li><strong>Workspaces</strong> create an isolated state file per environment; read <code>terraform.workspace</code> inside config to branch on environment name.</li><li><strong>Directory-based environments</strong> use separate <code>environments/dev.tfvars</code> and <code>environments/prod.tfvars</code> files with different instance sizes and flags.</li><li><strong>No cross-environment risk</strong> — a dev apply with <code>db.t3.micro</code> never touches the prod <code>db.r6g.xlarge</code> database.</li><li><strong>Pin provider and module versions</strong> so a future provider release does not silently change behaviour in production.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Approach</th><th>How it works</th><th>State isolation</th><th>Example command</th></tr><tr><td>Workspaces</td><td>One state file per named workspace</td><td>Built-in per workspace</td><td><code>terraform workspace new prod</code></td></tr><tr><td>Var files</td><td>Same workspace, different <code>.tfvars</code> file</td><td>Shared state, values differ</td><td><code>terraform apply -var-file=environments/prod.tfvars</code></td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Always tag every resource with <code>Environment</code>, <code>Project</code>, <code>Team</code>, and <code>ManagedBy</code>. Tags are your only way to attribute cloud costs and find orphaned resources later.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔐 IAM and Least-Privilege Access</div>
+<p>IAM (Identity and Access Management) controls which services and users can do what; least-privilege means each role gets only the permissions it actually needs.</p>
+<ul class="wl-points"><li><strong>Ingestion role</strong> can write to the raw bucket only — no access to processed or curated layers.</li><li><strong>Processing role</strong> can read raw data and write to the processed layer — nothing else.</li><li><strong>Read-only analyst role</strong> can query curated data but cannot modify any bucket or table.</li><li><strong>Centralised <code>iam/</code> module</strong> means all permissions are audited and updated in one place.</li><li><strong>Separate roles per function</strong> limit blast radius — a compromised role cannot escalate to full account control.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Role</th><th>Allowed actions</th><th>Resource scope</th></tr><tr><td>Ingestion role</td><td>Write only</td><td>Raw S3 bucket</td></tr><tr><td>Processing role</td><td>Read + Write</td><td>Raw (read) and Processed (write) buckets</td></tr><tr><td>Analyst role</td><td>Read only</td><td>Curated data layer</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never attach <code>AdministratorAccess</code> to a service role. If those credentials leak, an attacker controls your entire account. Grant the narrowest set of actions on the narrowest set of resources.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗄️ Remote State, Locking, and CI/CD</div>
+<p>Remote state stores your <code>terraform.tfstate</code> in a shared location so every team member and pipeline sees the same view of deployed infrastructure.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre># backend.tf — store state remotely with locking
+terraform {
+  backend "s3" {
+    bucket         = "tf-state-bucket-name"  # S3 bucket for state file
+    key            = "project/terraform.tfstate"
+    region         = "us-east-1"             # example; use your actual AWS region
+    dynamodb_table = "tf-lock-table-name"    # DynamoDB table for state locking
+    encrypt        = true
+  }
+}</pre></div>
+<ul class="wl-points"><li><strong>Remote state</strong> on S3 (AWS) or Azure Blob replaces the local <code>terraform.tfstate</code> file so the whole team shares one source of truth.</li><li><strong>State locking</strong> via DynamoDB prevents two simultaneous applies from corrupting the state file; always enable it in production.</li><li><strong>Plan on PR</strong> — CI runs <code>terraform plan</code> and posts the diff as a pull-request comment for review.</li><li><strong>Apply on merge</strong> — after approval, CI runs <code>terraform apply</code> using a service account with minimal permissions.</li><li><strong>No local applies</strong> in production — credentials stay in the CI system and every change has a review trail.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>CI/CD stage</th><th>Action</th><th>Who triggers it</th></tr><tr><td>Pull request opened</td><td><code>terraform plan</code> — diff posted as comment</td><td>Automated CI</td></tr><tr><td>Pull request approved</td><td>Human reviews the plan diff</td><td>Team reviewer</td></tr><tr><td>Merge to main</td><td><code>terraform apply</code> via service account</td><td>Automated CI</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never run <code>terraform apply</code> from a local machine against production. Local state and credentials are hard to audit, easy to lose, and bypass the review trail that protects your team.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Root module</dt><dd>The top-level Terraform directory that calls child modules and wires their inputs and outputs together.</dd><dt>Child module</dt><dd>A reusable folder of Terraform files managing one logical piece of infrastructure, called from the root module.</dd><dt>Module composition</dt><dd>Passing outputs from one module as inputs to another so complex infrastructure is built from small, tested pieces.</dd><dt>Remote state</dt><dd>A state file stored in shared cloud storage (S3, Blob) so all team members and CI pipelines see the same infrastructure view.</dd><dt>State locking</dt><dd>A mechanism (e.g. DynamoDB) that prevents two Terraform applies from running simultaneously and corrupting the state file.</dd><dt>Least-privilege principle</dt><dd>Granting each IAM role only the exact permissions it needs, nothing more, to limit damage if credentials are compromised.</dd><dt>tfvars file</dt><dd>A file of variable values (e.g. dev.tfvars, prod.tfvars) passed to Terraform at apply time to configure an environment.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgf105c5t dgf105c5d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgf105c5t">Data Platform Module Flow</title><desc id="dgf105c5d">The root module composes four child modules; outputs flow left to right so each layer depends on the one before it.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">network/</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">VPC, subnets, sec</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">groups</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">storage/</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">S3</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">raw/processed/curated</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">compute/</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">EMR/Databricks</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">cluster</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">iam/</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Roles, least-priv</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">policies</text></g></svg><figcaption><strong>Data Platform Module Flow.</strong> The root module composes four child modules; outputs flow left to right so each layer depends on the one before it.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────────── Data Platform Architecture (Terraform) ────────────┐
+│                                                                 │
+│  ┌─── modules/ ─────────────────────────────────────────────┐  │
+│  │                                                           │  │
+│  │  ┌──────────┐   ┌──────────────┐   ┌───────────────┐    │  │
+│  │  │ network/ │──▶│  storage/    │──▶│  compute/     │    │  │
+│  │  │ VPC      │   │  S3 buckets  │   │  EMR/Glue    │    │  │
+│  │  │ Subnets  │   │  raw/proc/   │   │  Spark jobs  │    │  │
+│  │  │ SecGrps  │   │  archive     │   │              │    │  │
+│  │  └──────────┘   └──────────────┘   └───────────────┘    │  │
+│  │       │                                    │              │  │
+│  │       ▼                                    ▼              │  │
+│  │  ┌──────────┐   ┌──────────────┐   ┌───────────────┐    │  │
+│  │  │ iam/     │   │  database/   │   │  monitoring/  │    │  │
+│  │  │ Roles    │   │  RDS Postgres│   │  CloudWatch   │    │  │
+│  │  │ Policies │   │  Redshift    │   │  Alarms       │    │  │
+│  │  └──────────┘   └──────────────┘   └───────────────┘    │  │
+│  └───────────────────────────────────────────────────────────┘  │
+│                                                                 │
+│  Environments: dev (t3.micro) → staging → prod (r6g.xlarge)   │
+│  State: S3 backend + DynamoDB locking per environment          │
+│  CI/CD: Plan on PR, Apply on merge to main                    │
+└─────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does the root module pass <code>module.network.vpc_id</code> into the database module instead of hardcoding the VPC ID?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Because the VPC ID is created at apply time and is different in every environment. Reading it from the network module's output keeps the config dynamic and correct across dev, staging, and prod without any manual edits.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This root <code>main.tf</code> shows how a single file composes the entire platform by calling child modules and sharing a remote backend. It demonstrates the pattern every data engineer needs to understand before writing any module code.</p><ol class="wl-steps"><li>The <code>terraform</code> block pins the minimum version and configures an S3 remote backend with DynamoDB locking and encryption enabled.</li><li>A <code>locals</code> block reads <code>terraform.workspace</code> to get the current environment name and builds a <code>common_tags</code> map that every module will attach to its resources.</li><li>Each <code>module</code> block calls a child module by path, passes the environment and tags, and supplies module-specific variables such as bucket definitions or database instance class.</li><li>The database module receives <code>module.network.vpc_id</code> and <code>module.network.private_subnet_ids</code> as inputs — this is module composition: outputs from one module become inputs to another.</li></ol></div><div class="code-block"><div class="code-header"><span>Project Root — Main Config</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># main.tf — Data Platform Root
+terraform {
+  required_version = "&gt;= 1.5"
+  backend "s3" {
+    bucket         = "data-platform-terraform-state"
+    key            = "platform/terraform.tfstate"
+    region         = "us-east-1"
+    dynamodb_table = "terraform-locks"
+    encrypt        = true
+  }
+}
+
+locals {
+  environment = terraform.workspace
+  common_tags = {
+    Project     = "data-platform"
+    Environment = local.environment
+    ManagedBy   = "terraform"
+    Team        = "data-engineering"
+  }
+}
+
+# Network module
+module "network" {
+  source      = "./modules/network"
+  environment = local.environment
+  vpc_cidr    = var.vpc_cidr
+  azs         = var.availability_zones
+  tags        = local.common_tags
+}
+
+# Storage module (data lake buckets)
+module "storage" {
+  source      = "./modules/storage"
+  environment = local.environment
+  buckets = {
+    raw       = { versioning = true, lifecycle_days = 0 }
+    processed = { versioning = true, lifecycle_days = 90 }
+    curated   = { versioning = true, lifecycle_days = 365 }
+  }
+  tags = local.common_tags
+}
+
+# Database module
+module "database" {
+  source          = "./modules/database"
+  environment     = local.environment
+  vpc_id          = module.network.vpc_id
+  subnet_ids      = module.network.private_subnet_ids
+  instance_class  = var.db_instance_class
+  engine_version  = "15.4"
+  tags            = local.common_tags
+}</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> The network module shows how to write a self-contained, reusable module with dynamic resource creation and environment-aware rules. Understanding it helps you build any other module in the same pattern.</p><ol class="wl-steps"><li>The VPC resource uses <code>var.vpc_cidr</code> and <code>var.tags</code> so the same module works for both dev (<code>10.0.0.0/16</code>) and prod (<code>10.1.0.0/16</code>) without code changes.</li><li>The <code>for_each</code> on <code>aws_subnet.private</code> iterates over the availability zones list, creating one subnet per AZ and computing a unique CIDR block with <code>cidrsubnet</code>.</li><li>The security group uses a <code>dynamic</code> block to add a PostgreSQL ingress rule only in non-prod environments, showing how to branch on environment inside a module.</li><li>The <code>outputs.tf</code> block exports <code>vpc_id</code>, <code>private_subnet_ids</code>, and <code>security_group_id</code> so the root module can pass them to downstream modules like database and compute.</li></ol></div><div class="code-block"><div class="code-header"><span>Network Module</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># modules/network/main.tf
+resource "aws_vpc" "main" {
+  cidr_block           = var.vpc_cidr
+  enable_dns_hostnames = true
+  tags = merge(var.tags, { Name = "${var.environment}-data-vpc" })
+}
+
+resource "aws_subnet" "private" {
+  for_each          = { for idx, az in var.azs : az =&gt; idx }
+  vpc_id            = aws_vpc.main.id
+  cidr_block        = cidrsubnet(var.vpc_cidr, 8, each.value)
+  availability_zone = each.key
+  tags = merge(var.tags, { Name = "${var.environment}-private-${each.key}" })
+}
+
+resource "aws_security_group" "data_services" {
+  name   = "${var.environment}-data-services-sg"
+  vpc_id = aws_vpc.main.id
+
+  dynamic "ingress" {
+    for_each = var.environment == "prod" ? [] : [1]
+    content {
+      from_port   = 5432
+      to_port     = 5432
+      protocol    = "tcp"
+      cidr_blocks = [var.vpc_cidr]
+    }
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+# modules/network/outputs.tf
+output "vpc_id" { value = aws_vpc.main.id }
+output "private_subnet_ids" { value = [for s in aws_subnet.private : s.id] }
+output "security_group_id" { value = aws_security_group.data_services.id }</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> The tfvars files and CI/CD snippets show the complete environment-separation workflow — the same module code, different values, automated safely through a pipeline.</p><ol class="wl-steps"><li><code>dev.tfvars</code> uses a small instance class and disables monitoring; <code>prod.tfvars</code> uses a larger instance, three AZs, and enables monitoring — the module code is identical for both.</li><li>The GitHub Actions comments show the two-step CI pattern: <code>terraform plan</code> runs on every pull request so reviewers see exactly what will change before approving.</li><li>On merge to main, <code>terraform apply -auto-approve</code> runs with the correct var-file, ensuring applies only happen after review and never from a developer's local machine.</li><li>The Makefile targets (<code>make plan ENV=dev</code>) wrap the full command so developers run one short command locally without memorising long flag combinations.</li></ol></div><div class="code-block"><div class="code-header"><span>Environment Variables &amp; CI/CD</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># environments/dev.tfvars
+vpc_cidr            = "10.0.0.0/16"
+availability_zones  = ["us-east-1a", "us-east-1b"]
+db_instance_class   = "db.t3.micro"
+enable_monitoring   = false
+
+# environments/prod.tfvars
+vpc_cidr            = "10.1.0.0/16"
+availability_zones  = ["us-east-1a", "us-east-1b", "us-east-1c"]
+db_instance_class   = "db.r6g.xlarge"
+enable_monitoring   = true
+
+# GitHub Actions CI/CD (.github/workflows/terraform.yml)
+# On PR: terraform plan -var-file=environments/${ENV}.tfvars
+# On merge: terraform apply -auto-approve -var-file=environments/${ENV}.tfvars
+
+# Makefile for local development
+# make plan ENV=dev
+# make apply ENV=prod
+# make destroy ENV=dev</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Terraform Module Composition</h3><p>This simulation models how a Terraform root module composes child modules by resolving outputs and passing them as inputs. It is not real Terraform — it is a Python model of the dependency and tagging logic. Change the ENV variable at the top to 'prod' to see how resource sizes and subnet counts change.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Terraform multi-module data platform composition
+# Standard library only. Change ENV to 'prod' to see prod config.
+import json
+
+ENV = 'dev'  # &lt;-- change to 'prod' to experiment
+
+# --- tfvars per environment (mirrors dev.tfvars / prod.tfvars) ---
+TFVARS = {
+    'dev':  {'vpc_cidr': '10.0.0.0/16', 'azs': ['us-east-1a', 'us-east-1b'],
+             'db_class': 'db.t3.micro',  'monitoring': False},
+    'prod': {'vpc_cidr': '10.1.0.0/16', 'azs': ['us-east-1a', 'us-east-1b', 'us-east-1c'],
+             'db_class': 'db.r6g.xlarge', 'monitoring': True},
+}
+
+vars = TFVARS[ENV]
+
+common_tags = {
+    'Project': 'data-platform', 'Environment': ENV,
+    'ManagedBy': 'terraform',   'Team': 'data-engineering',
+}
+
+# --- network module ---
+def module_network(vpc_cidr, azs, tags):
+    subnets = [f"subnet-{az[-2:].replace('-','')}-{i}" for i, az in enumerate(azs)]
+    return {
+        'vpc_id': f"vpc-{ENV}-001",
+        'private_subnet_ids': subnets,
+        'security_group_id': f"sg-{ENV}-data",
+        'resources_created': ['aws_vpc', f"{len(azs)}x aws_subnet", 'aws_security_group'],
+    }
+
+# --- storage module ---
+def module_storage(environment, tags):
+    buckets = ['raw', 'processed', 'curated']
+    return {
+        'bucket_names': [f"{environment}-data-lake-{b}" for b in buckets],
+        'resources_created': [f"aws_s3_bucket ({b})" for b in buckets],
+    }
+
+# --- iam module (least-privilege) ---
+def module_iam(environment, bucket_names, tags):
+    roles = {
+        'ingestion':  {'actions': ['s3:PutObject'],        'resource': bucket_names[0]},
+        'processing': {'actions': ['s3:GetObject','s3:PutObject'], 'resource': bucket_names[1]},
+        'analyst':    {'actions': ['s3:GetObject'],        'resource': bucket_names[2]},
+    }
+    return {'roles': roles, 'resources_created': [f"aws_iam_role ({r})" for r in roles]}
+
+# --- root composition ---
+net  = module_network(vars['vpc_cidr'], vars['azs'], common_tags)
+stor = module_storage(ENV, common_tags)
+iam  = module_iam(ENV, stor['bucket_names'], common_tags)
+
+print(f"=== Terraform Plan Simulation  [workspace: {ENV}] ===")
+print(f"\n[network module]")
+for r in net['resources_created']:  print(f"  + {r}")
+print(f"  vpc_id output  -&gt; {net['vpc_id']}")
+print(f"  subnets output -&gt; {net['private_subnet_ids']}")
+
+print(f"\n[storage module]")
+for r in stor['resources_created']: print(f"  + {r}")
+print(f"  bucket_names output -&gt; {stor['bucket_names']}")
+
+print(f"\n[iam module — least-privilege]")
+for r in iam['resources_created']:  print(f"  + {r}")
+for role, policy in iam['roles'].items():
+    print(f"  {role:12s}: {policy['actions']} on {policy['resource']}")
+
+print(f"\n[common_tags applied to all resources]")
+print(json.dumps(common_tags, indent=2))
+print(f"\n[db instance class for {ENV}]: {vars['db_class']}")
+print(f"[monitoring enabled]: {vars['monitoring']}")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a 'staging' environment to TFVARS and set ENV to 'staging' to see a third configuration.</li><li>Add 'archive' to the buckets list in module_storage and observe a fourth S3 bucket appear.</li><li>Add a 'compliance' tag inside common_tags and watch it print under every environment's tag block.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Bootstrap the Project</div><p>Create the project skeleton: root main.tf, variables.tf, outputs.tf, modules/ directory with network/, storage/, database/ subfolders. Add backend config. Run init and verify structure.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Build Network Module</div><p>Implement the network module: VPC, 2 private subnets, security group with dynamic ingress rules. Test independently with a temporary root config. Verify with <code>terraform graph</code>.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Deploy Multi-Environment</div><p>Create dev and prod workspaces. Apply with respective .tfvars. Verify resources differ between environments (instance sizes, subnet counts). Document the deployment runbook.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Teardown &amp; Cleanup</div><p>Practice controlled teardown: destroy dev first, then staging. Verify all resources removed. Test partial destroy with <code>-target</code>. Document the decommission procedure for the data platform.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Complete Data Platform</div><p>Build the full data platform with all modules: network, storage (S3 data lake), database (RDS), compute (EMR or Glue), IAM roles, and monitoring (CloudWatch alarms). Deploy to dev workspace and document architecture.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: CI/CD Pipeline</div><p>Create a GitHub Actions workflow that: runs fmt check, validate, tflint, tfsec on PR; runs plan and posts output as PR comment; applies on merge to main. Test the full PR → deploy cycle.</p></div><div class="card mb-12"><div class="card-title">Assignment 3: Documentation &amp; Handoff</div><p>Write a complete project README: architecture diagram, module descriptions, deployment instructions, troubleshooting guide, and onboarding checklist for new team members. Include terraform-docs auto-generated API reference.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">A data platform Terraform project should:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Be one giant file</div><div class="quiz-opt" data-correct="true">B) Use separate modules for storage, compute, IAM, and orchestration</div><div class="quiz-opt" data-correct="false">C) Skip state management</div><div class="quiz-opt" data-correct="false">D) Hardcode all values</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Remote state for this project ensures:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Faster applies</div><div class="quiz-opt" data-correct="true">B) Team collaboration and CI/CD access to infrastructure state</div><div class="quiz-opt" data-correct="false">C) More resources</div><div class="quiz-opt" data-correct="false">D) Better syntax</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">IAM module should follow:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Full admin access</div><div class="quiz-opt" data-correct="true">B) Least-privilege principle — only permissions needed for each role</div><div class="quiz-opt" data-correct="false">C) No permissions</div><div class="quiz-opt" data-correct="false">D) Same role for all</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Environment separation is achieved via:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Copying code</div><div class="quiz-opt" data-correct="true">B) Workspaces or separate tfvars files with the same module code</div><div class="quiz-opt" data-correct="false">C) Different providers</div><div class="quiz-opt" data-correct="false">D) Manual changes</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">All resources should be:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Unnamed</div><div class="quiz-opt" data-correct="true">B) Tagged with environment, project, team, and purpose for cost tracking</div><div class="quiz-opt" data-correct="false">C) Untagged</div><div class="quiz-opt" data-correct="false">D) Randomly named</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: A data platform Terraform project should:</div><div class="answer-correct">✅ B) Use separate modules for storage, compute, IAM, and orchestration</div><div class="answer-explain">Separate modules for storage, compute, IAM, and orchestration keep each concern isolated, testable, and reusable — a single giant file makes every apply risky and impossible to review. Hardcoding values (option D) is the opposite of the reusable, environment-aware approach modules enable.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Remote state for this project ensures:</div><div class="answer-correct">✅ B) Team collaboration and CI/CD access to infrastructure state</div><div class="answer-explain">Remote state stores the state file in a shared location (S3 or Blob) so every team member and every CI/CD pipeline reads the same view of deployed infrastructure. It does not make applies faster (option A) — state locking can actually add a small delay.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: IAM module should follow:</div><div class="answer-correct">✅ B) Least-privilege principle — only permissions needed for each role</div><div class="answer-explain">The least-privilege principle means each IAM role receives only the permissions it needs for its specific job — an ingestion role writes to raw, an analyst role reads curated. Full admin access (option A) means a single leaked credential can destroy the entire account.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Environment separation is achieved via:</div><div class="answer-correct">✅ B) Workspaces or separate tfvars files with the same module code</div><div class="answer-explain">Workspaces or separate tfvars files let you run the same module code with different variable values (instance sizes, AZ counts) per environment. Copying code (option A) creates drift — a fix in one copy is never applied to the others.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: All resources should be:</div><div class="answer-correct">✅ B) Tagged with environment, project, team, and purpose for cost tracking</div><div class="answer-explain">Tagging every resource with environment, project, team, and purpose is the only reliable way to attribute cloud costs, find orphaned resources, and enforce governance policies. Unnamed or randomly named resources (options A and D) make cost allocation and incident response nearly impossible.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the purpose of splitting a Terraform data platform into multiple modules?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Modules keep each piece of infrastructure <strong>isolated, testable, and reusable</strong>. A <code>storage/</code> module manages only S3 buckets; a <code>compute/</code> module manages only the cluster. This means a change to compute does not risk touching storage, and the same module can be reused across dev and prod by passing different variable values.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you share information between Terraform modules — for example, passing a VPC ID from the network module to the database module?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Each module declares <strong>outputs</strong> in its <code>outputs.tf</code> file. The root module reads those outputs using the syntax <code>module.network.vpc_id</code> and passes the value as an input variable to the next module. This <strong>module composition</strong> pattern keeps modules decoupled — the database module does not know how the VPC was created, only that it receives a valid ID.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A colleague suggests using one shared Terraform state file for the entire data platform. What are the risks, and how would you structure state instead?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A single state file means every <code>terraform apply</code> locks and potentially modifies all resources — a mistake in the compute config can trigger a plan that touches the production database. The safer pattern is <strong>state isolation by layer</strong>: separate state files for network, storage, compute, and IAM. Cross-layer references use <code>terraform_remote_state</code> data sources to read outputs from another layer's state without managing those resources directly. This limits the <strong>blast radius</strong> of any single apply.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Single state file for entire platform</div><p>One massive state file means every apply risks all resources. Split by service/layer: network state, database state, compute state. Smaller blast radius = safer deployments. Use terraform_remote_state for cross-references.</p></div><div class="card mb-12"><div class="card-title">🚫 No CI/CD — applying from local machines</div><p>Manual applies from laptops bypass review, create inconsistency, and risk credentials exposure. Implement plan-on-PR + apply-on-merge. Use service accounts with minimal permissions for the CI runner.</p></div><div class="card mb-12"><div class="card-title">🚫 Skipping security scanning</div><p>Terraform configs can create open security groups, unencrypted storage, or public buckets. Run tfsec/Checkov in CI as a required check. Block merges that introduce security violations.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Not documenting modules and project structure</div><p>Six months later, nobody remembers what each module does or how to deploy. Use terraform-docs for auto-generated docs, maintain a README with architecture diagrams, and document the deployment runbook.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">A production Terraform project uses modules (network/storage/compute/database), remote state, and per-environment variables</li><li class="obj-item">Module composition enables building complex platforms from tested, reusable components with clear interfaces</li><li class="obj-item">Environment separation via workspaces or directories ensures dev changes never affect production</li><li class="obj-item">CI/CD pipelines automate plan-on-PR and apply-on-merge — preventing manual errors and enforcing review</li><li class="obj-item">Security scanning (tfsec, Checkov) and linting (tflint) in CI catch misconfigurations before they reach production</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / Pattern</th><th>Description</th></tr><tr><td>terraform workspace new env</td><td>Create new isolated environment</td></tr><tr><td>terraform apply -var-file=x.tfvars</td><td>Apply with environment-specific vars</td></tr><tr><td>terraform plan -out=plan.tfplan</td><td>Save plan for later apply</td></tr><tr><td>terraform apply plan.tfplan</td><td>Apply exact saved plan</td></tr><tr><td>terraform apply -target=module.x</td><td>Apply only specific module</td></tr><tr><td>terraform-docs markdown .</td><td>Auto-generate module docs</td></tr><tr><td>tflint --init &amp;&amp; tflint</td><td>Lint Terraform code</td></tr><tr><td>tfsec .</td><td>Scan for security issues</td></tr><tr><td>terraform fmt -recursive</td><td>Format all files recursively</td></tr><tr><td>terraform validate</td><td>Check syntax and consistency</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Root: main.tf + variables.tf + outputs.tf + backend.tf + environments/*.tfvars. Modules: modules/name/(main+variables+outputs+README). State: remote per environment." data-front="What is the recommended project structure?"></div>
+<div class="fc-item" data-back="Never in .tf files or tfvars committed to Git. Use: environment variables (TF_VAR_), CI/CD secrets, AWS Secrets Manager data source, or HashiCorp Vault provider. Mark outputs as sensitive." data-front="How do you handle secrets in Terraform?"></div>
+<div class="fc-item" data-back="Applies only specific resources/modules: terraform apply -target=module.network. Use for debugging or partial deploys. Avoid in production — can create inconsistent state." data-front="What does -target do and when to use it?"></div>
+<div class="fc-item" data-back="PR: fmt check → validate → tflint → tfsec → plan (post as comment). Merge to main: apply -auto-approve. Use separate workspaces/backends per environment. Require approval for prod." data-front="How should CI/CD integrate with Terraform?"></div>
+<div class="fc-item" data-back="Tool that auto-generates documentation from your Terraform files: inputs table, outputs table, resources list, module requirements. Run: terraform-docs markdown . &gt; README.md" data-front="What is terraform-docs?"></div>
+<div class="fc-item" data-back="Static security scanner for Terraform. Checks for: public S3 buckets, unencrypted storage, open security groups, missing logging, etc. Run in CI to catch security issues before apply." data-front="What is tfsec?"></div>
+<div class="fc-item" data-back="Pin registry modules (version = '~&gt; 5.0'). For Git modules, use ?ref=v1.2.0 tag. For local modules, the code is versioned with your repo. Never use unversioned external sources in production." data-front="How do you handle module versioning?"></div>
+<div class="fc-item" data-back="How much infrastructure one terraform apply can affect. Minimize by: splitting state per service/environment, using -target carefully, modular design with clear boundaries. Smaller state = safer changes." data-front="What is the blast radius concept in Terraform?"></div></div>
+<!-- PHASE RESOURCES (all days of this phase) -->
+<div class="tab-pane" id="resources">
+<div class="section-heading">Phase resources</div>
+<p class="text-muted">Reference material for all 6 days of this phase, collected in one place.</p>
+<div class="grid-2">
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-book"></i> Official documentation</div>
+<ul class="res-list">
+<li><a href="https://developer.hashicorp.com/terraform/tutorials/aws-get-started" target="_blank">Terraform AWS Getting Started</a></li><li><a href="https://developer.hashicorp.com/terraform/language" target="_blank">HCL Language Reference</a></li><li><a href="https://developer.hashicorp.com/terraform/cli" target="_blank">Terraform CLI Docs</a></li><li><a href="https://developer.hashicorp.com/terraform/language/values/variables" target="_blank">Input Variables</a></li><li><a href="https://developer.hashicorp.com/terraform/language/values/outputs" target="_blank">Output Values</a></li><li><a href="https://developer.hashicorp.com/terraform/language/values/locals" target="_blank">Local Values</a></li><li><a href="https://developer.hashicorp.com/terraform/language/settings/backends" target="_blank">Backend Configuration</a></li><li><a href="https://developer.hashicorp.com/terraform/language/state" target="_blank">State Management</a></li><li><a href="https://developer.hashicorp.com/terraform/language/providers/configuration" target="_blank">Provider Configuration</a></li><li><a href="https://developer.hashicorp.com/terraform/language/modules" target="_blank">Modules Documentation</a></li><li><a href="https://developer.hashicorp.com/terraform/language/modules/develop" target="_blank">Developing Modules</a></li><li><a href="https://developer.hashicorp.com/terraform/registry/modules" target="_blank">Publishing Modules</a></li><li><a href="https://developer.hashicorp.com/terraform/language/meta-arguments/for_each" target="_blank">for_each Meta-Argument</a></li><li><a href="https://developer.hashicorp.com/terraform/language/expressions/dynamic-blocks" target="_blank">Dynamic Blocks</a></li><li><a href="https://developer.hashicorp.com/terraform/language/state/workspaces" target="_blank">Workspaces</a></li><li><a href="https://developer.hashicorp.com/terraform/tutorials/modules/module-create" target="_blank">Create Modules Tutorial</a></li><li><a href="https://developer.hashicorp.com/terraform/cloud-docs" target="_blank">Terraform Cloud Docs</a></li><li><a href="https://developer.hashicorp.com/terraform/tutorials/automation/github-actions" target="_blank">GitHub Actions Integration</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-video"></i> Videos</div>
+<ul class="res-list">
+<li><a href="https://www.youtube.com/watch?v=8xngnjfIlK4" target="_blank">Terraform in 100 Seconds (Fireship)</a></li><li><a href="https://www.youtube.com/watch?v=l5k1ai_GBDE" target="_blank">Terraform Full Course (FreeCodeCamp)</a></li><li><a href="https://www.youtube.com/watch?v=SLB_c_ayRMo" target="_blank">Terraform Tutorial (TechWorld)</a></li><li><a href="https://www.youtube.com/watch?v=V4waklkBC38" target="_blank">Variables Deep Dive (HashiCorp)</a></li><li><a href="https://www.youtube.com/watch?v=iRaai1IBlB0" target="_blank">Terraform Outputs Explained</a></li><li><a href="https://www.youtube.com/watch?v=M7dNcyxN7sM" target="_blank">Remote State Explained</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-newspaper"></i> Articles</div>
+<ul class="res-list">
+<li><a href="https://blog.gruntwork.io/an-introduction-to-terraform-f17df9c6d180" target="_blank">Intro to Terraform (Gruntwork)</a></li><li><a href="https://spacelift.io/blog/terraform-tutorial" target="_blank">Terraform Tutorial (Spacelift)</a></li><li><a href="https://www.hashicorp.com/resources/what-is-infrastructure-as-code" target="_blank">What is IaC? (HashiCorp)</a></li><li><a href="https://spacelift.io/blog/terraform-variables" target="_blank">Terraform Variables Guide (Spacelift)</a></li><li><a href="https://blog.gruntwork.io/terraform-tips-tricks-loops-if-statements-and-gotchas-f739bbae55f9" target="_blank">Terraform Tips &amp; Tricks (Gruntwork)</a></li><li><a href="https://www.terraform-best-practices.com/" target="_blank">Terraform Best Practices</a></li><li><a href="https://blog.gruntwork.io/how-to-manage-terraform-state-28f5697e68fa" target="_blank">Managing State (Gruntwork)</a></li><li><a href="https://spacelift.io/blog/terraform-state" target="_blank">Terraform State Guide (Spacelift)</a></li><li><a href="https://www.terraform-best-practices.com/key-concepts" target="_blank">State Best Practices</a></li><li><a href="https://blog.gruntwork.io/how-to-create-reusable-infrastructure-with-terraform-modules-25526d65f73d" target="_blank">Reusable Modules (Gruntwork)</a></li><li><a href="https://spacelift.io/blog/terraform-modules" target="_blank">Module Guide (Spacelift)</a></li><li><a href="https://www.terraform-best-practices.com/code-structure" target="_blank">Code Structure Best Practices</a></li><li><a href="https://spacelift.io/blog/terraform-for-each" target="_blank">for_each Guide (Spacelift)</a></li><li><a href="https://blog.gruntwork.io/a-comprehensive-guide-to-terraform-b3d32832baca" target="_blank">Comprehensive Guide (Gruntwork)</a></li><li><a href="https://spacelift.io/blog/terraform-best-practices" target="_blank">Production Best Practices</a></li><li><a href="https://www.hashicorp.com/resources/evolving-infrastructure-terraform-opencredo" target="_blank">Evolving Infrastructure (HashiCorp)</a></li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-screwdriver-wrench"></i> Tools</div>
+<ul class="res-list">
+<li><a href="https://registry.terraform.io/" target="_blank">Terraform Registry</a></li><li><a href="https://developer.hashicorp.com/terraform/install" target="_blank">Install Terraform</a></li><li><a href="https://github.com/tfutils/tfenv" target="_blank">tfenv — Version Manager</a></li><li><a href="https://github.com/terraform-linters/tflint" target="_blank">tflint — Linter</a></li><li><a href="https://marketplace.visualstudio.com/items?itemName=HashiCorp.terraform" target="_blank">VS Code Terraform Extension</a></li><li><a href="https://www.env0.com/" target="_blank">env0 — Remote Operations</a></li><li><a href="https://app.terraform.io/" target="_blank">Terraform Cloud (Free Tier)</a></li><li><a href="https://github.com/camptocamp/terraboard" target="_blank">Terraboard — State Visualization</a></li><li><a href="https://registry.terraform.io/browse/modules" target="_blank">Browse Registry Modules</a></li><li><a href="https://github.com/terraform-aws-modules" target="_blank">AWS Modules Collection</a></li><li><a href="https://github.com/gruntwork-io/terratest" target="_blank">Terratest — Module Testing</a></li><li><a href="https://github.com/aquasecurity/tfsec" target="_blank">tfsec — Security Scanner</a></li><li><a href="https://www.checkov.io/" target="_blank">Checkov — Policy as Code</a></li><li><a href="https://github.com/terraform-docs/terraform-docs" target="_blank">terraform-docs</a></li><li><a href="https://github.com/infracost/infracost" target="_blank">Infracost — Cost Estimation</a></li>
+</ul>
+</div>
+</div>
+</div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-05.html">← Day 5</a><a class="btn btn-primary next-btn" href="../phase-20_CICD/index.html">Phase 20: CI/CD →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Project module layout?", "a": "storage/ + compute/ + iam/ + orchestration/ composed by root main.tf"}, {"q": "Why separate modules?", "a": "Reusability, single responsibility, testability, team ownership boundaries"}, {"q": "Environment strategy?", "a": "Same code + different tfvars (dev.tfvars, prod.tfvars) or workspaces"}, {"q": "IAM principle?", "a": "Least privilege — only grant permissions each service actually needs"}, {"q": "Tagging strategy?", "a": "Environment, project, team, cost-center on all resources for tracking/governance"}, {"q": "Remote state setup?", "a": "backend \"s3\" { bucket, key, region, dynamodb_table } or equivalent Azure/GCP"}, {"q": "Version pinning?", "a": "Pin provider + module versions to avoid breaking changes in CI/CD"}, {"q": "Testing the project?", "a": "terraform plan in CI, Checkov for security, manual review before apply to prod"}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-19';</script>
+</body></html>

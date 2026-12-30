@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 15 Day 4 — Topics, Partitions &amp; Data Management | CDE</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=3" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 15 — Apache Kafka</a><span class="sep">›</span><span class="current">Day 4</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-04" data-phase="phase-15" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 4 of 6</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 4 — Topics, Partitions &amp; Data Management</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Topic configuration, retention, compaction, replication factor, and partition strategies</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When a Kafka topic fills up or grows stale, you need clear rules for what to keep, how long to keep it, and how many copies to hold — otherwise you lose data or waste storage. This lesson gives you those rules.</p><p class="wl-bigidea"><strong>Big idea:</strong> Control what Kafka stores, for how long, and how safely.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">⏱️</span><div class="obj-text"><strong>Configure retention by time, size, or compaction</strong>Choosing the right cleanup policy prevents runaway disk usage and data loss.</div></div>
+<div class="obj-item"><span class="obj-icon">🔢</span><div class="obj-text"><strong>Choose partition count for throughput and ordering</strong>Partition count sets the ceiling on how many consumers can work in parallel.</div></div>
+<div class="obj-item"><span class="obj-icon">🛡️</span><div class="obj-text"><strong>Set replication factor for fault tolerance</strong>Replication and min.insync.replicas together guarantee writes survive broker failures.</div></div>
+<div class="obj-item"><span class="obj-icon">🖥️</span><div class="obj-text"><strong>Alter topic settings with kafka-configs CLI</strong>The CLI lets you tune live topics without recreating them.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">⏱️ Retention: How Long Kafka Keeps Data</div>
+<p>Retention rules control when Kafka deletes old message segments from disk, using time and size limits independently.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Set retention on an existing topic
+kafka-configs.sh --alter \
+  --topic topic_name \
+  --add-config retention.ms=retention_milliseconds,retention.bytes=max_partition_bytes \
+  --bootstrap-server broker_host:9092</pre></div>
+<ul class="wl-points"><li><strong>retention.ms</strong> deletes segments older than the given milliseconds; default is 7 days (604 800 000 ms); <code>-1</code> means infinite.</li><li><strong>retention.bytes</strong> deletes the oldest segments once a partition exceeds this byte size.</li><li><strong>Either limit triggers deletion</strong> — Kafka checks both and acts when the first threshold is crossed.</li><li><strong>Whole segments only</strong> — Kafka never deletes individual messages; the active (currently written) segment is never deleted.</li><li><strong>Active segment exception</strong> — even if a segment is old, Kafka waits until it is closed before applying retention.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Setting</th><th>Default</th><th>Effect</th><th>Example value</th></tr><tr><td><code>retention.ms</code></td><td>604 800 000</td><td>Delete segments older than this time</td><td><code>86400000</code> (1 day)</td></tr><tr><td><code>retention.bytes</code></td><td><code>-1</code> (unlimited)</td><td>Delete oldest segments above this partition size</td><td><code>1073741824</code> (1 GB)</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of segments like pages in a logbook — you can tear out old pages only when the whole page is past its expiry date, not a single line. The analogy breaks down because Kafka segments have a fixed byte size, not a fixed number of events.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Setting only <code>retention.ms</code> and forgetting <code>retention.bytes</code> can let a high-volume partition grow unbounded until disk space runs out.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗜️ Log Compaction: Keep the Latest State</div>
+<p>Log compaction removes duplicate keys from older segments, keeping only the newest value for each key instead of full history.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Enable compaction when creating a topic
+kafka-topics.sh --create \
+  --topic topic_name \
+  --config cleanup.policy=compact \
+  --bootstrap-server broker_host:9092</pre></div>
+<ul class="wl-points"><li><strong>cleanup.policy=compact</strong> tells Kafka to scan older segments and discard all but the latest message per key.</li><li><strong>Result resembles a changelog table</strong> — one current value per key, always up to date.</li><li><strong>Tombstone messages</strong> delete a key entirely: produce a message with the target key and a <code>null</code> value.</li><li><strong>delete.retention.ms</strong> controls how long tombstones are kept so consumers can learn about deletions before removal.</li><li><strong>Compaction is not for event streams</strong> — clicks, orders, and sensor readings need full history; use time-based retention instead.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>cleanup.policy</th><th>Keeps</th><th>Best for</th></tr><tr><td><code>delete</code> (default)</td><td>Messages within retention window</td><td>Event streams: clicks, orders, sensor data</td></tr><tr><td><code>compact</code></td><td>Latest value per key only</td><td>State or lookup data: user profiles, config</td></tr><tr><td><code>compact,delete</code></td><td>Latest value per key within retention window</td><td>Bounded state with eventual cleanup</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never use <code>cleanup.policy=compact</code> on event streams. Compaction silently deletes older events, causing irreversible history loss for analytics or auditing.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔢 Partition Count: Parallelism and Ordering</div>
+<p>A partition is Kafka's unit of parallelism; each partition is consumed by exactly one consumer in a group at a time.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Create a topic with a chosen partition count
+kafka-topics.sh --create \
+  --topic topic_name \
+  --partitions partition_count \
+  --replication-factor replication_factor \
+  --bootstrap-server broker_host:9092</pre></div>
+<ul class="wl-points"><li><strong>Consumer rule</strong> — set <code>partition_count ≥ max_consumer_count</code>; consumers beyond the partition count sit idle.</li><li><strong>Throughput rule</strong> — <code>partition_count = total_throughput_MB_s ÷ per_partition_throughput_MB_s</code>; one partition typically handles 10–50 MB/s.</li><li><strong>Practical starting point</strong> is 6 to 12 partitions for most topics.</li><li><strong>Cannot decrease partitions</strong> — you can add partitions later but never remove them.</li><li><strong>Increasing partitions breaks key ordering</strong> — existing keys may route to different partitions than before.</li><li><strong>Over-partitioning has costs</strong> — more open file handles, more broker memory, and longer leader-election time during failures.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Sizing rule</th><th>Formula</th><th>Example</th></tr><tr><td>Consumer rule</td><td><code>partitions ≥ max_consumers</code></td><td>12 consumers → at least 12 partitions</td></tr><tr><td>Throughput rule</td><td><code>partitions = total_MB_s ÷ per_partition_MB_s</code></td><td>100 MB/s ÷ 20 MB/s = 5 partitions</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not over-partition. Each extra partition adds open file handles, broker memory overhead, and increases leader-election time when a broker fails.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🛡️ Replication and Durability Guarantees</div>
+<p>Replication factor controls how many broker copies each partition has, protecting data when a broker fails.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Create a topic with recommended durability settings
+kafka-topics.sh --create \
+  --topic topic_name \
+  --replication-factor 3 \
+  --config min.insync.replicas=2 \
+  --bootstrap-server broker_host:9092
+
+# Producer must also set acks=all for the guarantee to hold</pre></div>
+<ul class="wl-points"><li><strong>replication.factor=3</strong> means one leader partition and two follower replicas (three total copies) across different brokers. Followers caught up with the leader form the ISR (in-sync replicas).</li><li><strong>Leader</strong> handles all reads and writes; replicas stay in sync and take over on failure.</li><li><strong>min.insync.replicas (ISR)</strong> sets the minimum replicas that must confirm a write before the producer gets an acknowledgement.</li><li><strong>Recommended combination</strong> is <code>replication.factor=3</code>, <code>min.insync.replicas=2</code>, and producer <code>acks=all</code> — tolerates one broker failure with no data loss.</li><li><strong>General formula</strong> — to tolerate 1 broker failure set <code>replication.factor=3</code> and <code>min.insync.replicas=2</code>; generally, <code>min.insync.replicas = replication.factor - 1</code>.</li><li><strong>Producer blocks</strong> rather than risks data loss when fewer than <code>min.insync.replicas</code> replicas are available.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Setting</th><th>Recommended value</th><th>Purpose</th></tr><tr><td><code>replication.factor</code></td><td><code>3</code></td><td>Number of partition copies across brokers</td></tr><tr><td><code>min.insync.replicas</code></td><td><code>2</code></td><td>Minimum replicas that must confirm each write</td></tr><tr><td>Producer <code>acks</code></td><td><code>all</code></td><td>Wait for all ISR replicas before acknowledging</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Setting <code>acks=all</code> without also configuring <code>min.insync.replicas=2</code> gives a false sense of safety — a single in-sync replica still satisfies <code>acks=all</code> by default.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📐 Segment Size and Operational Impact</div>
+<p>Each Kafka partition is stored as a series of segment files on disk; segment size affects both file-handle usage and retention speed.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Override segment size for a specific topic
+kafka-configs.sh --alter \
+  --topic topic_name \
+  --add-config segment.bytes=segment_size_bytes \
+  --bootstrap-server broker_host:9092</pre></div>
+<ul class="wl-points"><li><strong>segment.bytes</strong> controls the maximum size of each segment file; the default is 1 GB.</li><li><strong>Too small segments</strong> create many tiny files, exhausting operating-system file-handle limits on busy clusters.</li><li><strong>Too large segments</strong> delay retention cleanup — Kafka waits until every message in the segment has expired before deleting it.</li><li><strong>1 GB default</strong> works well for most pipelines; change it only when you have a specific reason.</li><li><strong>Low-volume topics</strong> benefit from smaller segments so old data is cleaned up sooner rather than waiting for a huge segment to fill.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Segment size</th><th>Risk</th><th>When to use</th></tr><tr><td>Very small (e.g. <code>10 MB</code>)</td><td>Too many files; file-handle exhaustion</td><td>Very low-volume topics needing fast retention</td></tr><tr><td>Default (<code>1 GB</code>)</td><td>Balanced trade-off</td><td>Most production pipelines</td></tr><tr><td>Very large (e.g. <code>10 GB</code>)</td><td>Retention delayed; old data kept longer than intended</td><td>Rarely justified; avoid unless benchmarked</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of segment size like chapter length in a logbook. Short chapters let you discard old content sooner; very long chapters mean you keep old content longer than intended. The analogy breaks down because Kafka segments are sized in bytes, not by topic or theme.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Segment</dt><dd>A fixed-size chunk of a partition stored as a file on disk; the smallest unit Kafka deletes during retention cleanup.</dd><dt>retention.ms</dt><dd>Topic config that sets how many milliseconds Kafka keeps messages before deleting old segments.</dd><dt>Log compaction</dt><dd>A cleanup policy that keeps only the most recent message per key, discarding older versions to save space.</dd><dt>Tombstone</dt><dd>A message with a non-null key and a null value; signals that a key should be deleted from a compacted topic.</dd><dt>Replication factor</dt><dd>The number of copies Kafka maintains for each partition, spread across different brokers for fault tolerance.</dd><dt>min.insync.replicas</dt><dd>The minimum number of replicas that must confirm a write before the producer receives an acknowledgement.</dd><dt>ISR (In-Sync Replica)</dt><dd>A replica that is fully caught up with the partition leader and eligible to acknowledge writes.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg7e8159t dg7e8159d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg7e8159t">Retention vs Compaction Cleanup Flow</title><desc id="dg7e8159d">Kafka evaluates both retention and compaction policies on closed segments; the active segment is never touched.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Producer</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Writes messages with</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">keys</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Active Segment</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Current writes,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">never deleted</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Closed Segments</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">Eligible for cleanup</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Cleanup Policy</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">delete=expire,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">compact=dedup</text></g></svg><figcaption><strong>Retention vs Compaction Cleanup Flow.</strong> Kafka evaluates both retention and compaction policies on closed segments; the active segment is never touched.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div>
+<div class="card"><div class="card-title">Topic Partitioning &amp; Replication</div>
+<pre class="ascii-art">
+┌──────────────────────────────────────────────────────────────────┐
+│           TOPIC: user-events (3 partitions, RF=3)                 │
+├──────────────────────────────────────────────────────────────────┤
+│                                                                    │
+│  Broker 1          Broker 2          Broker 3                     │
+│  ┌──────────┐     ┌──────────┐     ┌──────────┐                 │
+│  │ P0 (L)   │     │ P0 (R)   │     │ P0 (R)   │  ← RF=3       │
+│  │ P1 (R)   │     │ P1 (L)   │     │ P1 (R)   │                │
+│  │ P2 (R)   │     │ P2 (R)   │     │ P2 (L)   │                │
+│  └──────────┘     └──────────┘     └──────────┘                 │
+│  L=Leader, R=Replica (ISR)                                        │
+│                                                                    │
+│  PARTITION INTERNALS (P0):                                        │
+│  ┌─────────────────────────────────────────────────────────┐     │
+│  │ Segment 0     │ Segment 1     │ Segment 2 (active)     │     │
+│  │ offset 0-999  │ offset 1000-  │ offset 2000-           │     │
+│  │ [.log .index  │  1999         │  (current writes)      │     │
+│  │  .timeindex]  │               │                         │     │
+│  └─────────────────────────────────────────────────────────┘     │
+│                                                                    │
+│  RETENTION:                                                       │
+│  ──────── time (7 days) ──────── OR ──── size (1GB) ────         │
+│  Old segments deleted ◀────────────────────▶ Active segment       │
+│                                                                    │
+│  COMPACTION:                                                      │
+│  Key A: [v1] [v2] [v3] → compacted → [v3]  (keep latest)        │
+│  Key B: [v1] [v2]       → compacted → [v2]                       │
+└──────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">You have a user-profiles topic where you only need the current profile per user. Which cleanup policy should you use, and what message do you send to remove a user entirely?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Use cleanup.policy=compact so Kafka keeps only the latest value per user ID. To remove a user, produce a tombstone message: a record with the user's key and a null value.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<h3 class="mt-16">Example 1 — AdminClient: Create &amp; Configure Topics</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to create two topics with different configurations using the Python AdminClient — one for event streaming with time-based retention, and one for state storage with log compaction. Using code instead of CLI commands makes topic creation repeatable and version-controlled.</p><ol class="wl-steps"><li>An AdminClient is created by passing the broker address; it is the entry point for all administrative operations.</li><li>Two NewTopic objects are defined: user-events uses cleanup.policy=delete with a 7-day retention and snappy compression; user-profiles uses cleanup.policy=compact with a tombstone retention of 1 day.</li><li>admin.create_topics() submits both requests asynchronously and returns a dictionary of futures keyed by topic name.</li><li>Each future is resolved with future.result(); any exception (such as a topic already existing) is caught and printed without crashing the script.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
+<pre>from confluent_kafka.admin import AdminClient, NewTopic, ConfigResource
+
+admin = AdminClient({'bootstrap.servers': 'localhost:9092'})
+
+# Create topics with specific configs
+new_topics = [
+    NewTopic(
+        topic='user-events',
+        num_partitions=6,
+        replication_factor=3,
+        config={
+            'retention.ms': str(7 * 24 * 60 * 60 * 1000),  # 7 days
+            'cleanup.policy': 'delete',
+            'compression.type': 'snappy',
+            'min.insync.replicas': '2',
+        }
+    ),
+    NewTopic(
+        topic='user-profiles',
+        num_partitions=3,
+        replication_factor=3,
+        config={
+            'cleanup.policy': 'compact',  # Log compaction
+            'min.cleanable.dirty.ratio': '0.5',
+            'delete.retention.ms': '86400000',  # 1 day tombstone retention
+        }
+    ),
+]
+
+futures = admin.create_topics(new_topics)
+for topic, future in futures.items():
+    try:
+        future.result()
+        print(f"Created topic: {topic}")
+    except Exception as e:
+        print(f"Failed to create {topic}: {e}")
+</pre></div>
+<h3 class="mt-16">Example 2 — Topic Management Commands</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows the essential kafka-configs and kafka-topics shell commands for managing live topics — altering retention, adding partitions, and running health checks — without restarting the cluster.</p><ol class="wl-steps"><li>kafka-configs.sh --alter updates a running topic's configuration; here it raises retention to 7 days on user-events.</li><li>kafka-topics.sh --alter --partitions increases the partition count from its current value to 12; this is a one-way operation.</li><li>kafka-topics.sh --delete removes a topic and all its data permanently.</li><li>kafka-topics.sh --describe --under-replicated-partitions lists any partitions where the ISR count has fallen below the replication factor, which is the first sign of a broker problem.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash</span><button class="code-copy">📋 Copy</button></div>
+<pre># Alter topic configuration (increase retention)
+kafka-configs.sh --bootstrap-server localhost:9092   --entity-type topics --entity-name user-events   --alter --add-config retention.ms=604800000
+
+# Add partitions (can only increase, never decrease)
+kafka-topics.sh --bootstrap-server localhost:9092   --alter --topic user-events --partitions 12
+
+# Delete a topic
+kafka-topics.sh --bootstrap-server localhost:9092   --delete --topic old-topic
+
+# View topic config
+kafka-configs.sh --bootstrap-server localhost:9092   --entity-type topics --entity-name user-events --describe
+
+# Check under-replicated partitions (health check)
+kafka-topics.sh --bootstrap-server localhost:9092   --describe --under-replicated-partitions
+</pre></div><h3 class="mt-16">Try it in your browser — Simulate Kafka Retention and Compaction</h3><p>This simulation models how Kafka applies time-based retention and log compaction to a partition's segments. Change RETENTION_MS or switch CLEANUP_POLICY between 'delete' and 'compact' to see how the stored messages change.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Kafka retention and log compaction
+# Runs in-browser with standard library only — no real Kafka needed.
+
+import collections, time, random
+random.seed(42)
+
+# --- Configuration (experiment by changing these) ---
+CLEANUP_POLICY = 'compact'   # 'delete' or 'compact'
+RETENTION_MS   = 5_000       # 5 seconds for demo purposes
+SEGMENT_SIZE   = 5           # messages per segment
+
+# --- Simulate producing messages over time ---
+# Each message: (offset, key, value, timestamp_ms)
+base_time = 0
+messages = []
+keys = ['user:1', 'user:2', 'user:3']
+for i in range(20):
+    key   = random.choice(keys)
+    value = f'v{i}' if i != 15 else None   # offset 15 is a tombstone
+    messages.append((i, key, value, base_time + i * 1_000))
+
+print('=== All produced messages ===')
+for offset, key, val, ts in messages:
+    label = ' &lt;-- tombstone' if val is None else ''
+    print(f'  offset={offset:2d}  key={key}  value={val}  ts={ts}ms{label}')
+
+# --- Split into segments ---
+def make_segments(msgs, seg_size):
+    return [msgs[i:i+seg_size] for i in range(0, len(msgs), seg_size)]
+
+segments = make_segments(messages, SEGMENT_SIZE)
+print(f'\n=== {len(segments)} segments (size={SEGMENT_SIZE} msgs each) ===')
+for idx, seg in enumerate(segments):
+    offsets = f'{seg[0][0]}-{seg[-1][0]}'
+    active  = ' [ACTIVE]' if idx == len(segments)-1 else ''
+    print(f'  Segment {idx}: offsets {offsets}{active}')
+
+# --- Apply cleanup policy (skip active segment) ---
+closed   = segments[:-1]
+active   = segments[-1]
+now_ms   = max(m[3] for m in messages)   # simulate "now" = last message time
+
+if CLEANUP_POLICY == 'delete':
+    kept = [seg for seg in closed
+            if now_ms - seg[-1][3] &lt; RETENTION_MS]
+    kept.append(active)
+    print(f'\n=== After DELETE retention ({RETENTION_MS}ms) ===')
+    for seg in kept:
+        for offset, key, val, ts in seg:
+            print(f'  offset={offset:2d}  key={key}  value={val}')
+
+elif CLEANUP_POLICY == 'compact':
+    # Flatten closed segments, keep latest value per key
+    flat = [m for seg in closed for m in seg]
+    latest = {}
+    for offset, key, val, ts in flat:
+        latest[key] = (offset, key, val, ts)
+    # Remove tombstones (null value) from final result
+    compacted = [v for v in latest.values() if v[2] is not None]
+    compacted.sort(key=lambda m: m[0])
+    print('\n=== After COMPACTION (closed segments only) ===')
+    for offset, key, val, ts in compacted:
+        print(f'  offset={offset:2d}  key={key}  value={val}  (latest)')
+    print('  [active segment unchanged]')
+    for offset, key, val, ts in active:
+        label = ' &lt;-- tombstone' if val is None else ''
+        print(f'  offset={offset:2d}  key={key}  value={val}{label}')
+
+print('\nDone. Change CLEANUP_POLICY or RETENTION_MS to experiment.')</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change CLEANUP_POLICY to 'delete' and watch older segments disappear based on RETENTION_MS.</li><li>Lower RETENTION_MS to 3000 to see fewer segments survive the delete policy.</li><li>Add a second tombstone by setting another message's value to None and observe compaction output.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card"><div class="card-title">Exercise 1: Partition Count Impact</div>
+<p>1. Create 3 topics with 1, 4, and 12 partitions respectively</p>
+<p>2. Produce 10,000 messages to each and time the throughput</p>
+<p>3. Run consumers with matching parallelism (1, 4, 12) — compare speed</p>
+<p>4. Document the relationship between partitions and consumer throughput</p>
+</div>
+<div class="card"><div class="card-title">Exercise 2: Retention Policies</div>
+<p>1. Create a topic with retention.ms=60000 (1 minute)</p>
+<p>2. Produce 100 messages and wait 2 minutes</p>
+<p>3. Consume --from-beginning — observe old messages are gone</p>
+<p>4. Create a compact topic, produce multiple values for same key — observe deduplication</p>
+</div>
+<div class="card"><div class="card-title">Exercise 3: AdminClient Scripting</div>
+<p>1. Write a Python script using AdminClient to list all topics and their configs</p>
+<p>2. Add a function to check for under-replicated partitions</p>
+<p>3. Add health check: alert if any topic has ISR count less than replication factor</p>
+<p>4. Schedule it as a monitoring cron job</p>
+</div></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Assignment 1: Topic Naming Convention (Mini)</div>
+<p>Design a topic naming convention for a company with 5 teams: format, examples, documentation. Include: team prefix, data type, version, environment. Example: <code>analytics.clickstream.v2.prod</code></p>
+</div><div class="card"><div class="card-title">Assignment 2: Partition Strategy Document (Medium)</div>
+<p>For a system handling: user events (100K/sec), orders (1K/sec), notifications (10K/sec) — design the partition count, key strategy, and retention for each topic. Justify choices with throughput math and ordering requirements.</p>
+</div><div class="card"><div class="card-title">Assignment 3: Log Compaction Deep Dive (Advanced)</div>
+<p>Implement a user-profile topic with log compaction. Produce 1000 updates for 100 users (10 updates each). Verify compaction keeps only the latest per key. Document: compaction trigger configs, tombstone handling, and when to use compaction vs. delete retention.</p>
+</div></details>
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What does log compaction do?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Deletes all old messages</div><div class="quiz-opt" data-correct="true">B) Keeps only the latest value per key, removing older versions</div><div class="quiz-opt" data-correct="false">C) Compresses messages</div><div class="quiz-opt" data-correct="false">D) Merges partitions</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What happens when retention.ms is exceeded?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Data is archived</div><div class="quiz-opt" data-correct="true">B) Oldest segments are deleted</div><div class="quiz-opt" data-correct="false">C) Topic is deleted</div><div class="quiz-opt" data-correct="false">D) Consumers are notified</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Can you decrease the partition count of a topic?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Yes, with kafka-topics --alter</div><div class="quiz-opt" data-correct="true">B) No — you can only increase partitions</div><div class="quiz-opt" data-correct="false">C) Yes, but it requires downtime</div><div class="quiz-opt" data-correct="false">D) Only with KRaft</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What does min.insync.replicas=2 ensure?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 2 consumers minimum</div><div class="quiz-opt" data-correct="true">B) At least 2 replicas must acknowledge writes (with acks=all)</div><div class="quiz-opt" data-correct="false">C) 2 partitions minimum</div><div class="quiz-opt" data-correct="false">D) 2 brokers in cluster</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What is a tombstone message?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A failed message</div><div class="quiz-opt" data-correct="true">B) A message with null value that signals key deletion in compacted topics</div><div class="quiz-opt" data-correct="false">C) A retry message</div><div class="quiz-opt" data-correct="false">D) An error log</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: What does log compaction do?</div><div class="answer-correct">✅ B) Keeps only the latest value per key, removing older versions</div><div class="answer-explain">Log compaction scans older segments and removes all but the most recent message for each key, so option B is correct. Option A is wrong because compaction does not delete all old messages — it keeps the latest value per key, preserving current state.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: What happens when retention.ms is exceeded?</div><div class="answer-correct">✅ B) Oldest segments are deleted</div><div class="answer-explain">Kafka deletes data at the segment level, not the message level. When retention.ms is exceeded, the oldest closed segments are removed, making option B correct. Option A is wrong because Kafka has no built-in archive step — data is simply deleted.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Can you decrease the partition count of a topic?</div><div class="answer-correct">✅ B) No — you can only increase partitions</div><div class="answer-explain">Kafka's partition model is append-only and does not support removing offsets, so decreasing the partition count is architecturally impossible. Option B is correct. Options A and C are wrong because no flag or downtime procedure enables a decrease.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: What does min.insync.replicas=2 ensure?</div><div class="answer-correct">✅ B) At least 2 replicas must acknowledge writes (with acks=all)</div><div class="answer-explain">With acks=all, the producer waits for acknowledgement from at least min.insync.replicas replicas before considering a write successful. Setting this to 2 means two brokers must confirm, so option B is correct. Option A is wrong — this setting has nothing to do with consumers.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: What is a tombstone message?</div><div class="answer-correct">✅ B) A message with null value that signals key deletion in compacted topics</div><div class="answer-explain">A tombstone is specifically a message with a non-null key and a null value, used in compacted topics to signal that a key should be removed. Option B is correct. Option A is wrong — a tombstone is a deliberate deletion signal, not a failed message.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Production application?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failures?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance and mitigation strategies.</div></div>
+</div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Decreasing Partition Count</div><p>Kafka does NOT support reducing partitions. Increasing partitions after data exists also breaks key-based ordering (messages for the same key may land in different partitions). Plan partition count from the start.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Setting min.insync.replicas Too Low</div><p>With min.insync.replicas=1, a single replica loss means acks=all degrades to acks=1. Set min.insync.replicas=2 with RF=3 for real durability — the producer blocks if fewer than 2 replicas are in sync.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Ignoring Segment Size</div><p>Very small segment.bytes causes too many files (OS file handle exhaustion). Very large segments delay retention cleanup (entire segment must expire). Default 1GB works for most use cases.</p></div>
+<details class="wl-more"><summary>2 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Using Compacted Topics for Event Streams</div><p>Log compaction keeps only the latest value per key — older events are deleted. Use compaction only for state/lookup tables (user profiles, configs). For event streams, use time-based retention.</p></div><div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>Third common error.</p></div></details>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item">Topics are divided into partitions — each partition is an ordered, immutable log of records</li>
+<li class="obj-item">Partitions determine parallelism: more partitions = more consumers can work in parallel</li>
+<li class="obj-item">Replication (RF) and min.insync.replicas together control durability guarantees</li>
+<li class="obj-item">Two retention strategies: delete (time/size based) and compact (keep latest per key)</li>
+<li class="obj-item">Partition count can only increase, never decrease — plan carefully upfront</li>
+<li class="obj-item">Segments are the on-disk unit; retention and compaction operate at segment granularity</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Config / Command</th><th>Description</th></tr>
+<tr><td>retention.ms</td><td>How long to keep messages (default: 7 days = 604800000ms)</td></tr>
+<tr><td>retention.bytes</td><td>Max size per partition before old segments are deleted</td></tr>
+<tr><td>cleanup.policy=delete</td><td>Remove old segments by time or size</td></tr>
+<tr><td>cleanup.policy=compact</td><td>Keep only latest value per key (state table)</td></tr>
+<tr><td>min.insync.replicas</td><td>Min replicas that must ack for acks=all to succeed</td></tr>
+<tr><td>segment.bytes</td><td>Max size of a single log segment file (default 1GB)</td></tr>
+<tr><td>kafka-topics.sh --alter --partitions N</td><td>Increase partition count (irreversible)</td></tr>
+<tr><td>kafka-configs.sh --alter</td><td>Modify topic/broker config dynamically</td></tr>
+<tr><td>--under-replicated-partitions</td><td>Health check: find partitions below target RF</td></tr>
+<tr><td>Tombstone (key=X, value=null)</td><td>Delete marker for compacted topics</td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-03.html">← Day 3</a><a class="btn btn-primary next-btn" href="day-05.html">Day 5 →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "What does retention.ms control?", "a": "How long messages are kept before deletion (default: 7 days / 604800000 ms)"}, {"q": "What is log compaction?", "a": "Keeps only the latest value per key — older values for the same key are deleted"}, {"q": "What is a tombstone?", "a": "A message with null value — signals deletion of that key in compacted topics"}, {"q": "Can you reduce partition count?", "a": "No — partitions can only be added, never removed (would break key ordering guarantees)"}, {"q": "Rule of thumb for partition count?", "a": "Start with 6-12; ensure count >= max consumers; plan for peak throughput"}, {"q": "Replication for fault tolerance?", "a": "replication.factor=3, min.insync.replicas=2, acks=all → tolerates 1 broker failure"}, {"q": "What is segment.bytes?", "a": "Size at which Kafka rolls to a new segment file (default 1GB)"}, {"q": "retention.ms=-1 means?", "a": "Infinite retention — messages are never deleted (useful for event sourcing)"}];
+</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-15';</script>
+</body>
+</html>

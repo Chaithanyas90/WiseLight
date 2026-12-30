@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 19 Day 5 — Advanced Patterns &amp; Best Practices | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 19 — Terraform</a><span class="sep">›</span><span class="current">Day 5</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-05" data-phase="phase-19" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 5 of 6</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Advanced Patterns &amp; Best Practices</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Conditionals, loops, dynamic blocks, lifecycle rules, moved blocks, and testing</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your Terraform configs work for simple cases, but real data pipelines need dozens of S3 buckets, security group rules that change per environment, and databases that must never be accidentally deleted. This lesson gives you the patterns to handle all of that cleanly.</p><p class="wl-bigidea"><strong>Big idea:</strong> Write less code, handle more cases, and protect production resources from accidents.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🔀</span><div class="obj-text"><strong>Create or skip resources with conditionals</strong>Conditionals let you enable monitoring in prod but skip it in dev, all from one config file.</div></div>
+<div class="obj-item"><span class="obj-icon">🔁</span><div class="obj-text"><strong>Create many resources with for_each loops</strong>for_each with a map gives each resource a stable name, so adding or removing one item never forces others to rebuild.</div></div>
+<div class="obj-item"><span class="obj-icon">🧱</span><div class="obj-text"><strong>Generate nested blocks dynamically</strong>Dynamic blocks let you define security group rules as a variable list instead of copy-pasting the same block repeatedly.</div></div>
+<div class="obj-item"><span class="obj-icon">🛡️</span><div class="obj-text"><strong>Protect and refactor resources safely</strong>Lifecycle rules prevent accidental deletion of databases, and moved blocks let you rename resources without destroying them.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🔀 Conditionals: Create or Skip Resources</div>
+<p>A ternary expression lets you create a resource or skip it entirely by setting count to 1 or 0 based on a variable.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre># On/off resource creation
+count = var.enable_monitoring ? 1 : 0
+
+# Conditional argument value
+instance_type = var.env == "prod" ? "m5.large" : "t3.micro"</pre></div>
+<ul class="wl-points"><li><strong>Ternary syntax</strong> follows <code>condition ? value_if_true : value_if_false</code> — a single-line conditional with no if/else block.</li><li><strong>count = 0</strong> tells Terraform to create zero instances, effectively skipping the resource entirely.</li><li><strong>count = 1</strong> creates exactly one instance when the condition is true.</li><li><strong>Ternary in arguments</strong> can also select different values, like instance size, not just on/off creation.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of it like a light switch: the switch (your variable) is either on (1 resource) or off (0 resources). The analogy stops here because a real switch cannot also change the size of the light bulb — ternary expressions can do both at once.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔁 Loops: for_each and for Expressions</div>
+<p>for_each creates one resource instance per item in a map or set, tracking each by a stable key instead of a position index.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre># for_each over a map
+resource "aws_s3_bucket" "data" {
+  for_each = var.buckets          # map or set
+  bucket   = each.key
+  tags     = each.value.tags
+}
+
+# for expression in locals
+locals {
+  bucket_arns = [for k, b in aws_s3_bucket.data : b.arn]
+}</pre></div>
+<ul class="wl-points"><li><strong>for_each keys</strong> are stable names, so removing one item only affects that item — no unintended replacements.</li><li><strong>count uses indexes</strong>, so removing an item shifts all later indexes and can trigger unwanted recreations.</li><li><strong>each.key / each.value</strong> give you the map key and its associated object inside a for_each block.</li><li><strong>for expressions</strong> in locals transform collections, such as building a list of all bucket ARNs in one line.</li><li><strong>Use count</strong> only for identical copies or simple on/off creation; use for_each for distinct per-item configuration.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Approach</th><th>Tracks by</th><th>Best for</th><th>Risk if item removed</th></tr><tr><td><code>count</code></td><td>Index number</td><td>Identical copies, on/off toggle</td><td>Shifts indexes; may recreate resources</td></tr><tr><td><code>for_each</code></td><td>Map key (name)</td><td>Distinct config per item</td><td>Only the removed item is affected</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never use count with a list when items can be removed mid-list. Index shifting causes Terraform to destroy and recreate the wrong resources. Switch to for_each with a map instead.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🧱 Dynamic Blocks: Repeated Nested Blocks</div>
+<p>A dynamic block generates repeated nested blocks automatically from a variable list or map, replacing manual copy-paste.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Variable holding rules
+variable "ingress_rules" {
+  type = list(object({
+    port     = number
+    protocol = string
+    cidrs    = list(string)
+  }))
+}
+
+# Dynamic block inside a resource
+resource "aws_security_group" "example" {
+  dynamic "ingress" {
+    for_each = var.ingress_rules   # one block per rule
+    content {
+      from_port   = ingress.value.port
+      to_port     = ingress.value.port
+      protocol    = ingress.value.protocol
+      cidr_blocks = ingress.value.cidrs
+    }
+  }
+}</pre></div>
+<ul class="wl-points"><li><strong>Nested blocks</strong> are blocks that appear inside a resource block, such as ingress rules inside a security group.</li><li><strong>dynamic keyword</strong> names the block type to generate; the inner content block defines each generated block's arguments.</li><li><strong>for_each inside dynamic</strong> iterates over the variable list or map, one generated block per item.</li><li><strong>To change rules</strong>, update the variable — Terraform regenerates all nested blocks automatically.</li><li><strong>Avoid nesting</strong> dynamic blocks more than one level deep; extract logic into a module or pre-compute in locals.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>If your config needs nested dynamic blocks, extract the logic into a module or pre-compute the structure in locals to keep the code readable.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🛡️ Lifecycle Rules: Control Resource Behavior</div>
+<p>The lifecycle meta-argument sits inside any resource block and changes how Terraform creates, updates, or deletes that resource.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre>resource "aws_s3_bucket" "critical" {
+  bucket = var.bucket_name
+
+  lifecycle {
+    prevent_destroy       = true                    # block deletion
+    create_before_destroy = true                    # zero-downtime replace
+    ignore_changes        = [tags, engine_version]  # ignore external drift
+
+    # Terraform 1.2+ validation
+    precondition {
+      condition     = var.env != ""
+      error_message = "env must not be empty."
+    }
+  }
+}</pre></div>
+<ul class="wl-points"><li><strong>prevent_destroy = true</strong> makes Terraform refuse any plan that would delete the resource — use on databases and S3 buckets.</li><li><strong>create_before_destroy = true</strong> creates the replacement first, then deletes the old one, enabling zero-downtime replacements.</li><li><strong>ignore_changes</strong> lists attributes Terraform should ignore when another team or automated process updates them outside Terraform.</li><li><strong>preconditions / postconditions</strong> (Terraform 1.2+) validate inputs or outputs with a clear error message before any infrastructure changes.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Setting</th><th>What it does</th><th>Common use case</th></tr><tr><td><code>prevent_destroy</code></td><td>Blocks any plan that deletes the resource</td><td>Databases, S3 buckets with real data</td></tr><tr><td><code>create_before_destroy</code></td><td>New resource created before old one is removed</td><td>SSL certificates, load balancers</td></tr><tr><td><code>ignore_changes</code></td><td>Ignores drift in listed attributes</td><td>Tags managed by another team or automation</td></tr><tr><td><code>precondition</code></td><td>Validates a condition before apply; shows clear error</td><td>Catching bad variable values early</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Forgetting prevent_destroy on a production database is a common and costly mistake. Add it as a standard rule for every resource that stores data you cannot recreate.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔬 Moved Blocks: Safe Resource Renaming</div>
+<p>A moved block tells Terraform that an old resource address and a new address refer to the same real resource, preventing accidental destruction.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">hcl · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Terraform 1.1+
+moved {
+  from = aws_s3_bucket.old_name
+  to   = aws_s3_bucket.new_name
+}</pre></div>
+<ul class="wl-points"><li><strong>Without moved</strong>, renaming a resource causes Terraform to destroy the old one and create a new one.</li><li><strong>moved block</strong> (Terraform 1.1+) maps the old address to the new address so no destruction occurs.</li><li><strong>After apply</strong>, the moved block has done its job and can be safely deleted from the config.</li><li><strong>Works for modules too</strong> — you can move resources between module paths using the same syntax.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Always add a moved block when renaming any resource that holds data or has dependencies. Skipping it risks destroying production infrastructure on the next apply.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🧪 Testing: Validate Before You Apply</div>
+<p>Several tools let you catch security issues, syntax errors, and logic mistakes in Terraform code before any real infrastructure changes.</p>
+<ul class="wl-points"><li><strong>terraform test</strong> (1.6+) writes HCL-based integration tests that spin up real infrastructure, assert on outputs, then tear it down.</li><li><strong>Checkov</strong> is a static analysis tool that scans .tf files for security and compliance issues before any apply.</li><li><strong>tflint</strong> is a linter that catches syntax errors and provider-specific mistakes early in development.</li><li><strong>Terratest</strong> is a Go-based framework for more complex integration tests requiring custom logic.</li><li><strong>Run Checkov and tflint</strong> in every CI pipeline — catching a missing prevent_destroy or open security group rule before production is far cheaper than fixing it after.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Tool</th><th>Type</th><th>What it catches</th><th>When to run</th></tr><tr><td><code>terraform test</code></td><td>Integration test (HCL)</td><td>Output correctness, real resource behavior</td><td>After plan, in CI</td></tr><tr><td><code>Checkov</code></td><td>Static analysis</td><td>Security and compliance issues in .tf files</td><td>Before apply, in CI</td></tr><tr><td><code>tflint</code></td><td>Linter</td><td>Syntax errors, provider-specific mistakes</td><td>During development, in CI</td></tr><tr><td><code>Terratest</code></td><td>Integration test (Go)</td><td>Complex multi-resource scenarios</td><td>In CI for critical modules</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Always run at least Checkov and tflint in your CI pipeline. Catching a missing prevent_destroy or an open security group rule before production is far cheaper than fixing it after.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>ternary expression</dt><dd>A one-line conditional: condition ? value_if_true : value_if_false. Returns one of two values based on a boolean.</dd><dt>for_each</dt><dd>A Terraform meta-argument that creates one resource instance per item in a map or set, using the key as a stable identifier.</dd><dt>dynamic block</dt><dd>A Terraform construct that generates repeated nested blocks inside a resource from a variable list or map.</dd><dt>lifecycle meta-argument</dt><dd>A block inside a resource that controls creation, update, and deletion behavior, such as preventing accidental destruction.</dd><dt>prevent_destroy</dt><dd>A lifecycle setting that makes Terraform refuse any plan that would delete the resource, protecting critical data stores.</dd><dt>moved block</dt><dd>A Terraform 1.1+ block that maps an old resource address to a new one, enabling safe renaming without destroying the resource.</dd><dt>terraform test</dt><dd>A Terraform 1.6+ command that runs HCL-based integration tests against real or mocked infrastructure configurations.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg1ccbdbt dg1ccbdbd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg1ccbdbt">From Variable to Infrastructure</title><desc id="dg1ccbdbd">A variable map flows through for_each and dynamic blocks to produce multiple distinct, tracked resources.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">var.buckets</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Map: raw, processed,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">archive</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">for_each loop</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">One resource per map</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">key</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">lifecycle rules</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">prevent_destroy,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">ignore_changes</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">aws_s3_bucket</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">3 stable, tracked</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">buckets</text></g></svg><figcaption><strong>From Variable to Infrastructure.</strong> A variable map flows through for_each and dynamic blocks to produce multiple distinct, tracked resources.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────────── Terraform Workspaces &amp; Environments ───────────────┐
+│                                                                 │
+│  ┌─── Workspace Strategy ───┐    ┌─── Directory Strategy ───┐  │
+│  │                           │    │                           │  │
+│  │  terraform workspace      │    │  environments/            │  │
+│  │   ├── default             │    │   ├── dev/                │  │
+│  │   ├── dev                 │    │   │   ├── main.tf         │  │
+│  │   ├── staging             │    │   │   └── terraform.tfvars│  │
+│  │   └── prod                │    │   ├── staging/            │  │
+│  │                           │    │   └── prod/               │  │
+│  │  Same code, diff state    │    │  Separate state per dir   │  │
+│  │  terraform.workspace var  │    │  More isolation           │  │
+│  └───────────────────────────┘    └───────────────────────────┘  │
+│                                                                 │
+│  ┌─── Dynamic Blocks Pattern ───────────────────────────┐      │
+│  │                                                       │      │
+│  │  variable "ingress_rules" {                           │      │
+│  │    type = list(object({ port=number, cidr=string }))  │      │
+│  │  }                                                    │      │
+│  │                                                       │      │
+│  │  dynamic "ingress" {                                  │      │
+│  │    for_each = var.ingress_rules                       │      │
+│  │    content {                                          │      │
+│  │      from_port   = ingress.value.port                 │      │
+│  │      cidr_blocks = [ingress.value.cidr]               │      │
+│  │    }                                                  │      │
+│  │  }                                                    │      │
+│  └───────────────────────────────────────────────────────┘      │
+└─────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why is for_each safer than count when you need to create multiple S3 buckets with different configurations?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>for_each tracks each resource by its map key (a stable name like 'raw' or 'processed'), so removing one bucket only affects that bucket. count tracks by index number, so removing an item shifts all higher indexes and forces Terraform to recreate those resources.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the three main loop and conditional patterns in one place: for_each with a map, count-based conditional creation, dynamic blocks, and for expressions in locals. Together they cover most real data-pipeline infrastructure needs.</p><ol class="wl-steps"><li>The var.buckets map defines three buckets with different versioning and lifecycle settings; for_each creates one aws_s3_bucket per key, using each.key and each.value to set names and tags.</li><li>The CloudWatch alarm uses count = var.enable_monitoring ? 1 : 0 — the ternary expression evaluates the boolean variable and produces either 1 (create) or 0 (skip).</li><li>The security group uses a dynamic 'ingress' block: for_each iterates over var.ingress_rules and the content block maps each rule's fields to the nested block's arguments.</li><li>The locals block uses for expressions to derive a list of ARNs and a map of uppercased names from the already-created bucket resources, avoiding repetition.</li></ol></div><div class="code-block"><div class="code-header"><span>Loops, Conditionals &amp; Dynamic Blocks</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># for_each — create resources from a map
+variable "buckets" {
+  default = {
+    raw       = { versioning = true,  lifecycle = 0 }
+    processed = { versioning = true,  lifecycle = 90 }
+    archive   = { versioning = false, lifecycle = 365 }
+  }
+}
+
+resource "aws_s3_bucket" "data" {
+  for_each = var.buckets
+  bucket   = "${var.environment}-${each.key}-data"
+  tags     = { Name = each.key, Lifecycle = each.value.lifecycle }
+}
+
+# Conditional resource creation
+resource "aws_cloudwatch_metric_alarm" "cpu" {
+  count = var.enable_monitoring ? 1 : 0
+  alarm_name = "${var.environment}-cpu-alarm"
+  # ... alarm config
+}
+
+# Dynamic blocks for repeated nested blocks
+resource "aws_security_group" "data_services" {
+  name   = "${var.environment}-data-sg"
+  vpc_id = module.vpc.vpc_id
+
+  dynamic "ingress" {
+    for_each = var.ingress_rules
+    content {
+      from_port   = ingress.value.port
+      to_port     = ingress.value.port
+      protocol    = "tcp"
+      cidr_blocks = ingress.value.cidrs
+      description = ingress.value.description
+    }
+  }
+}
+
+# for expressions (list/map comprehension)
+locals {
+  bucket_arns = [for k, b in aws_s3_bucket.data : b.arn]
+  upper_names = { for k, b in aws_s3_bucket.data : k =&gt; upper(b.bucket) }
+}</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates workspaces for environment isolation, lifecycle rules for protecting stateful resources, moved blocks for safe refactoring, and preconditions for input validation — all patterns that prevent costly production mistakes.</p><ol class="wl-steps"><li>The aws_instance uses terraform.workspace in a ternary expression to pick a larger instance type in prod and a smaller one everywhere else, with the workspace name also written to a tag.</li><li>The aws_db_instance lifecycle block combines all three key settings: prevent_destroy blocks accidental deletion, ignore_changes skips tag and engine-version drift, and create_before_destroy ensures a replacement exists before the old instance is removed.</li><li>The moved block maps the old resource address aws_s3_bucket.old_name to the new address aws_s3_bucket.new_name; Terraform updates its state file without touching the real bucket.</li><li>The precondition inside the second aws_instance lifecycle block checks that the chosen instance type is not t3.nano and surfaces a clear error message if the condition fails, stopping the plan before any change is made.</li></ol></div><div class="code-block"><div class="code-header"><span>Workspaces &amp; Lifecycle Rules</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># Workspaces — same config, different state
+# terraform workspace new dev
+# terraform workspace new prod
+# terraform workspace select dev
+
+resource "aws_instance" "app" {
+  instance_type = terraform.workspace == "prod" ? "t3.large" : "t3.micro"
+  tags = {
+    Environment = terraform.workspace
+  }
+}
+
+# Lifecycle rules — control resource behavior
+resource "aws_db_instance" "main" {
+  engine         = "postgres"
+  instance_class = var.db_instance_class
+
+  lifecycle {
+    prevent_destroy = true          # block terraform destroy
+    ignore_changes  = [tags, engine_version]  # ignore drift
+    create_before_destroy = true    # zero-downtime replacement
+  }
+}
+
+# Moved blocks (Terraform 1.1+) — refactor without destroy
+moved {
+  from = aws_s3_bucket.old_name
+  to   = aws_s3_bucket.new_name
+}
+
+# Preconditions and postconditions (1.2+)
+resource "aws_instance" "app" {
+  instance_type = var.instance_type
+
+  lifecycle {
+    precondition {
+      condition     = var.instance_type != "t3.nano"
+      error_message = "t3.nano is too small for this workload."
+    }
+  }
+}</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how data sources, templatefile, and built-in functions make configs dynamic and reusable without hardcoding account IDs, regions, or script content.</p><ol class="wl-steps"><li>The data sources aws_caller_identity and aws_region fetch the current AWS account ID and region at plan time, so the same config works across accounts without any variable changes.</li><li>The aws_iam_policy_document data source builds a bucket policy programmatically, referencing the raw bucket's ARN and the caller's account ID from the data sources above.</li><li>The templatefile function reads an external shell script and injects Terraform values (database endpoint, environment name, bucket name) as variables, keeping complex startup scripts out of the HCL.</li><li>The locals block uses formatdate to stamp a date, merge to combine two tag maps, and a filtered for expression to keep only enabled items — showing how functions reduce repetition in real configs.</li></ol></div><div class="code-block"><div class="code-header"><span>Data Sources &amp; Templatefile</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># Data sources — read external info
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
+data "aws_iam_policy_document" "bucket_policy" {
+  statement {
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.data["raw"].arn}/*"]
+    principals {
+      type        = "AWS"
+      identifiers = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
+# Templatefile for complex strings
+resource "aws_instance" "app" {
+  user_data = templatefile("${path.module}/scripts/init.sh", {
+    db_host     = aws_db_instance.main.endpoint
+    environment = var.environment
+    bucket_name = module.raw_bucket.bucket_name
+  })
+}
+
+# Terraform functions
+locals {
+  timestamp = formatdate("YYYY-MM-DD", timestamp())
+  merged    = merge(var.default_tags, var.extra_tags)
+  filtered  = { for k, v in var.items : k =&gt; v if v.enabled }
+}</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Terraform for_each and Lifecycle</h3><p>This simulation models how Terraform's for_each tracks resources by stable key and how lifecycle rules block deletion. Change the BUCKETS dict or set PREVENT_DESTROY to False to see different outcomes.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Terraform for_each and lifecycle rules
+# This is not real Terraform — it models the core logic in Python.
+
+import json
+
+# --- Configuration (change these to experiment) ---
+BUCKETS = {
+    "raw":       {"versioning": True,  "lifecycle_days": 0},
+    "processed": {"versioning": True,  "lifecycle_days": 90},
+    "archive":   {"versioning": False, "lifecycle_days": 365},
+}
+ENVIRONMENT = "prod"
+PREVENT_DESTROY = True  # set False to allow deletion
+ENABLE_MONITORING = True
+
+# --- Simulated state (what Terraform already knows about) ---
+state = {
+    "prod-raw-data":       {"versioning": True,  "lifecycle_days": 0},
+    "prod-processed-data": {"versioning": True,  "lifecycle_days": 90},
+}
+
+# --- Plan: for_each creates one resource per map key ---
+print("=== PLAN ===")
+desired = {f"{ENVIRONMENT}-{k}-data": v for k, v in BUCKETS.items()}
+
+to_create = [name for name in desired if name not in state]
+to_update = [name for name in desired if name in state and desired[name] != state[name]]
+to_delete = [name for name in state if name not in desired]
+
+for name in to_create:
+    print(f"  + create  {name}  {desired[name]}")
+for name in to_update:
+    print(f"  ~ update  {name}  {desired[name]}")
+for name in to_delete:
+    if PREVENT_DESTROY:
+        print(f"  ! BLOCKED  {name}  (prevent_destroy = true)")
+    else:
+        print(f"  - destroy {name}")
+
+# --- Conditional resource (count = 1 or 0) ---
+print()
+alarm_count = 1 if ENABLE_MONITORING else 0
+print(f"=== CONDITIONAL RESOURCE ===")
+print(f"  CloudWatch alarm count = {alarm_count} "
+      f"({'created' if alarm_count else 'skipped'})")
+
+# --- Apply ---
+print()
+print("=== APPLY ===")
+for name in to_create:
+    state[name] = desired[name]
+    print(f"  created  {name}")
+for name in to_update:
+    state[name] = desired[name]
+    print(f"  updated  {name}")
+for name in to_delete:
+    if not PREVENT_DESTROY:
+        del state[name]
+        print(f"  destroyed {name}")
+
+print()
+print("=== FINAL STATE ===")
+for name, cfg in state.items():
+    print(f"  {name}: {json.dumps(cfg)}")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change PREVENT_DESTROY to False and observe the archive bucket getting destroyed during apply.</li><li>Remove the 'raw' key from BUCKETS and watch for_each plan a deletion blocked by lifecycle.</li><li>Set ENABLE_MONITORING to False and see the CloudWatch alarm count drop to zero and get skipped.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: for_each Patterns</div><p>Create a variable map of 4 S3 buckets with different configs. Use <code>for_each</code> to create them all. Add one, remove one — observe how only those change. Compare behavior with <code>count</code>.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Dynamic Blocks</div><p>Create a security group with a <code>dynamic "ingress"</code> block. Define rules as a variable list. Add/remove rules by changing the variable. Use <code>terraform plan</code> to see targeted changes.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Workspace-Based Deploy</div><p>Create dev and prod workspaces. Use <code>terraform.workspace</code> to conditionally set instance sizes, counts, and tags. Switch between workspaces and apply — verify isolated state.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Lifecycle Rules</div><p>Create a database with <code>prevent_destroy = true</code>. Try to destroy it. Add <code>ignore_changes = [tags]</code>, change tags manually — verify Terraform ignores the drift. Test <code>create_before_destroy</code>.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Environment Strategy</div><p>Implement both workspace-based and directory-based environment strategies for the same infra (VPC + RDS + S3). Compare pros/cons in a written analysis: isolation, complexity, state management, team workflow.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Advanced Refactoring</div><p>Take a flat Terraform config (all in one main.tf) and refactor: extract modules, add for_each, use dynamic blocks, add lifecycle rules. Use <code>moved</code> blocks to avoid resource recreation. Document each refactoring step.</p></div><div class="card mb-12"><div class="card-title">Assignment 3: Terraform Functions Deep Dive</div><p>Build a config that uses 10+ Terraform functions: lookup, merge, flatten, cidrsubnet, formatdate, templatefile, try, can, one, coalesce. Write tests showing each function's behavior with different inputs.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Conditional resource creation uses:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) if/else blocks</div><div class="quiz-opt" data-correct="true">B) count with ternary expression (count = condition ? 1 : 0)</div><div class="quiz-opt" data-correct="false">C) switch statements</div><div class="quiz-opt" data-correct="false">D) try/catch</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">dynamic blocks are for:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Creating modules</div><div class="quiz-opt" data-correct="true">B) Generating repeated nested blocks from a collection</div><div class="quiz-opt" data-correct="false">C) State management</div><div class="quiz-opt" data-correct="false">D) Provider config</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">prevent_destroy does:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Delete on next apply</div><div class="quiz-opt" data-correct="true">B) Block terraform destroy for that resource (safety net)</div><div class="quiz-opt" data-correct="false">C) Skip planning</div><div class="quiz-opt" data-correct="false">D) Lock state</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">terraform test provides:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Unit tests only</div><div class="quiz-opt" data-correct="true">B) HCL-based integration testing for configurations (1.6+)</div><div class="quiz-opt" data-correct="false">C) Performance tests</div><div class="quiz-opt" data-correct="false">D) Security scans</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">moved blocks allow:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Deleting resources</div><div class="quiz-opt" data-correct="true">B) Renaming/refactoring resources without destroying and recreating them</div><div class="quiz-opt" data-correct="false">C) Importing state</div><div class="quiz-opt" data-correct="false">D) Creating providers</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: Conditional resource creation uses:</div><div class="answer-correct">✅ B) count with ternary expression (count = condition ? 1 : 0)</div><div class="answer-explain">Terraform has no if/else syntax; instead you set count equal to a ternary expression such as count = var.create_bucket ? 1 : 0, which evaluates to 1 (create the resource) or 0 (skip it). Option A is wrong because HCL does not have if/else blocks at the resource level.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: dynamic blocks are for:</div><div class="answer-correct">✅ B) Generating repeated nested blocks from a collection</div><div class="answer-explain">Dynamic blocks exist specifically to generate repeated nested blocks — like multiple ingress rules inside a security group — from a variable list or map, keeping the config DRY. They are not used for creating modules (option A) or managing state (option C).</div></div>
+<div class="answer-item"><div class="answer-q">Q3: prevent_destroy does:</div><div class="answer-correct">✅ B) Block terraform destroy for that resource (safety net)</div><div class="answer-explain">prevent_destroy = true makes Terraform refuse any plan that would delete that resource, acting as a safety net against accidental destruction of databases or data buckets. It does not lock the state file (option D) — state locking is a separate backend feature.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: terraform test provides:</div><div class="answer-correct">✅ B) HCL-based integration testing for configurations (1.6+)</div><div class="answer-explain">terraform test (introduced in Terraform 1.6) lets you write HCL-based integration tests that can spin up real infrastructure, assert on outputs, and tear it down. Security scanning is handled by a separate tool, Checkov (option D), not by terraform test.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: moved blocks allow:</div><div class="answer-correct">✅ B) Renaming/refactoring resources without destroying and recreating them</div><div class="answer-explain">A moved block maps an old resource address to a new one in the state file, so Terraform recognises them as the same resource and performs no destruction. It is not the same as terraform import (option C), which brings externally created resources into state for the first time.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>When would you use for_each instead of count to create multiple S3 buckets?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use <strong>for_each</strong> whenever each bucket has a distinct configuration or name. <code>for_each</code> tracks resources by a stable map key, so adding or removing one bucket only affects that bucket. <code>count</code> tracks by index, so removing an item from the middle of a list causes Terraform to recreate all resources with higher indexes — an expensive and risky side effect for production data stores.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A colleague wants to rename an S3 bucket resource from aws_s3_bucket.landing to aws_s3_bucket.raw_landing. How do you do this without destroying the real bucket?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Add a <strong>moved block</strong> to your configuration: <code>moved { from = aws_s3_bucket.landing  to = aws_s3_bucket.raw_landing }</code>. When you run <code>terraform plan</code>, Terraform will show a move operation rather than a destroy-and-create pair. After a successful <code>terraform apply</code>, the state file is updated and you can delete the moved block. Without this block, Terraform would destroy the old bucket and create a new empty one, losing all data.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How would you combine lifecycle rules and preconditions to protect a production RDS instance from both accidental deletion and undersized instance types?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Set <code>prevent_destroy = true</code> inside the <code>lifecycle</code> block to block any plan that would delete the instance. Add a <strong>precondition</strong> (Terraform 1.2+) also inside <code>lifecycle</code> with <code>condition = contains(["db.t3.medium", "db.r6g.large"], var.db_instance_class)</code> and a clear <code>error_message</code>. The precondition fires at plan time before any infrastructure change, while <code>prevent_destroy</code> acts as a final guard at apply time. Together they catch configuration mistakes early and prevent data loss from both bad inputs and accidental refactoring.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Using count when for_each is better</div><p>Count with lists causes index-shift problems: removing item [1] forces recreation of [2], [3], etc. Use for_each with maps for stable identifiers. Count is only appropriate for identical copies or conditional creation.</p></div><div class="card mb-12"><div class="card-title">🚫 Overusing workspaces for environment isolation</div><p>Workspaces share the same backend config and code — a bug in the config affects all environments. For production, consider directory-based separation with distinct backends for true isolation.</p></div><div class="card mb-12"><div class="card-title">🚫 Ignoring lifecycle rules on stateful resources</div><p>Databases and S3 buckets with data should have <code>prevent_destroy = true</code>. Without it, a typo in variable names or refactoring can trigger destruction of irreplaceable production data.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Nested dynamic blocks making code unreadable</div><p>Multiple levels of dynamic blocks create complex, hard-to-debug configs. If you have nested dynamics, consider extracting to a module or using locals to pre-compute the structures.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">for_each creates resources from maps with stable keys — safer than count for dynamic collections</li><li class="obj-item">Dynamic blocks generate repeated nested blocks (e.g., ingress rules) from variables — keeping configs DRY</li><li class="obj-item">Workspaces isolate state for the same config across environments — but directory strategy offers stronger isolation</li><li class="obj-item">Lifecycle rules control behavior: prevent_destroy protects critical resources, ignore_changes handles managed drift</li><li class="obj-item">Moved blocks enable safe refactoring (renaming, restructuring) without destroying and recreating resources</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Pattern</th><th>Description</th></tr><tr><td>for_each = var.map</td><td>Create resource per map entry</td></tr><tr><td>each.key / each.value</td><td>Access current item in for_each</td></tr><tr><td>count = condition ? 1 : 0</td><td>Conditionally create resource</td></tr><tr><td>dynamic "block" { for_each }</td><td>Generate repeated nested blocks</td></tr><tr><td>terraform workspace new name</td><td>Create isolated workspace</td></tr><tr><td>terraform.workspace</td><td>Get current workspace name</td></tr><tr><td>prevent_destroy = true</td><td>Block accidental destroy</td></tr><tr><td>ignore_changes = [field]</td><td>Ignore external drift on fields</td></tr><tr><td>create_before_destroy = true</td><td>Zero-downtime replacement</td></tr><tr><td>moved { from = x; to = y }</td><td>Refactor without recreate</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="for_each: when items have stable identifiers (map keys). count: when you need N identical copies. for_each is preferred because adding/removing items doesn't shift other resources." data-front="When should you use for_each vs count?"></div>
+<div class="fc-item" data-back="Generates repeated nested blocks (like ingress rules) from a variable. Syntax: dynamic 'block_name' { for_each = var.list; content { ... } }. Keeps config DRY for variable-length nested structures." data-front="What is a dynamic block?"></div>
+<div class="fc-item" data-back="A lifecycle rule that causes Terraform to error if a destroy is planned for this resource. Protects critical resources (databases, storage) from accidental deletion. Must be removed to destroy." data-front="What does prevent_destroy do?"></div>
+<div class="fc-item" data-back="When a resource must be replaced, creates the new one first, then destroys the old. Enables zero-downtime deployments. Default behavior is destroy-then-create." data-front="What does create_before_destroy do?"></div>
+<div class="fc-item" data-back="Each workspace has its own state file but shares the same config. Switch with 'workspace select'. Use terraform.workspace variable for conditional logic. Good for simple env separation." data-front="How do Terraform workspaces work?"></div>
+<div class="fc-item" data-back="Tells Terraform that a resource was renamed or moved to a module, so it updates state instead of destroying and recreating. Essential for safe refactoring. Available since Terraform 1.1." data-front="What is the moved block used for?"></div>
+<div class="fc-item" data-back="Tells Terraform to ignore drift on specified attributes. Use when external systems modify fields (e.g., auto-scaling changes tags, or manual console edits you want to keep)." data-front="What does ignore_changes do?"></div>
+<div class="fc-item" data-back="Lifecycle validation added in Terraform 1.2. Preconditions check before apply (e.g., instance size valid). Postconditions check after (e.g., endpoint reachable). Fail with custom error messages." data-front="What are preconditions and postconditions?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4</a><a class="btn btn-primary next-btn" href="day-06.html">Day 6 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Conditional creation?", "a": "count = var.enabled ? 1 : 0 — creates resource only when condition is true"}, {"q": "for_each vs count?", "a": "for_each: map/set, named instances, stable identity. count: integer, indexed, order-sensitive"}, {"q": "dynamic block?", "a": "Generates repeated nested blocks: dynamic \"tag\" { for_each = var.tags; content {...} }"}, {"q": "prevent_destroy?", "a": "lifecycle rule blocking destroy — protects databases, S3 buckets, critical resources"}, {"q": "create_before_destroy?", "a": "New resource created before old one destroyed — zero-downtime replacement"}, {"q": "ignore_changes?", "a": "Skip drift on specified attributes — useful when external systems modify resources"}, {"q": "moved block?", "a": "Refactor resource names/modules without destroy+recreate: moved { from = ... to = ... }"}, {"q": "Terraform testing tools?", "a": "terraform test (native), Checkov (security), tflint (lint), Terratest (Go integration)"}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-19';</script>
+</body></html>

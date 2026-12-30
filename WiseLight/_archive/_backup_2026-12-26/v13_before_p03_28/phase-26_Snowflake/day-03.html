@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 11 Day 3 — Micro-partitions, Pruning &amp; Clustering | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 11 — Snowflake</a><span class="sep">›</span><span class="current">Day 3</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-03" data-phase="cde-snowflake" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 3 of 7</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Advanced</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 3 — Micro-partitions, Pruning &amp; Clustering</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">How Snowflake stores data, partition pruning, clustering keys and the Query Profile</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A query scanning 10,000 partitions when it only needs 12 wastes credits and time. This lesson shows you exactly how Snowflake decides which data to skip, and how to keep that number low.</p><p class="wl-bigidea"><strong>Big idea:</strong> Snowflake skips data automatically — your job is to avoid breaking that mechanism.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Describe micro-partitions and their metadata</strong>Knowing what metadata Snowflake stores per partition explains why some filters are fast and others are not.</div></div>
+<div class="obj-item"><span class="obj-icon">✂️</span><div class="obj-text"><strong>Explain how partition pruning skips data</strong>Understanding pruning helps you write filters that let Snowflake ignore irrelevant partitions and reduce scan cost.</div></div>
+<div class="obj-item"><span class="obj-icon">🔍</span><div class="obj-text"><strong>Read the Query Profile for bottlenecks</strong>The Query Profile shows exactly where time and memory are spent, so you can target the right fix.</div></div>
+<div class="obj-item"><span class="obj-icon">🗝️</span><div class="obj-text"><strong>Decide when a clustering key is worth it</strong>Clustering costs credits; knowing the right conditions prevents you from spending money on tables that do not benefit.</div></div>
+</div></div>
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">🗂️ What a Micro-partition Is</div>
+<p>When you load data into a Snowflake table, Snowflake automatically divides it into <strong>micro-partitions</strong>. Each micro-partition holds roughly 50–500 MB of uncompressed data and is stored in a <strong>columnar</strong> format, meaning each column is saved separately rather than row by row.</p><p>You never define micro-partitions yourself. Snowflake creates them in the order data arrives and they are <strong>immutable</strong> — once written, a partition is never edited, only replaced.</p><p>For every micro-partition, Snowflake records lightweight <strong>metadata</strong>: the minimum and maximum value of each column, the number of distinct values, and the null count. This metadata is the engine behind fast queries.</p><div class="callout tip"><span class="callout-icon">💡</span><div>Think of micro-partitions like sealed envelopes in a filing cabinet. Each envelope has a label on the outside saying the earliest and latest date inside. You can decide whether to open it just by reading the label — without touching the contents.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">✂️ How Pruning Skips Partitions</div>
+<p><strong>Partition pruning</strong> is the process of skipping micro-partitions that cannot possibly contain rows matching your filter. Snowflake compares your filter value against the min/max metadata for each partition and discards any partition where the range does not overlap.</p><p>For example, a filter <code>WHERE order_date = '2026-12-01'</code> will skip every partition whose max date is before December or whose min date is after December. Only partitions whose range includes that date are scanned.</p><p>Pruning breaks down when you <strong>wrap the filter column in a function</strong>. Writing <code>TO_CHAR(order_date, 'YYYY-MM') = '2026-12'</code> transforms the column before comparison, so Snowflake cannot use the raw min/max metadata and may scan every partition. Always filter on the raw column with a range or equality check — this is called a <strong>sargable</strong> filter.</p><div class="callout warn"><span class="callout-icon">⚠️</span><div>A filter like <code>YEAR(order_date) = 2026</code> looks simple but hides the column inside a function. Rewrite it as <code>order_date BETWEEN '2026-01-01' AND '2026-12-31'</code> to keep pruning active.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗝️ Clustering Keys and When to Use Them</div>
+<p>Micro-partitions are created in load order. If your data arrives out of order for the column you filter on most often — for example, orders from many regions mixed together — the min/max ranges of different partitions will <strong>overlap heavily</strong>. Overlapping ranges mean pruning cannot skip many partitions.</p><p>A <strong>clustering key</strong> tells Snowflake to reorganise data in the background so that rows with similar values on the chosen column end up in the same partitions. This is called <strong>Automatic Clustering</strong> and is billed in credits.</p><ol><li>Identify a large table (multi-TB) with a stable, repeated filter pattern, such as always filtering by <code>order_date</code>.</li><li>Run <code>SYSTEM$CLUSTERING_INFORMATION</code> to measure current clustering quality.</li><li>If clustering depth is high, add a clustering key with <code>ALTER TABLE ... CLUSTER BY</code>.</li><li>Monitor credit usage and re-check clustering quality after a few hours.</li></ol><div class="callout info"><span class="callout-icon">ℹ️</span><div>Avoid clustering on a unique ID column. Every row has a different value, so Snowflake would constantly rearrange data without improving pruning. Use coarser keys such as a date or a truncated timestamp.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔍 Reading the Query Profile</div>
+<p>The <strong>Query Profile</strong> is a visual breakdown of every step Snowflake took to run your query. You open it in Snowsight by clicking on a completed query. Each box is an <strong>operator</strong> — a scan, join, aggregation, or sort — and the width of the connecting lines shows relative data volume.</p><p>The two numbers to check first are <strong>partitions scanned vs partitions total</strong>. A ratio like 12 of 10,000 means excellent pruning. A ratio of 9,800 of 10,000 means pruning is not working and you should review your filter.</p><p>Also check <strong>bytes spilled to local storage</strong> and <strong>bytes spilled to remote storage</strong>. Spilling means the virtual warehouse ran out of memory and had to write intermediate data to disk. Local spilling is slower than in-memory; remote spilling is much slower still. Fix spilling by reducing data earlier in the query (filter before joining) or by using a larger warehouse size.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">📊 Measuring and Monitoring Clustering</div>
+<p>Before adding a clustering key, measure whether the table actually needs one. The function <code>SYSTEM$CLUSTERING_INFORMATION</code> returns a JSON object with two key fields: <strong>average_depth</strong> and <strong>average_overlaps</strong>. A low average depth (close to 1) means partitions are well-separated and pruning is already effective. A high depth means many partitions overlap for that column.</p><p>You can also query <code>SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY</code> to find recent slow queries and inspect their <code>partitions_scanned</code> and <code>bytes_spilled_to_local_storage</code> columns. This gives you a data-driven way to prioritise which tables to investigate.</p><div class="callout tip"><span class="callout-icon">💡</span><div>The analogy of the filing cabinet breaks down here: a real cabinet cannot reorganise itself overnight. Snowflake's Automatic Clustering does exactly that — it runs silently in the background and charges you only for the compute it uses.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Micro-partition</dt><dd>An automatically created, immutable columnar storage unit of 50–500 MB that Snowflake uses to organise table data.</dd><dt>Partition metadata</dt><dd>Lightweight statistics stored per micro-partition: min value, max value, distinct count, and null count for each column.</dd><dt>Partition pruning</dt><dd>Snowflake's process of skipping micro-partitions whose min/max range cannot match a query filter, reducing data scanned.</dd><dt>Sargable filter</dt><dd>A filter written directly on a raw column (not wrapped in a function) so that Snowflake can use min/max metadata to prune.</dd><dt>Clustering key</dt><dd>A column or expression that tells Snowflake to reorganise a large table's partitions in the background to improve pruning.</dd><dt>Automatic Clustering</dt><dd>Snowflake's background service that continuously re-sorts a table's micro-partitions according to its clustering key, billed in credits.</dd><dt>Spilling</dt><dd>Writing intermediate query data to disk (local or remote) because the virtual warehouse ran out of memory, slowing the query.</dd></dl>
+</div></div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg820b1dt dg820b1dd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg820b1dt">Pruning with Min/Max Metadata</title><desc id="dg820b1dd">Snowflake reads partition labels before scanning, skipping any partition whose date range cannot contain the filter value.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Filter value</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">WHERE</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">order_date='2026-12-01'</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Metadata check</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Compare filter vs</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">min/max</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-bad"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Skipped parts</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">P1, P2, P4 — no</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">match</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Scanned part</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">P3 — range matches</text></g></svg><figcaption><strong>Pruning with Min/Max Metadata.</strong> Snowflake reads partition labels before scanning, skipping any partition whose date range cannot contain the filter value.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Pruning with min/max metadata</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">Query: WHERE order_date = '2026-12-01'
+
+ partition  min(order_date)  max(order_date)   scanned?
+ P1         2026-11-01       2026-11-15        skip
+ P2         2026-11-16       2026-11-30        skip
+ P3         2026-12-01       2026-12-10        SCAN
+ P4         2026-12-11       2026-12-20        skip
+
+ Partitions scanned: 1 of 4   → good pruning</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does wrapping a filter column in a function like TO_CHAR() hurt query performance in Snowflake?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Snowflake's pruning relies on comparing the raw filter value against per-partition min/max metadata. When you wrap the column in a function, Snowflake cannot use that metadata because the stored min/max values are for the original column, not the transformed result — so it must scan every partition instead of skipping irrelevant ones.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to check whether a table is well-clustered and how to add or change a clustering key. It also contrasts a pruning-friendly filter with one that may defeat pruning.</p><ol class="wl-steps"><li>Call SYSTEM$CLUSTERING_INFORMATION with the table name and the column to evaluate; it returns JSON with average_depth and average_overlaps.</li><li>Use ALTER TABLE ... CLUSTER BY to set a clustering key on one or more columns; Automatic Clustering then reorganises partitions in the background.</li><li>The first SELECT uses a direct range filter on the raw order_date column, so Snowflake can apply min/max pruning.</li><li>The second SELECT wraps order_date in TO_CHAR, hiding the raw value from the metadata check and potentially forcing a full scan.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · clustering.sql</span></div><pre><code>-- How well is the table clustered on order_date?
+SELECT SYSTEM$CLUSTERING_INFORMATION('ANALYTICS.FCT_ORDERS', '(order_date)');
+
+-- Add a clustering key to a large table
+ALTER TABLE ANALYTICS.FCT_ORDERS CLUSTER BY (order_date, region);
+
+-- Pruning-friendly vs unfriendly filters
+SELECT COUNT(*) FROM ANALYTICS.FCT_ORDERS WHERE order_date &gt;= '2026-12-01';     -- prunes
+SELECT COUNT(*) FROM ANALYTICS.FCT_ORDERS WHERE TO_CHAR(order_date,'YYYY-MM') = '2026-12'; -- may not</code></pre></div><p>Check average_depth and average_overlaps in the result; lower is better.</p><div class="wl-why"><p><strong>Why it matters:</strong> This query surfaces the ten slowest queries from the past 24 hours and shows their partition scan ratios and spill volumes, giving you a data-driven starting point for optimisation.</p><ol class="wl-steps"><li>Query SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY, which logs every query run in the account with timing and resource metrics.</li><li>Divide total_elapsed_time by 1000 to convert milliseconds to seconds for readability.</li><li>Select partitions_scanned and partitions_total to identify queries with poor pruning (high ratio of scanned to total).</li><li>Select bytes_spilled_to_local_storage and bytes_spilled_to_remote_storage to find queries suffering from memory pressure.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · find_slow.sql</span></div><pre><code>SELECT query_id, warehouse_name, total_elapsed_time/1000 AS secs,
+       partitions_scanned, partitions_total,
+       bytes_spilled_to_local_storage, bytes_spilled_to_remote_storage
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+WHERE start_time &gt;= DATEADD(day,-1,CURRENT_TIMESTAMP())
+ORDER BY total_elapsed_time DESC LIMIT 10;</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Partition Pruning in SQLite</h3><p>This simulation creates a tiny in-memory table of orders split across four partitions and shows how min/max metadata allows Snowflake-style pruning. Change the filter_date variable to see which partitions get scanned or skipped.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Snowflake micro-partition pruning using sqlite3 in-memory
+# This is not real Snowflake — it models the min/max metadata pruning concept.
+
+import sqlite3
+from datetime import date, timedelta
+import random
+
+random.seed(42)
+
+# --- Build an in-memory orders table ---
+conn = sqlite3.connect(':memory:')
+cur = conn.cursor()
+cur.execute('''
+    CREATE TABLE orders (
+        order_id   INTEGER,
+        order_date TEXT,
+        partition  INTEGER
+    )
+''')
+
+# Simulate 4 partitions with known date ranges
+partition_ranges = [
+    (1, date(2026, 11, 1),  date(2026, 11, 15)),
+    (2, date(2026, 11, 16), date(2026, 11, 30)),
+    (3, date(2026, 12, 1),  date(2026, 12, 10)),
+    (4, date(2026, 12, 11), date(2026, 12, 20)),
+]
+
+order_id = 1
+for part, start, end in partition_ranges:
+    days = (end - start).days + 1
+    for i in range(days):
+        d = start + timedelta(days=i)
+        cur.execute('INSERT INTO orders VALUES (?, ?, ?)',
+                    (order_id, d.isoformat(), part))
+        order_id += 1
+conn.commit()
+
+# --- Build partition metadata (min/max per partition) ---
+cur.execute('''
+    SELECT partition, MIN(order_date), MAX(order_date)
+    FROM orders GROUP BY partition
+''')
+metadata = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
+
+print("Partition metadata (min/max order_date):")
+for p, (mn, mx) in metadata.items():
+    print(f"  P{p}: {mn} -&gt; {mx}")
+
+# --- Simulate pruning for a filter ---
+filter_date = '2026-12-01'   # &lt;-- change this to experiment
+
+print(f"\nFilter: order_date = '{filter_date}'")
+scanned, skipped = [], []
+for p, (mn, mx) in metadata.items():
+    if mn &lt;= filter_date &lt;= mx:
+        scanned.append(p)
+    else:
+        skipped.append(p)
+
+print(f"  Skipped partitions : {skipped}")
+print(f"  Scanned partitions : {scanned}")
+
+# --- Run the actual query only on scanned partitions ---
+placeholders = ','.join('?' for _ in scanned)
+if scanned:
+    cur.execute(
+        f'SELECT COUNT(*) FROM orders WHERE order_date = ? AND partition IN ({placeholders})',
+        [filter_date] + scanned
+    )
+    count = cur.fetchone()[0]
+else:
+    count = 0
+
+print(f"  Rows found         : {count}")
+print(f"  Pruning ratio      : {len(scanned)} of {len(metadata)} partitions scanned")
+conn.close()</pre></div></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Pruning test</div><p>On TPCH_SF100.ORDERS, compare partitions scanned for a filter on O_ORDERDATE versus on O_COMMENT LIKE.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Query Profile</div><p>Run a join of LINEITEM and ORDERS and identify the most expensive operator in the Query Profile.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Clustering info</div><p>Run SYSTEM$CLUSTERING_INFORMATION on a sample table for two different columns and explain the difference.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Spilling</div><p>Run a large GROUP BY on an XS warehouse, note spilling, then rerun on M and compare.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Clustering decision</div><p>For a 5 TB events table filtered by event_date and tenant_id, decide whether to cluster, on which keys, and estimate the trade-off against credit cost.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Tuning report</div><p>Pick the three slowest queries from QUERY_HISTORY and write a tuning recommendation for each.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Clustering small tables</div><p>Tables under about 1 TB rarely benefit; Automatic Clustering just costs credits.</p></div><div class="card mb-12"><div class="card-title">High-cardinality clustering keys</div><p>Clustering on a unique ID causes constant reclustering. Use coarser keys such as date or a truncated timestamp.</p></div><div class="card mb-12"><div class="card-title">Functions on filter columns</div><p>Transforming the filter column can stop pruning. Filter on the raw column with a range.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Micro-partitions are:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Defined by the user</div><div class="quiz-opt" data-correct="true">B) Created automatically and immutable</div><div class="quiz-opt" data-correct="false">C) Stored in the warehouse</div><div class="quiz-opt" data-correct="false">D) Only for JSON</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Pruning relies on:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Indexes</div><div class="quiz-opt" data-correct="true">B) Per-partition min/max metadata</div><div class="quiz-opt" data-correct="false">C) Primary keys</div><div class="quiz-opt" data-correct="false">D) Views</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Bytes spilled to remote storage usually means:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Good performance</div><div class="quiz-opt" data-correct="true">B) The warehouse ran out of memory</div><div class="quiz-opt" data-correct="false">C) The table is clustered</div><div class="quiz-opt" data-correct="false">D) Results were cached</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">A clustering key is most appropriate for:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A 10 MB lookup table</div><div class="quiz-opt" data-correct="true">B) A multi-TB table with consistent filters</div><div class="quiz-opt" data-correct="false">C) Every table</div><div class="quiz-opt" data-correct="false">D) Temporary tables</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Which function reports clustering quality?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) SYSTEM$CLUSTERING_INFORMATION</div><div class="quiz-opt" data-correct="false">B) SYSTEM$PIPE_STATUS</div><div class="quiz-opt" data-correct="false">C) GET_DDL</div><div class="quiz-opt" data-correct="false">D) RESULT_SCAN</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Micro-partitions are:</div><div class="answer-correct">B) Created automatically and immutable</div><p>Snowflake creates them automatically; updates write new partitions.</p><div class="answer-explain">Micro-partitions are created automatically by Snowflake in load order and are immutable — they are never edited after creation. Option A is wrong because users have no control over partition boundaries; Snowflake manages them entirely.</div></div><div class="answer-item"><div class="answer-q">Q2: Pruning relies on:</div><div class="answer-correct">B) Per-partition min/max metadata</div><p>Min/max metadata lets Snowflake skip partitions that cannot match.</p><div class="answer-explain">Pruning works by comparing a query's filter value against the per-partition min and max values stored in metadata. Option A is wrong because Snowflake tables have no traditional indexes; the min/max metadata is the lightweight substitute that makes pruning possible.</div></div><div class="answer-item"><div class="answer-q">Q3: Bytes spilled to remote storage usually means:</div><div class="answer-correct">B) The warehouse ran out of memory</div><p>Spilling indicates memory pressure; reduce data or scale up.</p><div class="answer-explain">Bytes spilled to remote storage means the virtual warehouse exhausted both its in-memory and local-disk capacity and had to write intermediate data to remote object storage, which is the slowest option. Option A is wrong because spilling is a sign of memory pressure, not good performance.</div></div><div class="answer-item"><div class="answer-q">Q4: A clustering key is most appropriate for:</div><div class="answer-correct">B) A multi-TB table with consistent filters</div><p>Large tables with selective, stable filters benefit most.</p><div class="answer-explain">A clustering key is only cost-effective on a multi-TB table that is consistently filtered on the same column, because Automatic Clustering consumes credits. Option A is wrong because a 10 MB lookup table is far too small to benefit — the clustering cost would exceed any query savings.</div></div><div class="answer-item"><div class="answer-q">Q5: Which function reports clustering quality?</div><div class="answer-correct">A) SYSTEM$CLUSTERING_INFORMATION</div><p>It returns depth and overlap statistics for given columns.</p><div class="answer-explain">SYSTEM$CLUSTERING_INFORMATION is the Snowflake function that returns clustering quality metrics such as average_depth and average_overlaps for a given table and column. Option B (SYSTEM$PIPE_STATUS) is for monitoring Snowpipe ingestion, not clustering.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is partition pruning?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Skipping micro-partitions whose metadata shows they cannot contain matching rows, which reduces data scanned and cost.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you diagnose a slow query?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Open the Query Profile: check the most expensive operators, partitions scanned versus total, spilling, and join explosions. Then fix filters, clustering or warehouse size.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>What are the costs of Automatic Clustering?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Background reclustering uses serverless credits proportional to churn. Frequent DML on a clustered table increases cost, so measure benefit against credits in AUTOMATIC_CLUSTERING_HISTORY.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Tables are stored as immutable columnar micro-partitions</li><li class="obj-item">Min/max metadata enables pruning</li><li class="obj-item">Keep filters sargable on raw columns</li><li class="obj-item">Clustering keys help only large, consistently filtered tables</li><li class="obj-item">Query Profile shows operators, pruning and spilling</li><li class="obj-item">Spilling means memory pressure</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>SYSTEM$CLUSTERING_INFORMATION(t, cols)</code></td><td>Clustering depth and overlap</td></tr><tr><td><code>ALTER TABLE t CLUSTER BY (c)</code></td><td>Define clustering key</td></tr><tr><td><code>ALTER TABLE t SUSPEND RECLUSTER</code></td><td>Pause automatic clustering</td></tr><tr><td><code>QUERY_HISTORY.partitions_scanned</code></td><td>Pruning effectiveness</td></tr><tr><td><code>bytes_spilled_to_remote_storage</code></td><td>Memory pressure indicator</td></tr><tr><td><code>EXPLAIN SELECT ...</code></td><td>Show plan without running</td></tr><tr><td><code>RESULT_SCAN(LAST_QUERY_ID())</code></td><td>Query previous result</td></tr><tr><td><code>AUTOMATIC_CLUSTERING_HISTORY</code></td><td>Reclustering credits</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-02.html">← Day 2</a><a class="btn btn-primary next-btn" href="day-04.html">Day 4 — Time Travel, Fail-safe &amp; Zero-copy Cloning →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Micro-partition size?", "a": "50–500 MB uncompressed, columnar."}, {"q": "What metadata enables pruning?", "a": "Min and max values per column per partition."}, {"q": "What breaks pruning?", "a": "Functions applied to the filter column, or poorly clustered data."}, {"q": "When to add a clustering key?", "a": "Very large tables with stable, selective filter columns."}, {"q": "What does spilling indicate?", "a": "Insufficient warehouse memory for the operation."}, {"q": "Where do you see partitions scanned?", "a": "Query Profile or ACCOUNT_USAGE.QUERY_HISTORY."}, {"q": "Good clustering key cardinality?", "a": "Low to medium, such as date, not unique IDs."}, {"q": "Are micro-partitions mutable?", "a": "No, DML writes new partitions."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-snowflake';</script>
+</body></html>

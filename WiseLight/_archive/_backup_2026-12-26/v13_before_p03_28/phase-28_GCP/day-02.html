@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 26 Day 2 — Cloud Storage (GCS) &amp; Data Lake Layout | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 26 — GCP for Data Engineers</a><span class="sep">›</span><span class="current">Day 2</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-02" data-phase="cde-gcp" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 2 of 11</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 2 — Cloud Storage (GCS) &amp; Data Lake Layout</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Buckets, storage classes, lifecycle, object versioning, partitioned layouts, signed URLs and event notifications</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Raw data files land in your pipeline at unpredictable times, in mixed formats, and they must survive accidental deletion, audits, and cost reviews. This lesson shows you how to organise, protect, and automate data movement in Google Cloud Storage so your lake stays clean and your pipelines start themselves.</p><p class="wl-bigidea"><strong>Big idea:</strong> GCS is the durable, event-driven foundation every GCP data lake is built on.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🪣</span><div class="obj-text"><strong>Create buckets with correct location and storage class</strong>Choosing the right region and class avoids unnecessary latency and retrieval fees.</div></div>
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Organise a raw, staged, and curated lake layout</strong>A consistent zone structure lets BigQuery, Spark, and Dataflow find and prune data efficiently.</div></div>
+<div class="obj-item"><span class="obj-icon">🔒</span><div class="obj-text"><strong>Protect data with versioning, lifecycle, and IAM</strong>Automated rules and access controls reduce human error and keep compliance auditors happy.</div></div>
+<div class="obj-item"><span class="obj-icon">📣</span><div class="obj-text"><strong>Trigger pipelines with Pub/Sub bucket notifications</strong>Event-driven pipelines start the moment a file lands, removing the need for polling.</div></div>
+</div></div>
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">🪣 Buckets, Objects, and Locations</div>
+<p>GCS stores data as <strong>objects</strong> inside <strong>buckets</strong>. An object is any file — a JSON log, a Parquet table, a CSV export. A bucket is the top-level container that holds those objects. Bucket names are <strong>globally unique</strong> across all GCP customers, so <code>acme-lake-raw</code> can only belong to one project in the world.</p><p>When you create a bucket you choose a <strong>location</strong>: a single <em>region</em> (e.g. <code>europe-west2</code>), a <em>dual-region</em> (two nearby regions for redundancy), or a <em>multi-region</em> (e.g. <code>EU</code>, spread across a continent). Closer to your compute means lower latency and no cross-region egress fees.</p><div class="callout tip"><span class="callout-icon">💡</span><div>Think of a bucket like a post-office box: the box number is unique worldwide, and you choose which city the box sits in when you open it. You cannot move the box to a different city later — just like you cannot change a bucket's location after creation.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💰 Storage Classes and Cost Trade-offs</div>
+<p>GCS has four <strong>storage classes</strong>. Each trades storage price against access cost.</p><ul><li><strong>Standard</strong> — highest storage price, no retrieval fee, no minimum duration. Use for hot data accessed daily.</li><li><strong>Nearline</strong> — cheaper storage, small retrieval fee, <strong>30-day minimum</strong> storage duration. Use for data accessed roughly once a month.</li><li><strong>Coldline</strong> — cheaper still, higher retrieval fee, <strong>90-day minimum</strong>. Use for quarterly backups.</li><li><strong>Archive</strong> — lowest storage price, highest retrieval fee, <strong>365-day minimum</strong>. Use for compliance archives you almost never read.</li></ul><p>The minimum duration means if you delete a Coldline object after 10 days, you are still billed for 90 days. Plan your lifecycle rules around these minimums to avoid surprise charges.</p><div class="callout info"><span class="callout-icon">ℹ️</span><div>The analogy breaks down here: unlike a physical archive room, you can still read Archive data — it just costs more and takes a moment longer to retrieve.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗂️ Lake Zones and Hive-Style Partitions</div>
+<p>A well-designed data lake separates data by how processed it is. Use three zones, each as its own bucket or prefix:</p><ul><li><strong>Raw</strong> — data exactly as received (JSON, CSV). Treat it as immutable.</li><li><strong>Staged</strong> — cleaned, typed, converted to Parquet or Avro.</li><strong>Curated</strong> — business-ready aggregates, partitioned for query engines.</ul><p>Within each zone, use <strong>Hive-style partitions</strong>: folder names in the form <code>key=value</code>, for example <code>orders/dt=2026-12-27/hour=09/</code>. BigQuery external tables, Spark, and Dataflow all understand this convention and can <strong>prune</strong> (skip) partitions that do not match a query's filter, which dramatically reduces bytes scanned and cost.</p><div class="callout tip"><span class="callout-icon">💡</span><div>Think of Hive partitions like labelled filing-cabinet drawers. A query for December 27 only opens that one drawer instead of reading every file in the cabinet.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔒 Protection: Access, Versioning, and Retention</div>
+<p>GCS offers several layers of protection. Apply them in this order when setting up a new bucket:</p><ol><li><strong>Uniform bucket-level access</strong> — disables per-object ACLs so all access is controlled only by IAM. This makes permissions auditable and consistent.</li><li><strong>Public access prevention</strong> — blocks any configuration that would make objects publicly readable, even if someone tries to set it later.</li><li><strong>Object versioning</strong> — every overwrite or delete keeps the previous version. You can list all versions and restore an older one.</li><li><strong>Soft delete</strong> — deleted objects are retained for a configurable window before permanent removal.</li><li><strong>Retention policies and locks</strong> — objects cannot be deleted before a minimum age, which satisfies compliance requirements such as financial record-keeping.</li></ol><p>For regulated industries, <strong>CMEK</strong> (Customer-Managed Encryption Keys) via Cloud KMS lets you control and rotate the encryption keys yourself rather than relying on Google-managed keys.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">📣 Lifecycle Rules and Event Notifications</div>
+<p><strong>Lifecycle rules</strong> automate storage class transitions and deletions. You write a JSON policy that says, for example, move objects to Nearline after 30 days and to Archive after 365 days. GCS evaluates the rules daily and acts without any manual work.</p><p><strong>Bucket notifications</strong> connect GCS to the rest of your pipeline. When an object is finalised (fully written) or deleted, GCS publishes a message to a <strong>Pub/Sub</strong> topic. A downstream service — a Cloud Function, Cloud Run job, or Dataflow pipeline — subscribes to that topic and starts processing immediately.</p><div class="callout info"><span class="callout-icon">ℹ️</span><div><strong>Eventarc</strong> is a newer alternative that can route GCS events directly to Cloud Run or Cloud Functions without you managing the Pub/Sub subscription manually. Both approaches achieve the same event-driven result.</div></div><p>Together, lifecycle rules and notifications mean your lake tiers itself automatically and your pipelines run as soon as data arrives — no polling, no cron jobs.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Bucket</dt><dd>A globally named container in GCS that holds objects; location and storage class are set at creation.</dd><dt>Storage class</dt><dd>A label on a bucket or object that controls the price balance between storing data and reading it back.</dd><dt>Hive-style partition</dt><dd>A folder naming convention using key=value pairs so query engines can skip irrelevant folders automatically.</dd><dt>Uniform bucket-level access</dt><dd>A bucket setting that disables per-object ACLs so all access is governed solely by IAM policies.</dd><dt>Object versioning</dt><dd>A bucket feature that retains every previous version of an object when it is overwritten or deleted.</dd><dt>Lifecycle rule</dt><dd>A JSON policy that automatically changes an object's storage class or deletes it after a set number of days.</dd><dt>Pub/Sub notification</dt><dd>A GCS feature that publishes a message to a Pub/Sub topic whenever an object is created or deleted.</dd></dl>
+</div></div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg7f5df6t dg7f5df6d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg7f5df6t">GCS Data Lake Zone Flow</title><desc id="dg7f5df6d">Data moves left to right through three zones; lifecycle rules tier cold objects downward automatically.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Raw bucket</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">JSON/CSV, immutable</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">landing</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Staged bucket</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">Cleaned Parquet/Avro</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Curated bucket</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Partitioned for</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">BQ/Spark</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Pub/Sub topic</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Triggers pipeline on</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">upload</text></g></svg><figcaption><strong>GCS Data Lake Zone Flow.</strong> Data moves left to right through three zones; lifecycle rules tier cold objects downward automatically.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Lake zones in GCS</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">gs://acme-lake-raw/       landing, immutable, JSON/CSV as received
+   orders/dt=2026-12-27/hour=09/*.json
+gs://acme-lake-staged/    cleaned, typed, Parquet/Avro
+   orders/dt=2026-12-27/*.parquet
+gs://acme-lake-curated/   business-ready, partitioned for BigQuery/Spark
+   fct_orders/dt=2026-12-27/*.parquet
+
+lifecycle: raw → Nearline after 30 d → Archive after 365 d</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does GCS use Hive-style partition folders like dt=2026-12-27 instead of plain date folders like 2026/12/27?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Hive-style key=value folder names let BigQuery, Spark, and Dataflow automatically recognise the partition column and its value. When a query filters on that column, the engine skips all other partition folders without reading them, reducing bytes scanned and cost.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This script shows the complete setup sequence for a production-ready raw bucket: creating it with the right location and access controls, enabling versioning, applying a lifecycle policy, uploading a file, and wiring up a Pub/Sub notification — all from the command line.</p><ol class="wl-steps"><li>Create the bucket in a specific region with uniform bucket-level access and public access prevention enabled from the start.</li><li>Enable object versioning so every overwrite keeps the previous copy recoverable.</li><li>Write a lifecycle JSON file with two rules — transition to Nearline at 30 days and to Archive at 365 days — then apply it to the bucket.</li><li>Upload a local file to a Hive-partitioned path and create a Pub/Sub notification so downstream services are alerted when new objects land.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash · buckets.sh</span></div><pre><code>gcloud storage buckets create gs://acme-lake-raw --location=europe-west2 \
+  --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets update gs://acme-lake-raw --versioning
+
+cat &gt; lifecycle.json &lt;&lt;'EOF'
+{"rule":[
+  {"action":{"type":"SetStorageClass","storageClass":"NEARLINE"},"condition":{"age":30}},
+  {"action":{"type":"SetStorageClass","storageClass":"ARCHIVE"},"condition":{"age":365}}]}
+EOF
+gcloud storage buckets update gs://acme-lake-raw --lifecycle-file=lifecycle.json
+
+gcloud storage cp orders.json gs://acme-lake-raw/orders/dt=2026-12-27/
+gcloud storage buckets notifications create gs://acme-lake-raw --topic=raw-files</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This Python script shows how to read and write GCS objects programmatically using the google-cloud-storage client and gcsfs, which is the pattern used inside Dataflow jobs, Cloud Functions, and notebook-based pipelines.</p><ol class="wl-steps"><li>Create a storage client, get a reference to the bucket, and upload a local JSON file to a Hive-partitioned object path using blob.upload_from_filename.</li><li>Read the same JSON file directly from GCS into a pandas DataFrame using the gs:// URI — this works because pandas delegates to the gcsfs library for GCS access.</li><li>Write the cleaned DataFrame as Parquet to the staged bucket, again using a gs:// URI, completing the raw-to-staged step of the pipeline.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · gcs_io.py</span></div><pre><code>from google.cloud import storage
+import pandas as pd
+
+client = storage.Client()
+bucket = client.bucket("acme-lake-raw")
+blob = bucket.blob("orders/dt=2026-12-27/orders.json")
+blob.upload_from_filename("orders.json")
+
+df = pd.read_json("gs://acme-lake-raw/orders/dt=2026-12-27/orders.json", lines=True)  # needs gcsfs
+df.to_parquet("gs://acme-lake-staged/orders/dt=2026-12-27/orders.parquet")</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate GCS Lake Layout and Lifecycle</h3><p>This simulation models a miniature GCS data lake in memory: it stores objects with metadata, applies lifecycle rules to tier them by age, and fires a Pub/Sub-style notification when a new object is created. Change the AGE_DAYS values or add new objects to see how lifecycle transitions work.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: GCS bucket lifecycle and Pub/Sub notification
+# Runs entirely in memory — no real GCS or network calls.
+
+import json
+from datetime import datetime, timedelta
+from collections import defaultdict
+
+# --- Configuration ---
+TODAY = datetime(2026, 12, 27)
+LIFECYCLE_RULES = [
+    {"age_days": 30,  "new_class": "NEARLINE"},
+    {"age_days": 365, "new_class": "ARCHIVE"},
+]
+
+# --- Simulated object store ---
+objects = [
+    {"bucket": "acme-lake-raw", "path": "orders/dt=2026-11-20/part-000.json",
+     "storage_class": "STANDARD", "created": datetime(2026, 11, 20), "size_mb": 120},
+    {"bucket": "acme-lake-raw", "path": "orders/dt=2026-10-01/part-000.json",
+     "storage_class": "STANDARD", "created": datetime(2026, 10, 1),  "size_mb": 95},
+    {"bucket": "acme-lake-raw", "path": "orders/dt=2025-12-01/part-000.json",
+     "storage_class": "STANDARD", "created": datetime(2025, 12, 1),  "size_mb": 80},
+    {"bucket": "acme-lake-staged", "path": "orders/dt=2026-12-27/orders.parquet",
+     "storage_class": "STANDARD", "created": TODAY,                  "size_mb": 45},
+]
+
+# --- Pub/Sub notification simulation ---
+pubsub_messages = []
+
+def upload_object(bucket, path, size_mb):
+    """Simulate uploading an object and firing a Pub/Sub notification."""
+    obj = {"bucket": bucket, "path": path, "storage_class": "STANDARD",
+           "created": TODAY, "size_mb": size_mb}
+    objects.append(obj)
+    msg = {"event": "OBJECT_FINALIZE", "bucket": bucket,
+           "name": path, "timestamp": TODAY.isoformat()}
+    pubsub_messages.append(msg)
+    print(f"[UPLOAD]  gs://{bucket}/{path}  ({size_mb} MB)")
+    print(f"[PUB/SUB] Notification sent: {json.dumps(msg)}")
+
+def apply_lifecycle(obj):
+    """Apply lifecycle rules and return the updated storage class."""
+    age = (TODAY - obj["created"]).days
+    new_class = obj["storage_class"]
+    for rule in sorted(LIFECYCLE_RULES, key=lambda r: r["age_days"], reverse=True):
+        if age &gt;= rule["age_days"]:
+            new_class = rule["new_class"]
+            break
+    return new_class, age
+
+# --- Run simulation ---
+print("=== Uploading a new file ===")
+upload_object("acme-lake-raw", "orders/dt=2026-12-27/part-001.json", size_mb=110)
+
+print("\n=== Applying lifecycle rules ===")
+print(f"{'Path':&lt;45} {'Age(d)':&gt;7} {'Old class':&lt;12} {'New class':&lt;12}")
+print("-" * 80)
+for obj in objects:
+    new_class, age = apply_lifecycle(obj)
+    changed = "&lt;-- tiered" if new_class != obj["storage_class"] else ""
+    print(f"{obj['path']:&lt;45} {age:&gt;7} {obj['storage_class']:&lt;12} {new_class:&lt;12} {changed}")
+    obj["storage_class"] = new_class
+
+print("\n=== Lake summary ===")
+buckets = defaultdict(list)
+for obj in objects:
+    buckets[obj["bucket"]].append(obj)
+for bkt, objs in buckets.items():
+    total_mb = sum(o["size_mb"] for o in objs)
+    print(f"gs://{bkt}/  — {len(objs)} object(s), {total_mb} MB total")
+    for o in objs:
+        print(f"  {o['path']}  [{o['storage_class']}]")</pre></div></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Buckets</div><p>Create raw, staged and curated buckets in one region with uniform access and public access prevention.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Lifecycle</div><p>Apply a lifecycle policy and confirm it with gcloud storage buckets describe.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Versioning</div><p>Overwrite an object, list versions with --all-versions, and restore the previous one.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Notifications</div><p>Create a Pub/Sub notification and pull the message after uploading a file.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Layout spec</div><p>Write a naming and partitioning standard for a GCS lake covering five source systems.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Cost model</div><p>Estimate monthly storage cost for 50 TB raw data under Standard only versus a lifecycle policy.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Many tiny files</div><p>Small objects slow BigQuery loads and Spark. Compact into 100 MB–1 GB files.</p></div><div class="card mb-12"><div class="card-title">Per-object ACLs</div><p>Mixed ACLs are hard to audit. Enable uniform bucket-level access.</p></div><div class="card mb-12"><div class="card-title">Reading cold data often</div><p>Nearline, Coldline and Archive have retrieval fees and minimum durations.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Minimum storage duration for Coldline is:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) None</div><div class="quiz-opt" data-correct="false">B) 30 days</div><div class="quiz-opt" data-correct="true">C) 90 days</div><div class="quiz-opt" data-correct="false">D) 365 days</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Uniform bucket-level access means:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Objects are public</div><div class="quiz-opt" data-correct="true">B) Access is controlled only by IAM</div><div class="quiz-opt" data-correct="false">C) Versioning is on</div><div class="quiz-opt" data-correct="false">D) Data is encrypted twice</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Hive-style partition example:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) gs://b/orders/2026/file</div><div class="quiz-opt" data-correct="true">B) gs://b/orders/dt=2026-12-27/file</div><div class="quiz-opt" data-correct="false">C) gs://b/file_2026</div><div class="quiz-opt" data-correct="false">D) gs://b/orders.csv</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Which service receives bucket notifications?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) BigQuery</div><div class="quiz-opt" data-correct="true">B) Pub/Sub</div><div class="quiz-opt" data-correct="false">C) Dataproc</div><div class="quiz-opt" data-correct="false">D) Composer</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Feature that protects against accidental overwrite:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Lifecycle</div><div class="quiz-opt" data-correct="true">B) Object versioning</div><div class="quiz-opt" data-correct="false">C) Signed URLs</div><div class="quiz-opt" data-correct="false">D) CORS</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Minimum storage duration for Coldline is:</div><div class="answer-correct">C) 90 days</div><p>Coldline has a 90-day minimum.</p><div class="answer-explain">Coldline has a 90-day minimum storage duration, meaning you are billed for at least 90 days even if you delete the object sooner. Archive is the class with the 365-day minimum, so option D is a common distractor.</div></div><div class="answer-item"><div class="answer-q">Q2: Uniform bucket-level access means:</div><div class="answer-correct">B) Access is controlled only by IAM</div><p>It disables object ACLs in favour of IAM.</p><div class="answer-explain">Uniform bucket-level access disables per-object ACLs entirely, leaving IAM as the only mechanism for granting or denying access. It does not make objects public (option A) — in fact, combined with public access prevention it does the opposite.</div></div><div class="answer-item"><div class="answer-q">Q3: Hive-style partition example:</div><div class="answer-correct">B) gs://b/orders/dt=2026-12-27/file</div><p>key=value folders enable pruning.</p><div class="answer-explain">Hive-style partitions use the key=value format in folder names, so option B (dt=2026-12-27) is correct. Option A uses plain date folders without the key= prefix, which query engines cannot automatically parse as a named partition column.</div></div><div class="answer-item"><div class="answer-q">Q4: Which service receives bucket notifications?</div><div class="answer-correct">B) Pub/Sub</div><p>GCS publishes object events to Pub/Sub.</p><div class="answer-explain">GCS bucket notifications publish events to Pub/Sub topics, not directly to BigQuery, Dataproc, or Composer. Those services can then consume the Pub/Sub message, but the immediate recipient of the notification is always a Pub/Sub topic.</div></div><div class="answer-item"><div class="answer-q">Q5: Feature that protects against accidental overwrite:</div><div class="answer-correct">B) Object versioning</div><p>Versioning keeps previous generations.</p><div class="answer-explain">Object versioning retains every previous copy of an object when it is overwritten or deleted, allowing you to restore an earlier version. Lifecycle rules (option A) manage storage class transitions and deletions but do not preserve overwritten content.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What storage classes does GCS offer?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Standard, Nearline, Coldline and Archive, trading lower storage price for higher access cost and minimum durations.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you structure a data lake on GCS?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Zone buckets (raw, staged, curated), Hive-style partitions, columnar formats for processed data, lifecycle policies, and IAM per zone.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How do you make GCS ingestion event driven?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Bucket notifications to Pub/Sub or Eventarc triggers to Cloud Run, which launch Dataflow templates or load jobs, with dead-letter topics and idempotent processing by object generation.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Buckets are regional, dual-region or multi-region</li><li class="obj-item">Storage classes trade storage price for access cost</li><li class="obj-item">Use zone buckets and Hive-style partitions</li><li class="obj-item">Uniform access, public access prevention and versioning protect data</li><li class="obj-item">Lifecycle rules automate tiering</li><li class="obj-item">Notifications make pipelines event driven</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>gcloud storage buckets create gs://b</code></td><td>Create bucket</td></tr><tr><td><code>--uniform-bucket-level-access</code></td><td>IAM-only access</td></tr><tr><td><code>gcloud storage cp src gs://b/p/</code></td><td>Upload</td></tr><tr><td><code>gcloud storage ls --all-versions</code></td><td>List versions</td></tr><tr><td><code>--lifecycle-file=f.json</code></td><td>Lifecycle rules</td></tr><tr><td><code>gcloud storage sign-url</code></td><td>Temporary signed URL</td></tr><tr><td><code>buckets notifications create --topic</code></td><td>Pub/Sub events</td></tr><tr><td><code>gcloud storage rsync</code></td><td>Sync folders</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-01.html">← Day 1</a><a class="btn btn-primary next-btn" href="day-03.html">Day 3 — BigQuery Hands-on →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Four storage classes?", "a": "Standard, Nearline, Coldline, Archive."}, {"q": "Nearline minimum duration?", "a": "30 days."}, {"q": "What is soft delete?", "a": "Keeps deleted objects recoverable for a retention window."}, {"q": "Why Hive-style paths?", "a": "Engines prune partitions using key=value folders."}, {"q": "How to share temporarily?", "a": "Signed URLs."}, {"q": "Customer-managed keys?", "a": "CMEK via Cloud KMS."}, {"q": "Ideal file size for analytics?", "a": "Roughly 100 MB to 1 GB."}, {"q": "Event target for new files?", "a": "Pub/Sub topic or Eventarc trigger."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-gcp';</script>
+</body></html>

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 24 Day 4 — Streaming Platform — Design | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 24 — End-to-End Projects</a><span class="sep">›</span><span class="current">Day 4</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-04" data-phase="phase-24" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 4 of 18</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 4 — Streaming Platform — Design</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Event-driven architecture, Kafka topics, schema registry, and exactly-once design</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A media company's website generates 10,000 click events every second, and the business needs dashboards that reflect what users are doing right now — not yesterday's batch report. This lesson shows you how to design a streaming platform that captures, processes, and serves those events with no duplicates and no data loss.</p><p class="wl-bigidea"><strong>Big idea:</strong> Design a fault-tolerant, exactly-once streaming pipeline from raw clicks to live dashboards.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🗺️</span><div class="obj-text"><strong>Design a Kafka topic topology for clickstream</strong>Choosing the right topics and partition keys keeps related events together and enables parallel processing.</div></div>
+<div class="obj-item"><span class="obj-icon">📐</span><div class="obj-text"><strong>Explain exactly-once semantics and its trade-offs</strong>Knowing when and how to guarantee no duplicates prevents silent data quality bugs in production.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Plan schema evolution with Schema Registry</strong>Schemas change over time; a registry enforces compatibility so consumers never break unexpectedly.</div></div>
+<div class="obj-item"><span class="obj-icon">⚡</span><div class="obj-text"><strong>Choose between Flink and Spark Streaming</strong>Matching the processing framework to latency requirements avoids over-engineering or under-delivering.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">📡 Event-Driven Architecture Basics</div><p>Picture a shop where the bell rings every time a customer walks in, and the staff react the moment they hear it. They don't wait until closing time to count who came by. That is the heart of an event-driven architecture.</p><p>Every user action becomes an <em>event</em>, published the instant it happens. Downstream systems pick it up and react in near-real time. As a data engineer, you care because this changes how fast your product can respond.</p>
+
+<ul class="wl-points"><li><strong>Batch vs. event-driven:</strong> A batch pipeline is like doing all the dishes at midnight, so results arrive hours late. An event-driven system handles each event right as it shows up.</li><li><strong>Event sources:</strong> Page views, clicks and searches all count as events. Each one is published at the moment the user acts.</li><li><strong>Multiple consumers:</strong> Many readers can use the same events without getting in each other's way. A downstream job, a dashboard and another engine can each consume them independently.</li><li><strong>Project scale:</strong> This project serves 500,000 daily users. At peak that means roughly 10,000 events per second.</li><li><strong>Clickstream:</strong> The event source here is a clickstream. Think of it as a never-ending river of page views, clicks and searches.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a radio broadcast. The station transmits nonstop, and any number of listeners tune in on their own without the station waiting for them. The analogy stops working at one point: Kafka stores events on disk for a configurable retention period. A late consumer can therefore replay from the beginning, which a radio listener can't do.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📦 Kafka Topics, Partitions, Replication</div><p>Imagine a post office with labelled mailboxes. Each box holds one kind of mail, and inside, letters pile up in the order they arrived. Kafka works much like that.</p><p>Kafka is a distributed message broker. It keeps events in named channels called topics. Each topic is split into ordered, append-only partitions spread across broker machines.</p>
+
+<ul class="wl-points"><li><strong>Topics:</strong> A topic is a named mailbox for one kind of event. This project uses <code>raw.clicks</code>, <code>enriched.sessions</code> and <code>aggregated.trending</code>.</li><li><strong>Partitions:</strong> A topic is cut into partitions, like extra checkout lanes. More partitions means more work can run in parallel.</li><li><strong>Session affinity:</strong> Partitioning by <code>user_id</code> sends every event from one user to the same partition. That keeps their events in order.</li><li><strong>Replication factor 3:</strong> Each topic has three copies on brokers. If one broker fails, the other two still hold the data.</li><li><strong>Producer acknowledgement:</strong> With <code>acks=all</code>, Kafka says "got it" only after all three replicas have stored the write.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Topic</th><th>Contents</th><th>Partitioned by</th></tr><tr><td><code>raw.clicks</code></td><td>Every raw browser event</td><td><code>user_id</code></td></tr><tr><td><code>enriched.sessions</code></td><td>Clicks grouped into user sessions</td><td><code>user_id</code></td></tr><tr><td><code>aggregated.trending</code></td><td>Pre-computed trending scores for dashboards</td><td><code>user_id</code></td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you leave out <code>acks=all</code> on the producer, Kafka confirms a write before every replica has stored it. When a broker fails right after that confirmation, you can lose data.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📋 Schema Registry and Safe Evolution</div><p>Suppose two teams share a recipe card, and one quietly renames an ingredient. The other team's dish suddenly goes wrong. A Schema Registry exists to stop that.</p><p>It is a central service that stores and versions event schemas. Producers and consumers can then always agree on the shape of the data.</p>
+
+<ul class="wl-points"><li><strong>Schema:</strong> A schema describes an event. It lists the field names, their data types and which fields are required.</li><li><strong>Why it matters:</strong> With no registry, a producer can publish a new schema without telling anyone. Every consumer still expecting the old one can break silently.</li><li><strong>Avro format:</strong> This project uses Avro. It is a compact, binary serialisation format that most Schema Registry implementations support natively.</li><li><strong>Compatibility rules:</strong> Before a schema change is accepted, the registry checks it for backward or forward compatibility.</li><li><strong>Contract enforcement:</strong> A breaking change can't slip through quietly. A team must register an explicit version bump in the service first.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Compatibility mode</th><th>Who upgrades first</th><th>What it guarantees</th></tr><tr><td>Backward</td><td>Consumers</td><td>New schema can read data written with the old schema</td></tr><tr><td>Forward</td><td>Producers</td><td>Old schema can read data written with the new schema</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Think of the Schema Registry as a contract between teams. Producers register a schema before they publish. Consumers fetch it before they deserialise. Both sides therefore work from the same definition.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔒 Exactly-Once Processing Guarantees</div><p>Imagine a cashier who is interrupted mid-shift and, on return, rings up the last few customers twice. The totals are now wrong. Streaming jobs face the same risk whenever they crash and restart.</p><p>Exactly-once semantics promises that each event changes the output exactly one time. That holds even if a job fails and restarts mid-stream.</p><ol class="wl-steps"><li>Make the producer idempotent, so a retried message is not stored twice.</li><li>Use Kafka transactions, so writes to several topics succeed or fail together.</li><li>Commit the consumer's read position and its output write in one transaction.</li><li>After a restart, the job resumes from exactly the right place.</li></ol>
+
+<ul class="wl-points"><li><strong>The problem:</strong> A restarted job may process events it already handled. That gives you duplicate counts in the output.</li><li><strong>Idempotent producer:</strong> Kafka gives each message a sequence number. If a retry sends the same message again, Kafka spots it and discards the duplicate.</li><li><strong>Kafka transactions:</strong> A producer can write to several topics atomically. Either every write commits or none does.</li><li><strong>Atomic offset commit:</strong> The consumer saves its read position and its output in one transaction. A restart then picks up at the right spot.</li><li><strong>Latency trade-off:</strong> Transaction acknowledgements add some latency. Here, correct user counts matter more than a few extra milliseconds.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you enable exactly-once on the producer only and skip the consumer's offset commit, duplicates can still appear on restart. The idempotent producer, the transactions and the atomic offset commit must all work together.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Processing Frameworks: Flink vs. Spark</div><p>Raw events are like groceries: something has to cook them. Apache Flink and Apache Spark Streaming are the two main frameworks for processing Kafka events.</p><p>They differ mainly in latency and in how much effort they take to operate. Your choice depends on how fresh the results need to be.</p>
+
+<ul class="wl-points"><li><strong>Flink true streaming:</strong> Flink handles each event the moment it arrives. That gives it sub-second latency.</li><li><strong>Spark micro-batches:</strong> Spark gathers events into small time slices and processes each slice together. It is simpler to run, but it adds several seconds of latency.</li><li><strong>Dashboard target:</strong> The dashboard should update within 5 seconds. That makes Flink the better fit for this project.</li><li><strong>Windowed state:</strong> Flink keeps counts over time windows, such as page views in the last 5 minutes. It stores them in RocksDB, a fast embedded key-value store.</li><li><strong>Checkpoints:</strong> Flink saves its state to durable storage at regular intervals. After a failure it recovers from the latest save instead of replaying all history.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Framework</th><th>Processing model</th><th>Typical latency</th></tr><tr><td>Apache Flink</td><td>True streaming — event by event</td><td>Sub-second</td></tr><tr><td>Apache Spark Streaming</td><td>Micro-batch — small time slices</td><td>Several seconds</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>RocksDB is an embedded key-value store that runs inside the Flink task manager process. It keeps windowed state on local disk. State reads are fast because they need no separate database call.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗄️ Output Sinks: Redis and Delta Lake</div><p>Think of a restaurant with a pass-through counter for hot plates and a pantry for storage. Results from the stream need two different homes in the same way.</p><p>Processed results flow into two sinks. Redis serves instant dashboard reads. Delta Lake gives you durable historical storage.</p>
+
+<ul class="wl-points"><li><strong>Redis:</strong> An in-memory store with sub-millisecond reads. The dashboard API queries it to show the latest aggregated numbers right away.</li><li><strong>Delta Lake:</strong> An ACID-compliant table format on object storage. You use it for historical queries and long-term storage.</li><li><strong>Hot storage:</strong> Events up to 7 days old stay in Delta Lake, ready for fast analytical queries.</li><li><strong>Cold storage:</strong> Events older than 7 days move to cheaper cold storage. They are retained there for 90 days.</li><li><strong>ACID compliance:</strong> Delta Lake's transactional guarantees stop a half-finished write from corrupting your historical data.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Sink</th><th>Storage type</th><th>Primary use</th><th>Retention</th></tr><tr><td>Redis</td><td>In-memory</td><td>Dashboard API — latest aggregated numbers</td><td>Current window</td></tr><tr><td>Delta Lake (hot)</td><td>Columnar object storage</td><td>Historical queries and replay</td><td>7 days</td></tr><tr><td>Delta Lake (cold)</td><td>Cheaper object storage</td><td>Long-term archive</td><td>90 days</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Use Redis for anything a user is waiting on right now. Use Delta Lake for anything an analyst will query later. If you mix them up, say by asking Redis for 90-day history or Delta Lake for a live dashboard, both cost and performance suffer.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Event-driven architecture</dt><dd>A design where systems communicate by publishing and consuming discrete events as they happen, rather than polling or batching.</dd><dt>Kafka topic</dt><dd>A named, ordered log in Kafka where producers write events and consumers read them.</dd><dt>Partition</dt><dd>A subdivision of a Kafka topic stored on one broker; more partitions allow more parallel consumers.</dd><dt>Session affinity</dt><dd>Routing all events from the same user to the same partition so they are processed in order by one task.</dd><dt>Schema Registry</dt><dd>A service that stores versioned event schemas and enforces compatibility rules between producers and consumers.</dd><dt>Exactly-once semantics</dt><dd>A guarantee that each event changes the output exactly one time, even if the system restarts mid-processing.</dd><dt>Checkpoint</dt><dd>A periodic snapshot of a streaming job's state saved to durable storage so the job can recover after failure.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgd7393at dgd7393ad" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgd7393at">Streaming Platform Data Flow</title><desc id="dgd7393ad">Events flow from browser clicks through Kafka topics and Flink processing into Redis for live dashboards and Delta Lake for history.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Clickstream</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Browser events,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">10K/sec</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Kafka Topics</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">raw, enriched,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">trending</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Flink Jobs</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Windows, sessions,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">dedup</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Redis + Delta</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Live serving +</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">history</text></g></svg><figcaption><strong>Streaming Platform Data Flow.</strong> Events flow from browser clicks through Kafka topics and Flink processing into Redis for live dashboards and Delta Lake for history.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────── Streaming Platform Project Architecture ──────────────┐
+│                                                                │
+│  Sources         Ingestion         Processing        Sinks     │
+│  ┌──────────┐  ┌──────────┐  ┌───────────────┐  ┌──────────┐ │
+│  │Clickstre-│  │ Kafka    │  │ Flink / Spark │  │Delta Lake│ │
+│  │am events │─▶│ (topics) │─▶│ Streaming     │─▶│(storage) │ │
+│  │IoT sensor│  │ Buffering│  │ Windowing     │  │Redis     │ │
+│  │API webhoo│  │ 3-replica│  │ Aggregations  │  │(serving) │ │
+│  └──────────┘  └──────────┘  └───────────────┘  └──────────┘ │
+│                      │                 │                       │
+│  Requirements:       │                 ▼                       │
+│  • Latency: &lt;5s    Schema          Monitoring                 │
+│  • Throughput:     Registry       ┌──────────────┐            │
+│    10K events/sec  (Avro)         │Kafka lag     │            │
+│  • Exactly-once                   │Watermarks    │            │
+│  • Fault-tolerant                 │Alerting      │            │
+│                                   └──────────────┘            │
+│  Project Scope: Real-time user activity analytics             │
+│  - Input: clickstream (page views, clicks, searches)           │
+│  - Output: 5-min sliding windows (active users, top pages)     │
+│  - Serving: Redis cache for dashboards                         │
+└────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why are events partitioned by user_id rather than randomly across partitions?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Partitioning by user_id ensures all events for the same user land in the same partition and are processed in order by a single task. This session affinity is required to correctly compute per-user metrics like session duration and bounce rate.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This design document translates business requirements into concrete technical choices before writing a single line of code. It shows how to reason about throughput, latency, and framework selection in a structured way.</p><ol class="wl-steps"><li>The problem section quantifies the load: 500K daily users, ~10K events/sec peak, and a 5-second dashboard latency target.</li><li>The requirements section lists non-functional constraints — exactly-once, fault-tolerance, backpressure handling, and late-data acceptance — that drive every downstream design decision.</li><li>The tech-choices table maps each concern (messaging, processing, state, storage, serving) to a specific tool with a one-line justification.</li><li>The data-flow section describes the three-step pipeline: events into Kafka, Flink windowing, then results to Delta and Redis.</li></ol></div><div class="code-block"><div class="code-header"><span>Streaming Design Document</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># streaming_design.md - Real-Time Analytics Platform
+
+## Problem
+Build a real-time analytics platform for website activity:
+- 500K daily users → ~10K concurrent → ~10K events/sec peak
+- Show: active users (last 5 min), trending pages, search queries
+- Latency: &lt;5s from event to dashboard update
+
+## Requirements
+- Exactly-once processing (no duplicate counts)
+- Fault-tolerant: survive broker/worker failures
+- Backpressure handling: don't drop events on spike
+- Late data: accept events up to 1 hour late
+
+## Tech Choices
+| Component | Choice | Justification |
+|-----------|--------|---------------|
+| Messaging | Kafka | Industry standard, proven scale |
+| Processing | Flink | True streaming, low latency, exactly-once |
+| State | RocksDB (Flink) | Persistent state, checkpointing |
+| Sink (storage) | Delta Lake | ACID, queryable history |
+| Sink (serving) | Redis | Sub-ms reads for dashboards |
+
+## Data Flow
+1. Events → Kafka (topic: clickstream, 10 partitions)
+2. Flink job reads → 5-min tumbling windows → aggregate
+3. Results → Delta (append) + Redis (overwrite)</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This producer snippet shows the minimum configuration needed to publish a click event to Kafka durably, including the settings that contribute to exactly-once delivery.</p><ol class="wl-steps"><li>The producer is created with &lt;code&gt;acks='all'&lt;/code&gt;, which tells Kafka to confirm the write only after all replica brokers have stored the message.</li><li>The &lt;code&gt;retries=3&lt;/code&gt; setting means the producer will automatically resend if a transient network error occurs.</li><li>Each event is a Python dictionary serialised to JSON bytes; the &lt;code&gt;user_id&lt;/code&gt; is used as the Kafka message key so all events for that user go to the same partition.</li><li>Calling &lt;code&gt;producer.flush()&lt;/code&gt; blocks until all buffered messages are acknowledged, ensuring no events are silently dropped when the script exits.</li></ol></div><div class="code-block"><div class="code-header"><span>Kafka Producer (Python)</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>from kafka import KafkaProducer
+import json, time
+
+producer = KafkaProducer(
+    bootstrap_servers=["localhost:9092"],
+    value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+    acks="all",  # Wait for all replicas
+    retries=3,
+)
+
+event = {
+    "user_id": "u12345",
+    "event_type": "page_view",
+    "page": "/products/laptop",
+    "timestamp": int(time.time() * 1000),  # ms
+    "session_id": "s789",
+}
+
+producer.send("clickstream", value=event, key=event["user_id"].encode())
+producer.flush()
+print(f"Sent event: {event}")</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Kafka Partitioning and Windowed Counts</h3><p>This simulation models how Kafka routes click events to partitions by user_id and how a Flink-style tumbling window aggregates page-view counts. Change NUM_PARTITIONS or WINDOW_SECONDS to see how the design behaves under different configurations.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Kafka partitioning + tumbling-window aggregation
+# Runs entirely in the browser. No real Kafka or Flink is used.
+
+import random
+import hashlib
+import collections
+import json
+from datetime import datetime, timezone
+
+random.seed(42)  # deterministic output
+
+# --- Configuration (try changing these) ---
+NUM_PARTITIONS = 4      # number of Kafka topic partitions
+WINDOW_SECONDS = 5     # tumbling window size in seconds
+NUM_EVENTS = 40        # total events to simulate
+
+# --- Helpers ---
+def assign_partition(user_id: str, num_partitions: int) -&gt; int:
+    """Mimic Kafka's default key-based partitioner (murmur2 hash)."""
+    digest = int(hashlib.md5(user_id.encode()).hexdigest(), 16)
+    return digest % num_partitions
+
+def make_event(i: int) -&gt; dict:
+    user_id = f"u{random.randint(1, 6)}"   # 6 distinct users
+    pages = ["/home", "/products", "/cart", "/search"]
+    ts = i * 2  # each event is 2 seconds apart (simulated clock)
+    return {"user_id": user_id, "page": random.choice(pages), "ts": ts}
+
+# --- Step 1: Produce events and assign to partitions ---
+print("=== Kafka Partition Assignment ===")
+partition_log = collections.defaultdict(list)  # partition -&gt; [events]
+
+for i in range(NUM_EVENTS):
+    event = make_event(i)
+    partition = assign_partition(event["user_id"], NUM_PARTITIONS)
+    event["partition"] = partition
+    partition_log[partition].append(event)
+
+for p in sorted(partition_log):
+    users = {e["user_id"] for e in partition_log[p]}
+    print(f"  Partition {p}: {len(partition_log[p])} events, users={sorted(users)}")
+
+print()
+print("Observation: each user_id always maps to the same partition (session affinity).")
+
+# --- Step 2: Tumbling-window aggregation (Flink-style) ---
+print(f"\n=== Tumbling Window Aggregation (window={WINDOW_SECONDS}s) ===")
+
+all_events = [e for events in partition_log.values() for e in events]
+window_counts = collections.defaultdict(lambda: collections.defaultdict(int))
+
+for event in all_events:
+    window_id = event["ts"] // WINDOW_SECONDS  # which window bucket
+    window_counts[window_id][event["page"]] += 1
+
+for wid in sorted(window_counts):
+    start = wid * WINDOW_SECONDS
+    end = start + WINDOW_SECONDS
+    top = sorted(window_counts[wid].items(), key=lambda x: -x[1])
+    print(f"  Window [{start}s-{end}s]: {dict(top)}")
+
+print()
+print("These aggregated results would be written to Redis for the live dashboard.")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set NUM_PARTITIONS to 2 and observe how users consolidate into fewer, busier partitions.</li><li>Increase WINDOW_SECONDS to 20 and watch fewer, wider time buckets appear in the output.</li><li>Change NUM_EVENTS to 100 to simulate higher traffic and see page counts grow per window.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Steps</div>
+<div class="card mb-12"><div class="card-title">Step 1: Define Streaming Use Case</div><p>Choose: real-time analytics, alerting, or feature updates. Define: event schema, expected throughput (events/sec), latency requirement (sub-second vs near-real-time), aggregation windows (tumbling vs sliding).</p></div>
+<div class="card mb-12"><div class="card-title">Step 2: Set Up Local Kafka</div><p>Use docker-compose: Kafka + Zookeeper + Schema Registry. Create topic with 10 partitions, replication factor 3. Write a simple producer (Python/Java) to publish test events.</p></div>
+<div class="card mb-12"><div class="card-title">Step 3: Design State Management</div><p>Decide: stateless (map/filter) vs stateful (windowed aggregations). If stateful: define state schema, checkpoint interval, state backend (RocksDB for large state). Plan: how to handle late data (watermarks).</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Step 4: Choose Processing Framework</div><p>Compare: Flink (true streaming, exactly-once, lower latency) vs Spark Streaming (micro-batch, easier, higher latency). For this project, prefer Flink if latency &lt; 5s; Spark if latency &lt; 30s acceptable.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Stretch 1: Schema Evolution</div><p>Add Schema Registry (Avro/Protobuf). Deploy a schema change (add optional field). Verify: old consumers still work, new consumers see new field. Implement: forward/backward compatibility checks.</p></div><div class="card mb-12"><div class="card-title">Stretch 2: Multi-Datacenter Kafka</div><p>Set up Kafka MirrorMaker to replicate topics between two regions (US-East → EU-West). Measure: replication lag, failover time. Design: active-active vs active-passive topology.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Partition by user_id ensures:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Random distribution</div><div class="quiz-opt" data-correct="true">B) Session affinity — all events for one user go to same partition (ordered)</div><div class="quiz-opt" data-correct="false">C) Even load always</div><div class="quiz-opt" data-correct="false">D) No replication</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Schema Registry purpose:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Store data</div><div class="quiz-opt" data-correct="true">B) Enforce schema compatibility (backward/forward) preventing breaking changes</div><div class="quiz-opt" data-correct="false">C) Replace Kafka</div><div class="quiz-opt" data-correct="false">D) Speed up queries</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Exactly-once in streaming requires:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Nothing special</div><div class="quiz-opt" data-correct="true">B) Kafka transactions + idempotent producers + atomic consumer offset commits</div><div class="quiz-opt" data-correct="false">C) Manual dedup only</div><div class="quiz-opt" data-correct="false">D) Batch processing</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Real-time dashboard at 5s update:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Batch query</div><div class="quiz-opt" data-correct="true">B) Windowed aggregations pushed to low-latency store (Redis/Druid)</div><div class="quiz-opt" data-correct="false">C) Full table scan</div><div class="quiz-opt" data-correct="false">D) Daily refresh</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Replay capability:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Impossible</div><div class="quiz-opt" data-correct="true">B) Re-read from Kafka offset or replay from cold storage for reprocessing</div><div class="quiz-opt" data-correct="false">C) Deletes data</div><div class="quiz-opt" data-correct="false">D) Manual only</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: Partition by user_id ensures:</div><div class="answer-correct">✅ B) Session affinity — all events for one user go to same partition (ordered)</div><div class="answer-explain">Partitioning by user_id uses a hash of the key to route all messages from the same user to the same partition, so a single consumer task sees that user's events in order — this is session affinity. Random distribution (option A) would scatter one user's events across many partitions, making session reconstruction impossible.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Schema Registry purpose:</div><div class="answer-correct">✅ B) Enforce schema compatibility (backward/forward) preventing breaking changes</div><div class="answer-explain">A Schema Registry enforces backward and forward compatibility rules, so a producer cannot publish a schema change that silently breaks existing consumers. It does not store the event data itself (option A) and does not replace Kafka's role as the message broker (option C).</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Exactly-once in streaming requires:</div><div class="answer-correct">✅ B) Kafka transactions + idempotent producers + atomic consumer offset commits</div><div class="answer-explain">Exactly-once requires all three mechanisms working together: idempotent producers prevent duplicate messages on retry, Kafka transactions make multi-topic writes atomic, and atomic offset commits ensure the consumer's read position and output write succeed or fail together. Manual deduplication alone (option C) is fragile and does not cover all failure modes.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Real-time dashboard at 5s update:</div><div class="answer-correct">✅ B) Windowed aggregations pushed to low-latency store (Redis/Druid)</div><div class="answer-explain">A live dashboard updated every 5 seconds needs pre-computed results available in a low-latency store. Windowed aggregations (computed by Flink) are pushed to Redis, which serves dashboard queries in sub-millisecond time. A full table scan (option C) or daily refresh (option D) cannot meet a 5-second update target.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Replay capability:</div><div class="answer-correct">✅ B) Re-read from Kafka offset or replay from cold storage for reprocessing</div><div class="answer-explain">Kafka retains events on disk for a configurable period, so a consumer can re-read from any stored offset to reprocess historical data — this is replay. Cold storage (Delta Lake) extends replay beyond Kafka's retention window. Replay is not impossible (option A) and does not require manual intervention (option D) when offsets are managed correctly.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain your design<span class="iq-arrow">▶</span></div><div class="iq-body">Walk through architecture decisions.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Trade-offs?<span class="iq-arrow">▶</span></div><div class="iq-body">Alternatives considered and why rejected.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Scale &amp; failure?<span class="iq-arrow">▶</span></div><div class="iq-body">How would you handle 10x load or region failure?</div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Mistake 1</div><p>Common pitfall.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 2</div><p>Anti-pattern.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 3</div><p>Oversight.</p></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Streaming architecture: Kafka (buffering) → Flink/Spark Streaming (processing) → Delta + Redis (storage + serving)</li><li class="obj-item">Design choices center on: latency requirements, exactly-once semantics, state management, and late data handling</li><li class="obj-item">Kafka configuration: partitions for parallelism, replication for fault-tolerance, acks=all for durability</li><li class="obj-item">Flink advantages: true streaming (not micro-batch), exactly-once, low latency; Spark easier but higher latency</li><li class="obj-item">Streaming projects showcase: real-time processing skills essential for modern data engineering roles</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Component</th><th>Technology</th></tr><tr><td>Messaging</td><td>Apache Kafka (topics, partitions)</td></tr><tr><td>Schema</td><td>Schema Registry (Avro/Protobuf)</td></tr><tr><td>Processing</td><td>Apache Flink / Spark Streaming</td></tr><tr><td>State</td><td>RocksDB (Flink embedded state)</td></tr><tr><td>Sink (storage)</td><td>Delta Lake (append-only)</td></tr><tr><td>Sink (serving)</td><td>Redis (real-time queries)</td></tr><tr><td>Orchestration</td><td>Kubernetes (Flink operator)</td></tr><tr><td>Monitoring</td><td>Kafka lag, watermarks, throughput</td></tr><tr><td>Testing</td><td>Embedded Kafka (testcontainers)</td></tr><tr><td>Backpressure</td><td>Flow control, buffering, rate-limiting</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Partitions: throughput × safety-factor (e.g., 10K events/sec → 10 partitions at 1K/partition). Replication: 3 for production (survives 2 broker failures). Retention: based on replay needs (typically 7-30 days). Key: for ordering within key." data-front="Kafka topic design best practices?"></div>
+<div class="fc-item" data-back="Checkpointing: periodic snapshots of state + Kafka offsets. On failure: restore from checkpoint, replay from last offset. Idempotent sinks: Delta MERGE or Redis SET (not append). Enable: executionCheckpointingInterval(60000)." data-front="Exactly-once in Flink?"></div>
+<div class="fc-item" data-back="Watermark = event-time - max-lateness. Example: watermark(T) = T - 1h means events up to 1h late are accepted. Events beyond watermark are dropped or sent to side output. Triggers: when watermark passes window end." data-front="Watermarks for late data?"></div>
+<div class="fc-item" data-back="Flink: true streaming (event-by-event), lower latency (ms), exactly-once native, complex state. Spark: micro-batch (seconds), higher latency, simpler, better integration with batch. Choose Flink for &lt;1s latency, Spark for &lt;30s." data-front="Flink vs Spark Streaming?"></div>
+<div class="fc-item" data-back="Symptom: consumer lag growing. Solutions: scale consumers (more partitions), optimize processing (reduce per-event cost), buffer (Kafka retention), drop (sample events), throttle producer. Monitor: Kafka consumer lag metric." data-front="How to handle backpressure?"></div>
+<div class="fc-item" data-back="Unit: test window/aggregate logic with mock streams. Integration: embedded Kafka (testcontainers) + produce/consume/assert. Chaos: kill workers mid-stream, verify recovery. Performance: measure latency (p99), throughput at peak." data-front="Testing streaming applications?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-03.html">← Day 3</a><a class="btn btn-primary next-btn" href="day-05.html">Day 5 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Clickstream volume math?", "a": "500K/sec × 86,400 sec = 43.2B events/day × 500 bytes avg = 21.6 TB/day raw"}, {"q": "Kafka partitioning?", "a": "By user_id for session affinity — ensures ordered processing per user"}, {"q": "Schema Registry modes?", "a": "BACKWARD (new reads old), FORWARD (old reads new), FULL (both), NONE"}, {"q": "Session window?", "a": "Group clicks by user with 30-min inactivity gap — defines one session"}, {"q": "Hot vs cold storage?", "a": "Hot: Redis/Druid (7 days, fast queries). Cold: Delta Lake (90 days, cheap)"}, {"q": "Exactly-once cost?", "a": "Higher latency (transactions), more complexity — worth it for financial/billing data"}, {"q": "Trending algorithm?", "a": "Sliding window count per content_id, rank by velocity (views/hour growth rate)"}, {"q": "Backpressure handling?", "a": "Buffer in Kafka (retention), scale consumers, drop non-critical events if needed"}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-24';</script>
+</body></html>

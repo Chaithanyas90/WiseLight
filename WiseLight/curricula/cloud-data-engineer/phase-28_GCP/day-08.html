@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 26 Day 8 — Cloud Composer: Managed Airflow | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<link href="../../../assets/css/termrunner.css?v=2" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 26 — GCP for Data Engineers</a><span class="sep">›</span><span class="current">Day 8</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-08" data-phase="cde-gcp" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 8 of 11</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 8 — Cloud Composer: Managed Airflow</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Composer environments, DAGs with Google operators, deferrable operators, Dataflow and BigQuery tasks, CI/CD and cost</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline has five steps — sense a file, load it, transform it, build a mart, check quality — and you need all five to run in order every night, retry on failure, and never duplicate data. Cloud Composer gives you managed Apache Airflow on GCP so you can define that logic as code and let the platform handle scheduling, retries, and monitoring.</p><p class="wl-bigidea"><strong>Big idea:</strong> Composer turns multi-step GCP pipelines into reliable, code-defined workflows.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Describe Composer architecture and environment sizing</strong>Knowing what runs inside an environment helps you choose the right size and avoid wasting money.</div></div>
+<div class="obj-item"><span class="obj-icon">🚀</span><div class="obj-text"><strong>Deploy DAGs using Google provider operators</strong>Google operators let your DAG trigger real GCP services without writing low-level API calls.</div></div>
+<div class="obj-item"><span class="obj-icon">⏳</span><div class="obj-text"><strong>Use deferrable operators to free worker slots</strong>Deferrable mode prevents long waits from blocking the workers that run your other tasks.</div></div>
+<div class="obj-item"><span class="obj-icon">🔐</span><div class="obj-text"><strong>Manage secrets and automate DAG deployment</strong>Secret Manager and CI/CD pipelines keep credentials safe and deployments consistent.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🏗️ What lives inside a Composer environment</div><p>Picture a busy restaurant kitchen. Someone reads the orders, cooks make the food, and a board tracks what is done. A Composer environment works much like that, only for data pipelines.</p><p>Cloud Composer is Apache Airflow run for you by Google, on top of Google Kubernetes Engine. You install nothing yourself. A data engineer cares because the parts below are the ones you will point at when a DAG is late or stuck.</p>
+<ul class="wl-points"><li><strong>Scheduler</strong> is the head chef. It reads your DAG files and decides when each task should start.</li><li><strong>Workers</strong> are the cooks. They pick up the tasks the scheduler has queued and actually run them.</li><li><strong>Web server</strong> is the dining-room window. It serves the Airflow UI you open in your browser.</li><li><strong>Metadata database</strong> is the order board. It remembers task states, run history and connections.</li><li><strong>GCS bucket</strong> is the shared recipe shelf. Your DAG files live there where every component can reach them.</li><li><strong>Autoscaling</strong> in Composer 2 and 3 hires extra cooks when orders pile up and sends them home when it is quiet. You set the minimum and maximum worker counts, plus the CPU and memory each worker gets.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Component</th><th>Role</th><th>Scales automatically?</th></tr><tr><td>Scheduler</td><td>Reads DAGs, triggers tasks</td><td>No</td></tr><tr><td>Workers</td><td>Execute tasks</td><td>Yes (Composer 2 &amp; 3)</td></tr><tr><td>Web server</td><td>Hosts Airflow UI</td><td>No</td></tr><tr><td>Metadata database</td><td>Stores states &amp; history</td><td>No</td></tr><tr><td>GCS bucket</td><td>Stores DAG files</td><td>N/A</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of the environment as a restaurant kitchen: scheduler as head chef, workers as cooks, metadata database as the order board. The picture stops working in two places. Workers scale up and down on their own, and the 'orders' are Python functions, not meals.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📂 How DAG files reach Composer</div><p>You wrote a DAG on your laptop. How does Airflow ever see it? Think of dropping a letter into a mailbox that the whole team empties automatically.</p><p>Every Composer environment has its own GCS bucket with a <code>dags/</code> folder. Any <code>.py</code> file you place there syncs to the scheduler and the workers. A data engineer cares because the safe way to get files there is a small, repeatable routine.</p><ol class="wl-steps"><li>Run <code>flake8</code> on the file to catch syntax errors before anyone else sees them.</li><li>Run unit tests on the task logic, plus a DAG import test that proves Airflow can parse the file.</li><li>Copy the file into the bucket with <code>gcloud composer environments storage dags import</code>.</li><li>Confirm the DAG is visible, for example with the <code>dags list</code> command shown in the code.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Lint the DAG file locally
+flake8 my_dag.py
+
+# Copy validated file to the Composer bucket
+gcloud composer environments storage dags import \
+  --environment environment_name \
+  --location region \
+  --source my_dag.py
+
+# Confirm the DAG is visible
+gcloud composer environments run environment_name \
+  --location region \
+  dags list</pre></div>
+<ul class="wl-points"><li><strong>No restart needed</strong> because Composer notices a new file in <code>dags/</code> by itself. Drop it in and wait.</li><li><strong>Lint first</strong> is cheap insurance. <code>flake8</code> catches syntax errors before they reach the environment.</li><li><strong>Unit tests</strong> check your task logic. The import test checks that Airflow can load the file without errors.</li><li><strong>CI pipeline</strong> such as GitHub Actions should do the whole routine for you: lint, test, then the <code>gcloud composer environments storage dags import</code> copy.</li><li><strong>Terraform</strong> should describe the environment itself: size, PyPI packages and environment variables. That keeps it version-controlled and reproducible.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Keep passwords and API keys out of your DAG files, and out of plain-text Airflow Variables too. Anyone who can read the file or the variable can read the secret. Use Secret Manager as the Airflow secrets backend instead.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔧 Google provider operators explained</div><p>Imagine you ask a courier to deliver a package. The courier does not build the package. They just carry it, get it signed for, and tell you it arrived.</p><p>Google provider operators play that courier role in Airflow. They authenticate, call a GCP service API and wait for the answer. The real work happens inside the service, not on your worker. A data engineer cares because it keeps the small Airflow workers free for coordinating.</p>
+<ul class="wl-points"><li><strong>Thin wrappers</strong> means each operator only handles login and API calls. It never crunches your data itself.</li><li><strong>Heavy work</strong> belongs to BigQuery, Dataflow or Dataproc. The Airflow worker never does it.</li><li><strong>Sensors vs. operators</strong> is a simple split. A sensor waits until something is true, such as a file appearing. An operator makes something happen.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Operator</th><th>What it does</th><th>Example use</th></tr><tr><td><code>GCSObjectExistenceSensor</code></td><td>Waits until a specific file appears in GCS</td><td>Wait for daily upload before processing</td></tr><tr><td><code>GCSToBigQueryOperator</code></td><td>Loads files from GCS into a BigQuery table</td><td>Ingest CSV from landing bucket</td></tr><tr><td><code>BigQueryInsertJobOperator</code></td><td>Runs any BigQuery SQL job including <code>MERGE</code></td><td>Run a transformation query</td></tr><tr><td><code>BigQueryCheckOperator</code></td><td>Fails the task if query result is zero or null</td><td>Data quality gate after load</td></tr><tr><td><code>DataflowStartFlexTemplateOperator</code></td><td>Launches a Dataflow Flex Template job</td><td>Stream processing pipeline</td></tr><tr><td><code>DataprocCreateBatchOperator</code></td><td>Submits a serverless Dataproc batch job</td><td>Spark batch transformation</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Don't run Pandas or other heavy Python processing on an Airflow worker. Workers are small containers built to coordinate, not to crunch. Send all data processing to BigQuery, Dataflow or Dataproc.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⏳ Deferrable operators and the triggerer</div><p>Say you are waiting for a parcel. You can stand at the door doing nothing, or you can get on with your day and let a doorbell call you. Airflow sensors face the same choice.</p><p>A deferrable operator suspends itself and gives its worker slot back. A lightweight triggerer process watches for the finish line instead. A data engineer cares because long waits stop eating up workers.</p><ol class="wl-steps"><li>The task starts and begins waiting for its condition.</li><li>In deferrable mode, the task suspends and hands control to the triggerer.</li><li>The worker slot is freed straight away for other tasks.</li><li>The triggerer keeps checking the condition.</li><li>When the condition is met, the triggerer wakes the task and a worker is used again.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Enable deferrable mode on a sensor
+GCSObjectExistenceSensor(
+    task_id="wait_for_file",
+    bucket=bucket_name,
+    object=file_path,
+    deferrable=True,   # frees worker slot while waiting
+)</pre></div>
+<ul class="wl-points"><li><strong>Classic sensor</strong> keeps its worker slot for the whole wait. Ten sensors waiting means ten workers sitting idle.</li><li><strong>Deferrable mode</strong> suspends the task and frees the slot at once. On operators and sensors that support it, you switch it on with <code>deferrable=True</code>, as in the code example.</li><li><strong>Triggerer</strong> is its own small component in Composer 2 and 3. Its only job is to poll for conditions.</li><li><strong>Worker is reclaimed</strong> only after the condition is met and the triggerer wakes the task.</li><li><strong>Lower cost</strong> follows naturally. Pipelines with long waits need fewer workers.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Mode</th><th>Worker slot held?</th><th>Best for</th></tr><tr><td>Classic sensor</td><td>Yes, entire wait</td><td>Short waits (seconds)</td></tr><tr><td>Deferrable (<code>deferrable=True</code>)</td><td>No, freed immediately</td><td>Long waits (minutes to hours)</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>A classic sensor is like standing at the door waiting for a delivery, unable to do anything else. A deferrable operator is like a smart doorbell: you do other work and come back when it rings. The picture stops working because the triggerer still spends a little CPU on polling.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔐 Secrets, connections, and idempotency</div><p>Think of a library card and a returns desk. The card holds private details, so you guard it. And if you return the same book twice, the shelf should not end up with two copies.</p><p>Airflow connections and variables feed settings into your operators, so they must be stored safely. Every DAG must also be idempotent, so running it again never duplicates data. A data engineer cares because retries and re-runs are normal life.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Safe daily-load pattern in BigQuery
+GCSToBigQueryOperator(
+    task_id="load_partition",
+    source_objects=[file_path],
+    destination_project_dataset_table=table_name,
+    write_disposition="WRITE_TRUNCATE",  # replaces partition, not appends
+    time_partitioning={"type": "DAY", "field": "date_column"},
+)
+
+# Default args for safe retries
+default_args = {
+    "retries": 3,
+    "retry_delay": timedelta(minutes=5),
+}</pre></div>
+<ul class="wl-points"><li><strong>Connections</strong> hold host, port and credentials, while <strong>variables</strong> hold key-value settings. Both sit in the metadata database. Passwords are Fernet-encrypted there, but anyone with database or UI access can still reach them.</li><li><strong>Secret Manager</strong> as the Airflow secrets backend encrypts connection passwords and API keys and controls who can read them.</li><li><strong>Idempotency</strong> means running the same DAG for the same date twice gives the same result, with no duplicate data.</li><li><strong>WRITE_TRUNCATE</strong> combined with date partitioning replaces that day's partition on each run, so a retry is safe.</li><li><strong>MERGE statements</strong> in downstream mart tasks stop re-runs from creating duplicate rows.</li><li><strong>catchup=False</strong> stops Airflow from back-filling every missed run. Leave catch-up on only when you really want that.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you leave out <code>retries</code> and <code>retry_delay</code> in <code>default_args</code>, a short hiccup such as a network blip or a quota error fails the whole DAG run. With them set, Airflow can recover on its own.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Cloud Composer</dt><dd>Google's fully managed Apache Airflow service, running on GKE, so you define workflows without managing infrastructure.</dd><dt>DAG (Directed Acyclic Graph)</dt><dd>An Airflow workflow file that defines tasks and the order they must run, with no circular dependencies.</dd><dt>Deferrable operator</dt><dd>An Airflow operator that suspends itself to a lightweight triggerer process, freeing the worker slot while waiting.</dd><dt>Triggerer</dt><dd>A small Airflow process that watches for async conditions and wakes deferred tasks when those conditions are met.</dd><dt>Secret Manager</dt><dd>A GCP service that stores secrets encrypted; used as Airflow's secrets backend to avoid plain-text credentials.</dd><dt>Idempotency</dt><dd>The property that running the same pipeline step multiple times produces the same result without duplicating data.</dd><dt>Google provider package</dt><dd>An Airflow plugin that supplies operators and sensors for GCP services like BigQuery, GCS, Dataflow, and Dataproc.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dge3331bt dge3331bd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dge3331bt">Daily orders pipeline DAG</title><desc id="dge3331bd">Each task delegates work to a GCP service; the Airflow worker only coordinates.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">GCS Sensor</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Wait for _SUCCESS</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">file</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">GCS→BigQuery</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Load raw JSON</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">partition</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">BQ MERGE</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">Build marts layer</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">BQ Check</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Quality gate or</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">notify</text></g></svg><figcaption><strong>Daily orders pipeline DAG.</strong> Each task delegates work to a GCP service; the Airflow worker only coordinates.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Daily orchestration DAG</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">wait_for_file (GCSObjectExistenceSensor, deferrable)
+      │
+load_raw (GCSToBigQueryOperator)
+      │
+transform (DataflowStartFlexTemplateOperator)   ── or Dataproc batch
+      │
+build_marts (BigQueryInsertJobOperator: MERGE)
+      │
+quality_checks (BigQueryCheckOperator) ──► notify (on failure: email/Slack)</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why should you avoid running Pandas transformations directly on an Airflow worker?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Airflow workers are small containers designed to coordinate tasks, not process data. Running heavy Pandas jobs on them exhausts memory and CPU, slowing or crashing the scheduler. Instead, push all data processing to BigQuery, Dataflow, or Dataproc, and let the operator simply trigger and monitor that work.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This DAG file shows a complete, production-style daily pipeline using four Google provider operators wired together with the &gt;&gt; dependency syntax. It demonstrates idempotent loading, deferrable sensing, and a quality gate in one coherent example.</p><ol class="wl-steps"><li>The DAG is scheduled at 03:00 UTC daily with catchup=False and two automatic retries on every task.</li><li>wait_for_file uses GCSObjectExistenceSensor with deferrable=True so the worker slot is freed while Airflow waits for the _SUCCESS marker file.</li><li>load_raw uses GCSToBigQueryOperator with WRITE_TRUNCATE and time_partitioning so re-running the same date replaces the partition instead of duplicating rows.</li><li>merge runs a MERGE SQL via BigQueryInsertJobOperator, then check uses BigQueryCheckOperator to fail the DAG if the mart table has no rows for that date.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · dags/orders_daily.py</span></div><pre><code>from datetime import datetime, timedelta
+from airflow import DAG
+from airflow.providers.google.cloud.sensors.gcs import GCSObjectExistenceSensor
+from airflow.providers.google.cloud.transfers.gcs_to_bigquery import GCSToBigQueryOperator
+from airflow.providers.google.cloud.operators.bigquery import BigQueryInsertJobOperator, BigQueryCheckOperator
+
+with DAG("orders_daily", start_date=datetime(2026, 12, 1), schedule="0 3 * * *",
+         catchup=False, default_args={"retries": 2, "retry_delay": timedelta(minutes=5)},
+         tags=["orders"]) as dag:
+
+    wait = GCSObjectExistenceSensor(task_id="wait_for_file", bucket="acme-lake-raw",
+        object="orders/dt={{ ds }}/_SUCCESS", deferrable=True)
+
+    load = GCSToBigQueryOperator(task_id="load_raw", bucket="acme-lake-raw",
+        source_objects=["orders/dt={{ ds }}/*.json"], source_format="NEWLINE_DELIMITED_JSON",
+        destination_project_dataset_table="raw.orders${{ ds_nodash }}",
+        write_disposition="WRITE_TRUNCATE", time_partitioning={"type": "DAY"})
+
+    merge = BigQueryInsertJobOperator(task_id="build_marts", configuration={"query": {
+        "query": "{% include 'sql/merge_orders.sql' %}", "useLegacySql": False}})
+
+    check = BigQueryCheckOperator(task_id="quality_checks", use_legacy_sql=False,
+        sql="SELECT COUNT(*) &gt; 0 FROM marts.fct_orders WHERE DATE(order_ts) = '{{ ds }}'")
+
+    wait &gt;&gt; load &gt;&gt; merge &gt;&gt; check</code></pre></div><p>Loading into the partition decorator raw.orders$YYYYMMDD with WRITE_TRUNCATE makes reruns idempotent.</p><div class="wl-why"><p><strong>Why it matters:</strong> This shell script shows the three gcloud commands needed to create a Composer environment, upload DAG files, and verify the DAG is visible — the minimal CI/CD deployment loop.</p><ol class="wl-steps"><li>The first command creates a small Composer 2 environment in europe-west2 pinned to a specific Airflow image version.</li><li>The second command copies the local dags/ folder into the environment's GCS bucket dags/ prefix, triggering automatic sync to the scheduler.</li><li>The third command runs dags list inside the environment to confirm the DAG was parsed successfully without import errors.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash · deploy.sh</span></div><pre><code>gcloud composer environments create orders-env --location=europe-west2 \
+  --image-version=composer-2.9.7-airflow-2.9.3 --environment-size=small
+gcloud composer environments storage dags import --environment=orders-env \
+  --location=europe-west2 --source=dags/
+gcloud composer environments run orders-env --location=europe-west2 dags list</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate idempotent daily DAG runs</h3><p>This simulation models what happens when a daily pipeline runs twice for the same date — once normally and once as a retry. It uses an in-memory SQLite table to show how WRITE_TRUNCATE (replacing a partition) keeps the row count correct, while WRITE_APPEND would double it. Change STRATEGY between 'truncate' and 'append' to see the difference.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Idempotent daily load with partition replace vs append
+# Mirrors the behaviour of GCSToBigQueryOperator write_disposition settings.
+# Uses sqlite3 (standard library only) — no real GCP calls.
+
+import sqlite3
+import datetime
+
+# --- Configuration: change this to 'append' to see the bug ---
+STRATEGY = 'truncate'  # 'truncate' = safe re-run | 'append' = duplicates data
+
+# Sample source rows for 2026-12-01
+SOURCE_ROWS = [
+    ('ORD-001', '2026-12-01', 99.99),
+    ('ORD-002', '2026-12-01', 45.00),
+    ('ORD-003', '2026-12-01', 120.50),
+]
+
+def run_pipeline(conn, run_number, partition_date, strategy):
+    """Simulate one DAG run loading rows into a partitioned table."""
+    print(f"\n--- Run {run_number} | date={partition_date} | strategy={strategy} ---")
+
+    cur = conn.cursor()
+
+    if strategy == 'truncate':
+        # Delete existing rows for this partition before inserting (WRITE_TRUNCATE)
+        cur.execute("DELETE FROM orders WHERE order_date = ?", (partition_date,))
+        print(f"  Deleted existing rows for partition {partition_date}")
+    else:
+        print(f"  Skipping delete — rows will be appended (WRITE_APPEND)")
+
+    # Insert source rows
+    cur.executemany(
+        "INSERT INTO orders (order_id, order_date, amount) VALUES (?, ?, ?)",
+        SOURCE_ROWS
+    )
+    conn.commit()
+    print(f"  Inserted {len(SOURCE_ROWS)} rows")
+
+    # Quality check: count rows for the partition
+    cur.execute("SELECT COUNT(*) FROM orders WHERE order_date = ?", (partition_date,))
+    count = cur.fetchone()[0]
+    print(f"  Quality check — rows in partition: {count}")
+    if count != len(SOURCE_ROWS):
+        print(f"  QUALITY CHECK FAILED: expected {len(SOURCE_ROWS)}, got {count}")
+    else:
+        print(f"  Quality check passed.")
+
+def main():
+    conn = sqlite3.connect(':memory:')
+    conn.execute("""
+        CREATE TABLE orders (
+            order_id TEXT,
+            order_date TEXT,
+            amount REAL
+        )
+    """)
+    conn.commit()
+
+    partition = '2026-12-01'
+    # Simulate two runs for the same date (e.g. a retry)
+    run_pipeline(conn, run_number=1, partition_date=partition, strategy=STRATEGY)
+    run_pipeline(conn, run_number=2, partition_date=partition, strategy=STRATEGY)
+
+    print("\n=== Final table contents ===")
+    for row in conn.execute("SELECT * FROM orders ORDER BY order_id"):
+        print(row)
+
+main()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change STRATEGY to 'append' and rerun to see the quality check fail with doubled rows.</li><li>Add a fourth tuple to SOURCE_ROWS and verify the quality check updates its expected count.</li><li>Change partition to '2026-12-02' on run two only to observe two separate partitions coexisting.</li></ul><h3 class="mt-16">SQL console version of this simulation</h3><p>The Python program above stores its state in an in-memory SQLite database. Here is the same database in the SQL console, so you can query it directly.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE orders (
+            order_id TEXT,
+            order_date TEXT,
+            amount REAL
+        );
+DELETE FROM orders WHERE order_date = &#x27;2026-12-01&#x27;;
+INSERT INTO orders (order_id, order_date, amount) VALUES
+  (&#x27;ORD-001&#x27;, &#x27;2026-12-01&#x27;, 99.99),
+  (&#x27;ORD-002&#x27;, &#x27;2026-12-01&#x27;, 45.0),
+  (&#x27;ORD-003&#x27;, &#x27;2026-12-01&#x27;, 120.5);
+DELETE FROM orders WHERE order_date = &#x27;2026-12-01&#x27;;
+INSERT INTO orders (order_id, order_date, amount) VALUES
+  (&#x27;ORD-001&#x27;, &#x27;2026-12-01&#x27;, 99.99),
+  (&#x27;ORD-002&#x27;, &#x27;2026-12-01&#x27;, 45.0),
+  (&#x27;ORD-003&#x27;, &#x27;2026-12-01&#x27;, 120.5);" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- The database the Python simulation above builds, after it finishes.
+-- These are the queries it ran; edit them or add your own.
+
+SELECT COUNT(*) FROM orders WHERE order_date = '2026-12-01';
+
+SELECT * FROM orders ORDER BY order_id;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Click <strong>Tables</strong> to see the 1 table(s) the simulation created (<code>orders</code>) and their row counts.</li><li>Add <code>SELECT COUNT(*) FROM orders;</code> at the end and run: one result table per statement.</li><li>Change a query and run again: every run starts from the same freshly built database, so nothing you do here is permanent.</li></ul>
+<h3 class="mt-16">Run it for real: deploy DAGs to Cloud Composer</h3>
+<p>Create a Composer environment, import a folder of DAG files, and ask Airflow inside the environment which DAGs it parsed.</p>
+<div class="code-block" data-wl-term="gcloud" data-wl-seed="none" data-wl-files="{&quot;/home/user/dags/orders_daily.py&quot;: &quot;from datetime import datetime\nfrom airflow import DAG\nfrom airflow.operators.bash import BashOperator\n\nwith DAG(dag_id=\&quot;orders_daily\&quot;, start_date=datetime(2026, 12, 1), schedule=\&quot;@daily\&quot;, catchup=False) as dag:\n    BashOperator(task_id=\&quot;extract\&quot;, bash_command=\&quot;echo extract\&quot;)\n&quot;, &quot;/home/user/dags/customers_hourly.py&quot;: &quot;from datetime import datetime\nfrom airflow.decorators import dag, task\n\n@dag(dag_id=\&quot;customers_hourly\&quot;, start_date=datetime(2026, 12, 1), schedule=\&quot;@hourly\&quot;, catchup=False)\ndef customers():\n    @task\n    def load():\n        return 1\n    load()\n\ncustomers()\n&quot;}"><div class="code-header"><span class="code-label">gcloud + bq · try it</span><button class="code-copy">📋 Copy</button></div><pre>gcloud auth login &gt; /dev/null
+gcloud config set project acme-data-dev 2&gt; /dev/null
+gcloud config set compute/region europe-west2 2&gt; /dev/null
+gcloud services enable composer.googleapis.com 2&gt; /dev/null
+gcloud composer environments create orders-env --location=europe-west2 --image-version=composer-2.9.7-airflow-2.9.3 --environment-size=small
+gcloud composer environments describe orders-env --location=europe-west2 --format=&quot;value(config.dagGcsPrefix)&quot;
+gcloud composer environments storage dags import --environment=orders-env --location=europe-west2 --source=dags/
+gcloud composer environments run orders-env --location=europe-west2 dags list
+gcloud composer environments run orders-env --location=europe-west2 dags trigger -- orders_daily</pre></div>
+<p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Trigger a DAG id that was never imported, <code>dags trigger -- sales_weekly</code>.</li><li>Run <code>gcloud composer environments list --locations=europe-west2</code>.</li><li>Run <code>gcloud composer environments describe orders-env --location=europe-west2 --format="value(config.softwareConfig.imageVersion)"</code>.</li></ul>
+</div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Environment</div><p>Create a small Composer environment and open the Airflow UI.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: First DAG</div><p>Deploy the orders DAG and trigger it for one date with a sample file.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Idempotency</div><p>Rerun the same date twice and confirm the partition is replaced, not duplicated.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Secrets</div><p>Configure Secret Manager as the secrets backend and read a connection from it.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: DAG design</div><p>Design a DAG that waits for three sources, runs a Dataflow template and a Dataproc batch in parallel, and builds marts with SLAs.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Composer vs alternatives</div><p>Compare Composer, Workflows and scheduled queries for five orchestration needs, including cost.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Heavy processing on workers</div><p>Pandas on Airflow workers does not scale. Push work to BigQuery, Dataflow or Dataproc.</p></div><div class="card mb-12"><div class="card-title">Non-deferrable long sensors</div><p>Classic sensors hold worker slots for hours. Use deferrable mode or reschedule.</p></div><div class="card mb-12"><div class="card-title">Top-level code in DAG files</div><p>Expensive imports or API calls at parse time slow the scheduler. Keep DAG files light.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Where do Composer DAG files live?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) In BigQuery</div><div class="quiz-opt" data-correct="true">B) In the environment GCS bucket dags/ folder</div><div class="quiz-opt" data-correct="false">C) In Pub/Sub</div><div class="quiz-opt" data-correct="false">D) On your laptop</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Deferrable operators help by:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Running faster SQL</div><div class="quiz-opt" data-correct="true">B) Freeing worker slots while waiting</div><div class="quiz-opt" data-correct="false">C) Encrypting data</div><div class="quiz-opt" data-correct="false">D) Adding retries</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Which operator runs a BigQuery SQL job?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) BigQueryInsertJobOperator</div><div class="quiz-opt" data-correct="false">B) GCSObjectExistenceSensor</div><div class="quiz-opt" data-correct="false">C) BashOperator only</div><div class="quiz-opt" data-correct="false">D) DataprocCreateBatchOperator</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Making a daily load idempotent:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) WRITE_APPEND every run</div><div class="quiz-opt" data-correct="true">B) Overwrite the date partition with WRITE_TRUNCATE</div><div class="quiz-opt" data-correct="false">C) Disable retries</div><div class="quiz-opt" data-correct="false">D) Use catchup</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Recommended secrets backend on GCP:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Airflow Variables in plain text</div><div class="quiz-opt" data-correct="true">B) Secret Manager</div><div class="quiz-opt" data-correct="false">C) DAG code</div><div class="quiz-opt" data-correct="false">D) Environment labels</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: Where do Composer DAG files live?</div><div class="answer-correct">B) In the environment GCS bucket dags/ folder</div><p>Composer syncs DAGs from its bucket.</p><div class="answer-explain">DAG files are placed in the dags/ folder of the GCS bucket that Composer automatically provisions for each environment; the scheduler syncs from there continuously. They do not live in BigQuery, Pub/Sub, or on your laptop in production.</div></div><div class="answer-item"><div class="answer-q">Q2: Deferrable operators help by:</div><div class="answer-correct">B) Freeing worker slots while waiting</div><p>The triggerer waits asynchronously.</p><div class="answer-explain">Deferrable operators hand off the waiting work to the triggerer process and immediately release the worker slot, so other tasks can use that slot. They do not make SQL faster, encrypt data, or add retries — those are separate concerns.</div></div><div class="answer-item"><div class="answer-q">Q3: Which operator runs a BigQuery SQL job?</div><div class="answer-correct">A) BigQueryInsertJobOperator</div><p>It submits any BigQuery job configuration.</p><div class="answer-explain">BigQueryInsertJobOperator submits a BigQuery job (including any SQL, such as a MERGE) and waits for it to complete. GCSObjectExistenceSensor checks for a file, BashOperator runs shell commands locally, and DataprocCreateBatchOperator targets Dataproc — none of these run BigQuery SQL jobs.</div></div><div class="answer-item"><div class="answer-q">Q4: Making a daily load idempotent:</div><div class="answer-correct">B) Overwrite the date partition with WRITE_TRUNCATE</div><p>Replacing the partition makes reruns safe.</p><div class="answer-explain">Setting write_disposition to WRITE_TRUNCATE deletes the existing partition rows before inserting new ones, so a re-run produces exactly the same result. WRITE_APPEND would add a second copy of every row on each retry, breaking idempotency.</div></div><div class="answer-item"><div class="answer-q">Q5: Recommended secrets backend on GCP:</div><div class="answer-correct">B) Secret Manager</div><p>Secret Manager integrates as the Airflow secrets backend.</p><div class="answer-explain">Secret Manager stores secrets encrypted and access-controlled via IAM, making it the recommended backend for Airflow connections and variables on GCP. Plain-text Airflow Variables, DAG code, and environment labels all expose credentials to anyone with read access to those resources.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is Cloud Composer?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Managed Apache Airflow on Google Cloud for authoring, scheduling and monitoring workflows as Python DAGs.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you make DAGs idempotent?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Parameterise by logical date, overwrite partitions or MERGE by key, avoid side effects outside tasks, and make each task safe to retry.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How do you run Composer cost-effectively?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Right-size the environment, use deferrable operators, push compute to services, consolidate DAGs, and consider Workflows or scheduled queries for simple pipelines.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Composer is managed Airflow on GKE</li><li class="obj-item">DAGs sync from the environment bucket</li><li class="obj-item">Google operators call GCP services</li><li class="obj-item">Deferrable operators free worker slots</li><li class="obj-item">Use Secret Manager and CI/CD</li><li class="obj-item">Keep processing in BigQuery, Dataflow or Dataproc</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>gcloud composer environments create</code></td><td>Create environment</td></tr><tr><td><code>environments storage dags import</code></td><td>Deploy DAGs</td></tr><tr><td><code>environments run env dags list</code></td><td>Run Airflow CLI</td></tr><tr><td><code>GCSToBigQueryOperator</code></td><td>Load files</td></tr><tr><td><code>BigQueryInsertJobOperator</code></td><td>Run SQL job</td></tr><tr><td><code>DataflowStartFlexTemplateOperator</code></td><td>Launch Dataflow</td></tr><tr><td><code>DataprocCreateBatchOperator</code></td><td>Serverless Spark</td></tr><tr><td><code>deferrable=True</code></td><td>Async waiting</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-07.html">← Day 7</a><a class="btn btn-primary next-btn" href="day-09.html">Day 9 — Cloud Functions, Cloud Run &amp; Workflows →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Composer runs on?", "a": "GKE (managed)."}, {"q": "Where do logs go?", "a": "Cloud Logging and the Airflow UI."}, {"q": "What does catchup=False do?", "a": "Skips backfilling past intervals on first deploy."}, {"q": "Partition decorator?", "a": "table$YYYYMMDD targets a single partition."}, {"q": "Triggerer component role?", "a": "Runs deferred tasks asynchronously."}, {"q": "Template variable for run date?", "a": "{{ ds }}."}, {"q": "Lighter alternative for simple flows?", "a": "Workflows or BigQuery scheduled queries."}, {"q": "How to test DAGs in CI?", "a": "Import tests and unit tests with pytest."}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script src="../../../assets/js/sqlrunner.js?v=3"></script>
+<script src="../../../assets/js/termrunner.js?v=2"></script>
+<script src="../../../assets/vendor/js-yaml-4.min.js"></script>
+<script src="../../../assets/js/term-cloud.js?v=1"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-gcp';</script>
+</body></html>

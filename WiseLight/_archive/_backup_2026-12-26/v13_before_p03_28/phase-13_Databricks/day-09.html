@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 13 Day 9 — Mini Project: Build a Lakehouse on Databricks | CDE</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 13 — Databricks</a><span class="sep">›</span><span class="current">Day 9</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-09" data-phase="phase-13" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 9 of 9</span></div>
+<div class="meta-item">⏱️ <span>~3 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>Project Day</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 9 — Mini Project: Build a Lakehouse on Databricks</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">End-to-end: ingest with Auto Loader, bronze/silver/gold, Unity Catalog, and jobs</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+<button class="tab-btn" data-tab="resources">📚 Resources</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 8 min</span></div><p class="wl-hook-text">Raw order files land in cloud storage every hour, but without a structured pipeline they pile up as unvalidated, ungoverned data that analysts cannot trust. This lesson shows you how to wire Auto Loader, a medallion pipeline, Unity Catalog, and a scheduled job into one production-ready Lakehouse.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect every Databricks skill into a single end-to-end retail analytics Lakehouse.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a three-layer medallion Lakehouse architecture</strong>Separating raw, clean, and aggregated data makes each layer independently testable and reusable.</div></div>
+<div class="obj-item"><span class="obj-icon">⚙️</span><div class="obj-text"><strong>Ingest and clean data with Auto Loader and expectations</strong>Auto Loader handles new files automatically, and expectations stop bad rows before they reach analysts.</div></div>
+<div class="obj-item"><span class="obj-icon">🔐</span><div class="obj-text"><strong>Register and govern tables in Unity Catalog</strong>A three-level namespace with GRANT statements gives the right people access to the right data.</div></div>
+<div class="obj-item"><span class="obj-icon">📅</span><div class="obj-text"><strong>Schedule the pipeline with a Lakeflow Job</strong>A daily cron job with failure alerts turns a one-off notebook into a reliable operational process.</div></div>
+</div></div>
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">🏛️ The Medallion Architecture at a Glance</div>
+<p>The <strong>medallion architecture</strong> organises data into three layers, each with a clear purpose. <strong>Bronze</strong> holds raw, unmodified source data exactly as it arrived. <strong>Silver</strong> holds cleaned, validated, and typed records. <strong>Gold</strong> holds business-ready aggregates such as daily revenue by region.</p><p>Think of it like a water treatment plant: river water (bronze) flows through filters (silver) and comes out as drinking water (gold). The analogy breaks down because, unlike water, you keep every layer — you can always reprocess silver from bronze if your cleaning rules change.</p><div class="callout tip"><span class="callout-icon">💡</span><div>Keeping all three layers means a bug in your silver logic does not destroy the original data. You fix the logic and rerun from bronze.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📥 Ingesting Raw Files with Auto Loader</div>
+<p><strong>Auto Loader</strong> (format <code>cloudFiles</code>) watches a cloud storage path and processes each new file exactly once. You do not need to track which files have already been read — Databricks does that for you using a checkpoint directory.</p><p>In the bronze layer you read the stream with <code>spark.readStream.format("cloudFiles")</code>, set <code>cloudFiles.format</code> to <code>csv</code> or <code>json</code>, and point it at your Volume path. The result is a <strong>streaming table</strong> that grows as new files arrive.</p><ol><li>Files land in the Volume at <code>/Volumes/lakehouse_project/bronze/landing_zone/</code>.</li><li>Auto Loader detects the new file and reads it into a micro-batch.</li><li>Rows are appended to the bronze Delta table.</li><li>The checkpoint records the file so it is never read twice.</li></ol>
+</div>
+<div class="section-block">
+<div class="section-heading">🧹 Cleaning and Validating in the Silver Layer</div>
+<p>The silver layer is where you enforce <strong>data quality expectations</strong>. An expectation is a rule written as a SQL expression. If a row breaks the rule, Databricks can drop it, quarantine it, or fail the pipeline — depending on the decorator you choose.</p><ul><li><code>@dlt.expect_or_drop</code> — silently removes rows that fail the check.</li><li><code>@dlt.expect</code> — records the failure in metrics but keeps the row.</li><li><code>@dlt.expect_or_fail</code> — stops the pipeline if any row fails.</li></ul><p>Beyond quality checks, silver also casts columns to correct types (for example <code>amount</code> to <code>decimal</code>), parses dates, and removes duplicates on <code>order_id</code>. This means every downstream consumer gets consistent, trustworthy data.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">📊 Building Gold Aggregates and Serving Them</div>
+<p>The <strong>gold layer</strong> contains pre-computed business metrics. In this project the key table is <code>daily_revenue</code>, which groups clean orders by <code>order_date</code> and <code>region</code> to produce <code>total_revenue</code> and <code>order_count</code>.</p><p>Gold tables are read by a <strong>SQL Warehouse</strong> — a managed query engine optimised for BI tools. You write a dashboard query that adds a <strong>window function</strong> (<code>SUM ... OVER</code>) to compute cumulative revenue, then attach it to a Databricks SQL dashboard with a trend line, a bar chart, and a KPI counter.</p><div class="callout info"><span class="callout-icon">ℹ️</span><div>Gold tables are intentionally narrow and pre-aggregated. Analysts get fast query results without scanning millions of raw rows.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔐 Governance, Scheduling, and Operations</div>
+<p><strong>Unity Catalog</strong> stores every table under a three-level namespace: <code>catalog.schema.table</code>. For this project that means <code>lakehouse_project.gold.daily_revenue</code>. You control access with standard SQL: <code>GRANT SELECT ON SCHEMA gold TO analysts</code>.</p><p>A <strong>Lakeflow Job</strong> wraps the Spark Declarative Pipeline and runs it on a schedule. You set a cron trigger (for example daily at 06:00 UTC), configure retry policies so a transient cloud error does not stop the pipeline permanently, and add email or webhook alerts on failure.</p><ol><li>Create the job in Workflows and add the pipeline as a task.</li><li>Set the schedule to <code>0 6 * * *</code> (daily at 06:00 UTC).</li><li>Add an alert that emails the on-call engineer on any failure.</li><li>Switch the pipeline to Production mode so it uses a dedicated cluster.</li></ol>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Medallion architecture</dt><dd>A three-layer data design (bronze, silver, gold) that separates raw ingestion, cleaning, and business aggregation.</dd><dt>Auto Loader</dt><dd>A Databricks feature that automatically detects and ingests new files from cloud storage exactly once.</dd><dt>Expectation</dt><dd>A data quality rule in a Spark Declarative Pipeline that can drop, flag, or fail rows that do not meet a condition.</dd><dt>Unity Catalog</dt><dd>Databricks' centralised governance layer that organises tables in a catalog.schema.table namespace and controls access with SQL GRANT statements.</dd><dt>Lakeflow Job</dt><dd>A Databricks Workflows job that schedules, monitors, and retries a pipeline or notebook on a defined trigger.</dd><dt>SQL Warehouse</dt><dd>A managed, serverless query engine in Databricks optimised for running SQL analytics and powering dashboards.</dd><dt>Volume</dt><dd>A Unity Catalog object that provides a governed file-system path for storing raw files before they are ingested into tables.</dd></dl>
+</div></div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg998dddt dg998dddd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg998dddt">End-to-End Lakehouse Data Flow</title><desc id="dg998dddd">Raw order files move from a Volume through three pipeline layers and are served to analysts via a SQL Warehouse.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Volume</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Raw CSV/JSON files</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">land here</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Bronze</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Auto Loader</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">streaming ingest</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Silver</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Cleaned +</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">expectations</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Gold / Dashboard</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Aggregates via SQL</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">Warehouse</text></g></svg><figcaption><strong>End-to-End Lakehouse Data Flow.</strong> Raw order files move from a Volume through three pipeline layers and are served to analysts via a SQL Warehouse.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div>
+<div class="card"><div class="card-title">Mini Project Architecture — End-to-End Lakehouse</div>
+<pre class="ascii-art">
+┌──────────────────────────────────────────────────────────────────────┐
+│              END-TO-END LAKEHOUSE PROJECT ON DATABRICKS                │
+├──────────────────────────────────────────────────────────────────────┤
+│                                                                        │
+│  ┌──────────┐     ┌─────────────────────────────────────────────┐    │
+│  │  Source  │     │          SDP PIPELINE                        │    │
+│  │  CSV /   │────▶│                                              │    │
+│  │  JSON    │     │  ┌────────┐  ┌─────────┐  ┌──────────┐    │    │
+│  │  (Volume)│     │  │ Bronze │─▶│ Silver  │─▶│   Gold   │    │    │
+│  └──────────┘     │  │Auto Ldr│  │Cleaned  │  │Aggregated│    │    │
+│                    │  │        │  │+Quality │  │+Metrics  │    │    │
+│                    │  └────────┘  └─────────┘  └────┬─────┘    │    │
+│                    │                                  │          │    │
+│                    └──────────────────────────────────┼──────────┘    │
+│                                                       │               │
+│  ┌────────────────────────────────────────────────────┼──────────┐   │
+│  │                  UNITY CATALOG                      │          │   │
+│  │    project_catalog.bronze.*                         │          │   │
+│  │    project_catalog.silver.*                         ▼          │   │
+│  │    project_catalog.gold.*          ┌──────────────────────┐  │   │
+│  └────────────────────────────────────│  SQL Warehouse       │──┘   │
+│                                        │  + Dashboard         │       │
+│  ┌────────────────────────────┐       └──────────────────────┘       │
+│  │  LAKEFLOW JOB (Scheduled) │                                       │
+│  │  Trigger: Daily 6AM UTC   │                                       │
+│  │  Alerts: On failure       │                                       │
+│  └────────────────────────────┘                                       │
+└──────────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why do you keep the bronze layer after the silver layer has been created?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Bronze holds the original, unmodified source data. If your silver cleaning logic contains a bug, you can fix the logic and reprocess silver from bronze without losing any raw records.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<h3 class="mt-16">Example 1 — Project Setup: Catalog, Schemas, Volume</h3><div class="wl-why"><p><strong>Why it matters:</strong> This SQL block creates the Unity Catalog namespace and a Volume so every subsequent table has a governed home and raw files have a landing path. Without this setup, tables would land in the default workspace catalog with no access controls.</p><ol class="wl-steps"><li>Create the top-level catalog &lt;code&gt;lakehouse_project&lt;/code&gt; and switch into it with &lt;code&gt;USE CATALOG&lt;/code&gt;.</li><li>Create three schemas — &lt;code&gt;bronze&lt;/code&gt;, &lt;code&gt;silver&lt;/code&gt;, and &lt;code&gt;gold&lt;/code&gt; — to separate the layers.</li><li>Create a Volume inside the bronze schema; this gives a file-system path (&lt;code&gt;/Volumes/...&lt;/code&gt;) that Unity Catalog governs.</li><li>Upload source CSV and JSON files to the Volume path so Auto Loader can find them.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- 1. Create project namespace
+CREATE CATALOG IF NOT EXISTS lakehouse_project;
+USE CATALOG lakehouse_project;
+
+CREATE SCHEMA IF NOT EXISTS bronze;
+CREATE SCHEMA IF NOT EXISTS silver;
+CREATE SCHEMA IF NOT EXISTS gold;
+
+-- 2. Create a Volume for raw file landing
+CREATE VOLUME IF NOT EXISTS bronze.landing_zone;
+
+-- 3. Upload source files to the volume
+-- Files: /Volumes/lakehouse_project/bronze/landing_zone/orders.csv
+--        /Volumes/lakehouse_project/bronze/landing_zone/customers.json
+</pre></div>
+<h3 class="mt-16">Example 2 — Bronze-Silver-Gold Pipeline Notebook</h3><div class="wl-why"><p><strong>Why it matters:</strong> This Python notebook defines the full bronze-to-gold pipeline using the &lt;code&gt;dlt&lt;/code&gt; decorator API. Each decorated function becomes a table in the pipeline, and the decorators handle dependencies, streaming, and quality checks automatically.</p><ol class="wl-steps"><li>The &lt;code&gt;@dlt.table&lt;/code&gt; decorator on &lt;code&gt;raw_orders&lt;/code&gt; creates a streaming bronze table; &lt;code&gt;cloudFiles&lt;/code&gt; format tells Auto Loader to watch the Volume path for new CSV files.</li><li>Two &lt;code&gt;@dlt.expect_or_drop&lt;/code&gt; decorators on &lt;code&gt;clean_orders&lt;/code&gt; silently remove rows with a null &lt;code&gt;order_id&lt;/code&gt; or a non-positive &lt;code&gt;amount&lt;/code&gt;; a third &lt;code&gt;@dlt.expect&lt;/code&gt; records but keeps rows with a null date.</li><li>The silver function also casts &lt;code&gt;amount&lt;/code&gt; to &lt;code&gt;decimal&lt;/code&gt;, parses &lt;code&gt;order_date&lt;/code&gt;, adds an &lt;code&gt;ingested_at&lt;/code&gt; timestamp, and deduplicates on &lt;code&gt;order_id&lt;/code&gt;.</li><li>The gold function reads the materialised silver table (not the stream) and groups by date and region to produce &lt;code&gt;total_revenue&lt;/code&gt; and &lt;code&gt;order_count&lt;/code&gt;.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
+<pre>import dlt
+from pyspark.sql.functions import col, current_timestamp, to_date, sum, count
+
+# ─── BRONZE ────────────────────────────────────────────
+@dlt.table(name="raw_orders", comment="Raw orders from CSV landing zone")
+def raw_orders():
+    return (spark.readStream.format("cloudFiles")
+        .option("cloudFiles.format", "csv")
+        .option("header", "true")
+        .option("cloudFiles.inferColumnTypes", "true")
+        .load("/Volumes/lakehouse_project/bronze/landing_zone/orders*.csv"))
+
+# ─── SILVER ────────────────────────────────────────────
+@dlt.table(name="clean_orders", comment="Validated and typed orders")
+@dlt.expect_or_drop("valid_order_id", "order_id IS NOT NULL")
+@dlt.expect_or_drop("valid_amount", "amount &gt; 0")
+@dlt.expect("valid_date", "order_date IS NOT NULL")
+def clean_orders():
+    return (dlt.read_stream("raw_orders")
+        .withColumn("order_date", to_date(col("order_date")))
+        .withColumn("amount", col("amount").cast("decimal(12,2)"))
+        .withColumn("ingested_at", current_timestamp())
+        .dropDuplicates(["order_id"]))
+
+# ─── GOLD ──────────────────────────────────────────────
+@dlt.table(name="daily_revenue", comment="Daily revenue by region")
+def daily_revenue():
+    return (dlt.read("clean_orders")
+        .groupBy("order_date", "region")
+        .agg(sum("amount").alias("total_revenue"),
+             count("order_id").alias("order_count")))
+</pre></div>
+<h3 class="mt-16">Example 3 — Gold Dashboard Query</h3><div class="wl-why"><p><strong>Why it matters:</strong> This SQL query powers the dashboard by reading the gold table and adding a cumulative revenue window function. It limits results to the last 30 days so the chart stays readable and performant.</p><ol class="wl-steps"><li>The &lt;code&gt;WHERE&lt;/code&gt; clause filters to the last 30 days using &lt;code&gt;DATEADD(DAY, -30, CURRENT_DATE)&lt;/code&gt;, keeping the result set small.</li><li>The &lt;code&gt;SUM(...) OVER (PARTITION BY region ORDER BY order_date)&lt;/code&gt; window function computes a running total per region without collapsing the rows.</li><li>Results are ordered by &lt;code&gt;order_date DESC&lt;/code&gt; so the most recent data appears first in the dashboard table.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- Revenue trend for dashboard
+SELECT order_date, region, total_revenue, order_count,
+       SUM(total_revenue) OVER (PARTITION BY region ORDER BY order_date) AS cumulative_revenue
+FROM lakehouse_project.gold.daily_revenue
+WHERE order_date &gt;= DATEADD(DAY, -30, CURRENT_DATE)
+ORDER BY order_date DESC;
+</pre></div><h3 class="mt-16">Try it in your browser — Simulate a Bronze-Silver-Gold Pipeline</h3><p>This simulation runs a miniature medallion pipeline entirely in Python using sqlite3. It shows how rows flow from raw ingestion through quality filtering to aggregation. Change the order rows or the quality rules to see how expectations affect the silver and gold counts.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Medallion pipeline (bronze -&gt; silver -&gt; gold)
+# Uses sqlite3 in-memory. Simulates Auto Loader, expectations, and aggregation.
+import sqlite3, random, datetime
+
+random.seed(42)
+
+# --- Source data: raw order events (some intentionally bad) ---
+RAW_ORDERS = [
+    (1, '2024-06-01', 'Electronics', 120.50, 'EU'),
+    (2, '2024-06-01', 'Clothing',    45.00,  'US'),
+    (3, None,         'Books',       15.00,  'EU'),   # bad: null date
+    (4, '2024-06-02', 'Electronics', -10.00, 'US'),   # bad: negative amount
+    (5, '2024-06-02', 'Clothing',    80.00,  'EU'),
+    (None,'2024-06-02','Books',      20.00,  'US'),   # bad: null order_id
+    (6, '2024-06-03', 'Electronics', 200.00, 'US'),
+    (7, '2024-06-03', 'Books',       35.00,  'EU'),
+    (2, '2024-06-01', 'Clothing',    45.00,  'US'),   # duplicate order_id
+]
+
+conn = sqlite3.connect(':memory:')
+cur = conn.cursor()
+
+# --- BRONZE: store raw rows as-is ---
+cur.execute('''CREATE TABLE bronze (
+    order_id INTEGER, order_date TEXT, category TEXT,
+    amount REAL, region TEXT)''')
+cur.executemany('INSERT INTO bronze VALUES (?,?,?,?,?)', RAW_ORDERS)
+print(f'Bronze rows loaded : {len(RAW_ORDERS)}')
+
+# --- SILVER: apply expectations (drop bad rows) + deduplicate ---
+cur.execute('''CREATE TABLE silver AS
+    SELECT DISTINCT order_id, order_date, category,
+           ROUND(amount, 2) AS amount, region
+    FROM bronze
+    WHERE order_id IS NOT NULL      -- expectation 1
+      AND amount &gt; 0                -- expectation 2
+      AND order_date IS NOT NULL    -- expectation 3
+    GROUP BY order_id               -- deduplicate
+    HAVING MIN(rowid)''')
+cur.execute('SELECT COUNT(*) FROM silver')
+silver_count = cur.fetchone()[0]
+print(f'Silver rows (after quality + dedup): {silver_count}')
+
+# --- GOLD: daily revenue by region ---
+cur.execute('''CREATE TABLE gold AS
+    SELECT order_date, region,
+           ROUND(SUM(amount), 2) AS total_revenue,
+           COUNT(order_id)       AS order_count
+    FROM silver
+    GROUP BY order_date, region
+    ORDER BY order_date, region''')
+
+print('\nGold layer — daily revenue by region:')
+print(f'{"Date":&lt;12} {"Region":&lt;6} {"Revenue":&gt;10} {"Orders":&gt;7}')
+print('-' * 38)
+for row in cur.execute('SELECT * FROM gold'):
+    print(f'{row[0]:&lt;12} {row[1]:&lt;6} {row[2]:&gt;10.2f} {row[3]:&gt;7}')
+
+conn.close()</pre></div></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card"><div class="card-title">Step 1: Environment Setup</div>
+<p>1. Create the catalog and 3 schemas (bronze, silver, gold)</p>
+<p>2. Create a Volume for landing raw files</p>
+<p>3. Upload sample CSV/JSON files (orders, customers) to the Volume</p>
+<p>4. Verify with <code>SELECT * FROM LIST('/Volumes/...')</code></p>
+</div>
+<div class="card"><div class="card-title">Step 2: Build the Pipeline</div>
+<p>1. Write the SDP notebook (bronze → silver → gold)</p>
+<p>2. Add at least 3 data quality expectations on the silver layer</p>
+<p>3. Create a materialized gold view with business metrics</p>
+<p>4. Create the pipeline in Workflows → Delta Live Tables</p>
+<p>5. Run in Development mode and fix any issues</p>
+</div>
+<div class="card"><div class="card-title">Step 3: Schedule and Monitor</div>
+<p>1. Switch pipeline to Production mode with triggered schedule</p>
+<p>2. Create a Lakeflow Job wrapping the pipeline with alerts</p>
+<p>3. Build a SQL Dashboard querying the gold tables</p>
+<p>4. Add 3 visualizations: trend line, bar chart, KPI counter</p>
+<p>5. Document the full architecture in a README notebook</p>
+</div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card"><div class="card-title">Step 4: Governance and Testing</div>
+<p>1. Apply GRANT permissions for a "readers" group on gold schema</p>
+<p>2. Add table/column COMMENTS and TAGS for discoverability</p>
+<p>3. Verify lineage in Catalog Explorer (bronze → silver → gold)</p>
+<p>4. Simulate a data quality failure and verify expectations catch it</p>
+<p>5. Run OPTIMIZE and VACUUM on the silver table</p>
+</div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Stretch Goal 1: Add a Second Source</div>
+<p>Extend the pipeline to ingest a second data source (e.g., customer profiles). Join it with orders in the silver layer to create an enriched dataset. Add the enriched table to the gold layer with customer-level metrics.</p>
+</div><div class="card"><div class="card-title">Stretch Goal 2: Implement CDC</div>
+<p>Use APPLY CHANGES INTO to handle updates and deletes from the source. Test with a file that contains INSERT, UPDATE, and DELETE operations. Verify that the silver table reflects the latest state correctly.</p>
+</div><div class="card"><div class="card-title">Stretch Goal 3: Cost and Performance Report</div>
+<p>Document: (a) total DBUs consumed by the pipeline, (b) cluster startup time, (c) processing time per layer, (d) file sizes before/after OPTIMIZE. Calculate estimated monthly cost at production scale and suggest optimizations.</p>
+</div></details>
+
+
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Which Databricks feature auto-discovers new files for ingestion?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) COPY INTO</div><div class="quiz-opt" data-correct="true">B) Auto Loader (cloudFiles)</div><div class="quiz-opt" data-correct="false">C) file_arrival trigger</div><div class="quiz-opt" data-correct="false">D) Delta Live Tables</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Where should data quality expectations be enforced?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Bronze layer</div><div class="quiz-opt" data-correct="true">B) Silver layer transformations</div><div class="quiz-opt" data-correct="false">C) Gold layer only</div><div class="quiz-opt" data-correct="false">D) Outside pipelines</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">How do you make gold tables accessible to analysts?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Share notebooks</div><div class="quiz-opt" data-correct="true">B) GRANT SELECT in Unity Catalog</div><div class="quiz-opt" data-correct="false">C) Email the data</div><div class="quiz-opt" data-correct="false">D) Copy to their workspace</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What schedules a pipeline to run daily?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) Cron trigger in a Lakeflow Job</div><div class="quiz-opt" data-correct="false">B) cluster policy</div><div class="quiz-opt" data-correct="false">C) SQL alert</div><div class="quiz-opt" data-correct="false">D) notebook widget</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Which layer contains raw, unmodified source data?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Gold</div><div class="quiz-opt" data-correct="false">B) Silver</div><div class="quiz-opt" data-correct="true">C) Bronze</div><div class="quiz-opt" data-correct="false">D) Platinum</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: Which Databricks feature auto-discovers new files for ingestion?</div><div class="answer-correct">✅ B) Auto Loader (cloudFiles)</div><div class="answer-explain">Auto Loader uses the &lt;code&gt;cloudFiles&lt;/code&gt; source format to monitor a cloud storage path and process each new file exactly once, making it the correct answer. COPY INTO can also load files but requires you to call it manually each time — it does not continuously watch for new arrivals the way Auto Loader does.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Where should data quality expectations be enforced?</div><div class="answer-correct">✅ B) Silver layer transformations</div><div class="answer-explain">The silver layer is the right place for expectations because it sits between raw ingestion and business aggregation, so bad rows are caught before they corrupt downstream metrics. Enforcing rules only in the gold layer is too late — dirty data would already be mixed into aggregates.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: How do you make gold tables accessible to analysts?</div><div class="answer-correct">✅ B) GRANT SELECT in Unity Catalog</div><div class="answer-explain">GRANT SELECT in Unity Catalog is the governed, auditable way to give analysts read access to gold tables. Sharing notebooks or copying data bypasses access controls entirely and creates ungoverned copies that are hard to revoke.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: What schedules a pipeline to run daily?</div><div class="answer-correct">✅ A) Cron trigger in a Lakeflow Job</div><div class="answer-explain">A cron trigger inside a Lakeflow Job is the correct mechanism for scheduling a pipeline to run on a time-based cadence such as daily at 06:00 UTC. A cluster policy controls compute configuration, not execution timing.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Which layer contains raw, unmodified source data?</div><div class="answer-correct">✅ C) Bronze</div><div class="answer-explain">Bronze holds raw, unmodified source data exactly as it arrived from the source system. Silver holds cleaned data and gold holds aggregates, so neither of those is the layer that preserves the original records.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+
+
+
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the purpose of each layer in the medallion architecture?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Bronze</strong> stores raw, unmodified source data so you always have a recovery point. <strong>Silver</strong> applies cleaning, type casting, deduplication, and data quality expectations. <strong>Gold</strong> contains pre-computed business aggregates — such as daily revenue by region — that are optimised for analyst queries.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How does Auto Loader guarantee that each file is processed exactly once, and what happens if the pipeline restarts mid-run?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Auto Loader writes a <strong>checkpoint</strong> to a cloud storage path after each micro-batch. The checkpoint records which files have already been ingested. If the pipeline restarts, it reads the checkpoint and resumes from where it stopped, skipping already-processed files. This makes ingestion <strong>idempotent</strong> — rerunning the pipeline does not create duplicate rows.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A silver expectation using &lt;code&gt;@dlt.expect_or_drop&lt;/code&gt; is silently removing 15% of rows in production. How would you investigate and fix this without losing the dropped data?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>First, check the <strong>pipeline event log</strong> and the DLT metrics UI — they record how many rows each expectation dropped and which rule triggered. To preserve dropped rows, replace <code>@dlt.expect_or_drop</code> with a <strong>quarantine pattern</strong>: use <code>@dlt.expect</code> to flag bad rows with a boolean column, then split the stream into a clean silver table and a separate <code>silver_quarantine</code> table using a <code>WHERE</code> filter. This way no data is lost and you can investigate root causes — for example a source system sending <code>amount = 0</code> for cancelled orders — before deciding whether to fix upstream or adjust the rule.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Common Mistake 1</div><p>Avoid this frequent error when working with this concept.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Common Mistake 2</div><p>Another pitfall to watch out for.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>A third common error and how to avoid it.</p></div>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item">A complete Lakehouse project integrates: Unity Catalog namespace, SDP pipelines, Jobs scheduling, and SQL dashboards</li>
+<li class="obj-item">The medallion architecture (bronze→silver→gold) separates raw ingestion, cleaning, and business logic</li>
+<li class="obj-item">Auto Loader + SDP expectations provide reliable, quality-checked incremental ingestion</li>
+<li class="obj-item">Unity Catalog governance (permissions, lineage, tags) makes the project production-ready</li>
+<li class="obj-item">Lakeflow Jobs wrap the pipeline with scheduling, alerts, and retry policies for operations</li>
+<li class="obj-item">SQL Warehouses + Dashboards serve the gold layer to business stakeholders</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Concept / Command</th><th>Description</th></tr>
+<tr><td>Medallion Architecture</td><td>Bronze (raw) → Silver (cleaned) → Gold (aggregated) layering pattern</td></tr>
+<tr><td>CREATE VOLUME</td><td>Governed storage for non-tabular files in Unity Catalog</td></tr>
+<tr><td>cloudFiles + Auto Loader</td><td>Incrementally ingests new files, handles schema evolution</td></tr>
+<tr><td>@dlt.expect_or_drop</td><td>Inline data quality gate — drop bad rows silently</td></tr>
+<tr><td>Streaming Table</td><td>Incremental processing — only new data is processed</td></tr>
+<tr><td>Materialized View</td><td>Fully recomputed aggregate — always up to date</td></tr>
+<tr><td>OPTIMIZE + ZORDER</td><td>Compact files and co-locate data for fast queries</td></tr>
+<tr><td>GRANT SELECT ON SCHEMA</td><td>Give read access to all tables in a schema</td></tr>
+<tr><td>SET TAGS</td><td>Add metadata labels for data discovery</td></tr>
+<tr><td>Pipeline → Job → Dashboard</td><td>Full production pattern: process → schedule → visualize</td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<!-- PHASE RESOURCES (all days of this phase) -->
+<div class="tab-pane" id="resources">
+<div class="section-heading">Phase resources</div>
+<p class="text-muted">Reference material for all 9 days of this phase, collected in one place.</p>
+<div class="grid-2">
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-book"></i> Official documentation</div>
+<ul class="res-list">
+<li><a href="https://docs.databricks.com/en/getting-started/index.html" target="_blank">Databricks — Getting Started</a> — Platform overview and onboarding</li><li><a href="https://docs.databricks.com/en/workspace/index.html" target="_blank">Databricks — Workspace</a> — Workspace navigation and organization</li><li><a href="https://docs.databricks.com/en/introduction/index.html" target="_blank">Databricks — Introduction</a> — Architecture and key concepts</li><li><a href="https://docs.databricks.com/en/compute/index.html" target="_blank">Databricks — Compute</a> — Cluster types and configuration</li><li><a href="https://docs.databricks.com/en/compute/configure.html" target="_blank">Cluster Configuration</a> — Node types, autoscaling, Spark config</li><li><a href="https://docs.databricks.com/en/compute/cluster-config-best-practices.html" target="_blank">Best Practices</a> — Cluster sizing and optimization</li><li><a href="https://docs.databricks.com/en/notebooks/index.html" target="_blank">Databricks — Notebooks</a> — Notebook features and usage</li><li><a href="https://docs.databricks.com/en/notebooks/notebook-collaboration.html" target="_blank">Collaboration</a> — Co-editing and commenting</li><li><a href="https://docs.databricks.com/en/repos/index.html" target="_blank">Git Integration</a> — Repos and version control</li><li><a href="https://docs.databricks.com/en/sql/index.html" target="_blank">Databricks SQL</a> — SQL analytics overview</li><li><a href="https://docs.databricks.com/en/compute/sql-warehouse/index.html" target="_blank">SQL Warehouses</a> — Serverless SQL compute</li><li><a href="https://docs.databricks.com/en/sql/language-manual/index.html" target="_blank">SQL Reference</a> — Complete SQL language manual</li><li><a href="https://docs.databricks.com/en/delta/index.html" target="_blank">Delta Lake on Databricks</a> — Managed Delta Lake features</li><li><a href="https://docs.databricks.com/en/delta/tutorial.html" target="_blank">Delta Tutorial</a> — Hands-on Delta operations</li><li><a href="https://docs.databricks.com/en/delta/optimize.html" target="_blank">Delta — Optimize</a> — OPTIMIZE, Z-ORDER, liquid clustering</li><li><a href="https://docs.databricks.com/en/data-governance/unity-catalog/index.html" target="_blank">Unity Catalog</a> — Data governance platform</li><li><a href="https://docs.databricks.com/en/data-governance/unity-catalog/get-started.html" target="_blank">UC Getting Started</a> — Setup and first catalog</li><li><a href="https://docs.databricks.com/en/data-governance/unity-catalog/manage-privileges/index.html" target="_blank">UC — Privileges</a> — Access control and permissions</li><li><a href="https://docs.databricks.com/en/jobs/index.html" target="_blank">Lakeflow Jobs</a> — Job orchestration platform</li><li><a href="https://docs.databricks.com/en/jobs/create-run-jobs.html" target="_blank">Create &amp; Run Jobs</a> — Task configuration and scheduling</li><li><a href="https://docs.databricks.com/en/jobs/settings.html" target="_blank">Job Settings</a> — Clusters, alerts, retries</li><li><a href="https://docs.databricks.com/en/delta-live-tables/index.html" target="_blank">Spark Declarative Pipelines</a> — SDP overview and concepts</li><li><a href="https://docs.databricks.com/en/delta-live-tables/develop.html" target="_blank">SDP — Development</a> — Define streaming tables and materialized views</li><li><a href="https://docs.databricks.com/en/delta-live-tables/expectations.html" target="_blank">SDP — Expectations</a> — Data quality constraints</li><li><a href="https://docs.databricks.com/en/getting-started/lakehouse.html" target="_blank">Databricks — Lakehouse</a> — End-to-end lakehouse guide</li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-graduation-cap"></i> Free learning</div>
+<ul class="res-list">
+<li><a href="https://www.databricks.com/learn" target="_blank">Databricks Academy</a> — Free learning paths and certifications</li><li><a href="https://www.databricks.com/try-databricks" target="_blank">Community Edition</a> — Free Databricks environment</li><li><a href="https://www.startdataengineering.com/post/databricks-guide/" target="_blank">Start DE — Databricks Guide</a> — Practical getting started</li><li><a href="https://www.databricks.com/learn/training/lakehouse-fundamentals" target="_blank">Lakehouse Fundamentals</a> — Free certification prep course</li><li><a href="https://docs.databricks.com/en/compute/pool-best-practices.html" target="_blank">Instance Pools</a> — Reduce cluster startup time</li><li><a href="https://www.startdataengineering.com/post/databricks-clusters/" target="_blank">Start DE — Clusters</a> — Practical cluster management</li><li><a href="https://docs.databricks.com/en/notebooks/best-practices.html" target="_blank">Notebook Best Practices</a> — Production notebook patterns</li><li><a href="https://docs.databricks.com/en/notebooks/widgets.html" target="_blank">Notebook Widgets</a> — Parameterize notebooks</li><li><a href="https://docs.databricks.com/en/sql/get-started/index.html" target="_blank">DBSQL Getting Started</a> — Hands-on SQL analytics tutorial</li><li><a href="https://www.databricks.com/learn/training/data-analysis-with-databricks-sql" target="_blank">Data Analysis Course</a> — Free DBSQL certification prep</li><li><a href="https://docs.databricks.com/en/dashboards/index.html" target="_blank">AI/BI Dashboards</a> — Building analytics dashboards</li><li><a href="https://www.databricks.com/discover/pages/getting-started-with-delta-lake" target="_blank">Delta Lake Guide</a> — Complete Delta on Databricks</li><li><a href="https://docs.databricks.com/en/delta/best-practices.html" target="_blank">Delta Best Practices</a> — Production Delta patterns</li><li><a href="https://docs.databricks.com/en/delta/history.html" target="_blank">Time Travel</a> — Versioning and auditing</li><li><a href="https://www.databricks.com/learn/training/unity-catalog-fundamentals" target="_blank">UC Fundamentals</a> — Free certification prep</li><li><a href="https://docs.databricks.com/en/data-governance/unity-catalog/best-practices.html" target="_blank">UC Best Practices</a> — Governance patterns</li><li><a href="https://docs.databricks.com/en/data-governance/unity-catalog/create-catalogs.html" target="_blank">Create Catalogs</a> — Three-level namespace setup</li><li><a href="https://docs.databricks.com/en/jobs/best-practices.html" target="_blank">Jobs Best Practices</a> — Production scheduling patterns</li><li><a href="https://docs.databricks.com/en/workflows/jobs/how-to/index.html" target="_blank">Jobs How-To</a> — Common orchestration recipes</li><li><a href="https://www.startdataengineering.com/post/databricks-jobs/" target="_blank">Start DE — Databricks Jobs</a> — Practical job patterns</li><li><a href="https://docs.databricks.com/en/delta-live-tables/tutorial.html" target="_blank">SDP Tutorial</a> — Hands-on pipeline walkthrough</li><li><a href="https://www.databricks.com/learn/training/data-engineering-with-databricks" target="_blank">Data Engineering Course</a> — Pipeline certification prep</li><li><a href="https://docs.databricks.com/en/delta-live-tables/best-practices.html" target="_blank">SDP Best Practices</a> — Production pipeline patterns</li><li><a href="https://docs.databricks.com/en/scenarios/index.html" target="_blank">Solution Accelerators</a> — Pre-built industry solutions</li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-video"></i> Videos</div>
+<ul class="res-list">
+<li><a href="https://www.youtube.com/watch?v=dafxfEYj0B0" target="_blank">Databricks Intro — Databricks</a> — Official platform overview</li><li><a href="https://www.youtube.com/watch?v=GU2IA7sJW_Y" target="_blank">Databricks Full Course — Simplilearn</a> — Complete platform tutorial</li><li><a href="https://www.youtube.com/watch?v=Gm_6qwpXgXM" target="_blank">Databricks Clusters — Databricks</a> — Cluster management explained</li><li><a href="https://www.youtube.com/watch?v=GU2IA7sJW_Y&amp;t=1800" target="_blank">Notebooks — Databricks</a> — Notebook features walkthrough</li><li><a href="https://www.youtube.com/watch?v=VBeVSrUfS04" target="_blank">Databricks SQL — Databricks</a> — SQL analytics platform tour</li><li><a href="https://www.youtube.com/watch?v=GU2IA7sJW_Y&amp;t=3600" target="_blank">SQL Warehouses — Simplilearn</a> — DBSQL configuration</li><li><a href="https://www.youtube.com/watch?v=LJtShrQqYZY" target="_blank">Delta Lake — Databricks</a> — ACID, optimize, time travel</li><li><a href="https://www.youtube.com/watch?v=BMO90DI82Dc" target="_blank">Delta Deep Dive — Advancing Analytics</a> — Internals and performance</li><li><a href="https://www.youtube.com/watch?v=VZzXF-KqR5A" target="_blank">Unity Catalog — Databricks</a> — Official UC deep dive</li><li><a href="https://www.youtube.com/watch?v=GU2IA7sJW_Y&amp;t=5400" target="_blank">Data Governance — Simplilearn</a> — UC overview section</li><li><a href="https://www.youtube.com/watch?v=GU2IA7sJW_Y&amp;t=7200" target="_blank">Jobs &amp; Workflows — Simplilearn</a> — Job orchestration section</li><li><a href="https://www.youtube.com/watch?v=LS5YK7wBh5M" target="_blank">DLT Pipelines — Databricks</a> — Declarative pipeline deep dive</li><li><a href="https://www.youtube.com/watch?v=GU2IA7sJW_Y&amp;t=9000" target="_blank">Pipelines — Simplilearn</a> — SDP section</li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-screwdriver-wrench"></i> Tools</div>
+<ul class="res-list">
+<li><a href="https://docs.databricks.com/en/dev-tools/cli/index.html" target="_blank">Databricks CLI</a> — Command-line interface</li><li><a href="https://docs.databricks.com/en/dev-tools/vscode-ext/index.html" target="_blank">VS Code Extension</a> — Edit Databricks notebooks in VS Code</li><li><a href="https://docs.databricks.com/en/sql/admin/query-history.html" target="_blank">Query History</a> — Monitor SQL performance</li><li><a href="https://docs.databricks.com/en/optimizations/liquid-clustering.html" target="_blank">Liquid Clustering</a> — Next-gen table optimization</li><li><a href="https://docs.databricks.com/en/data-governance/unity-catalog/tags.html" target="_blank">UC Tags</a> — Data classification and discovery</li><li><a href="https://docs.databricks.com/en/delta-live-tables/observability.html" target="_blank">Pipeline Observability</a> — Monitor pipeline health</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-08.html">← Day 8</a><a class="btn btn-primary next-btn" href="../phase-14_Airflow/index.html">Phase 14: Apache Airflow →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "Complete Lakehouse stack on Databricks?", "a": "Auto Loader + SDP Pipeline + Delta Lake + Unity Catalog + Lakeflow Jobs + SQL Dashboards"}, {"q": "How to ingest streaming files?", "a": "Auto Loader (cloudFiles) in a streaming table — auto-discovers new files"}, {"q": "How to enforce quality?", "a": "Expectations in SDP: CONSTRAINT name EXPECT (condition) ON VIOLATION action"}, {"q": "How to govern data?", "a": "Unity Catalog: catalog.schema.table + GRANT/REVOKE permissions"}, {"q": "How to schedule pipelines?", "a": "Wrap in a Lakeflow Job with cron schedule or file-arrival trigger"}, {"q": "How to serve data to BI?", "a": "SQL Warehouse + SQL Editor/Dashboards querying Unity Catalog tables"}, {"q": "Bronze table characteristics?", "a": "Raw, append-only, schema-on-read, includes ingestion metadata (_ingest_time, _file_name)"}, {"q": "Gold table characteristics?", "a": "Aggregated, business-ready, optimized (ZORDER/Liquid Clustering), documented with comments/tags"}];
+</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-13';</script>
+</body>
+</html>

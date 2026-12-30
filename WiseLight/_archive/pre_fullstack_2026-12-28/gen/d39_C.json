@@ -1,0 +1,72 @@
+{
+ "examples": [
+  {
+   "title": "Read keys and types from a real object",
+   "why": "A config object already describes its own shape. You can pull types out of it instead of writing them twice, so the type and the data never drift apart.",
+   "steps": [
+    "`as const` freezes the object's types to the exact values (`\"dark\"` and `16`) and makes the properties read-only.",
+    "`typeof config` is the type operator. It turns a value into its type, so `Config` is built from the object and never typed by hand. Do not confuse it with the run-time `typeof` that returns a string.",
+    "`keyof Config` is the union of the property names (`\"theme\" | \"fontSize\"`). `Config[\"theme\"]` and `Config[K]` are indexed access types: they look up the type of one property.",
+    "`Scores` uses an index signature, `[student: string]: number`. It means any number of string keys, each holding a number.",
+    "`satisfies` checks that `palette` fits `Record<string, string | number[]>` but keeps the precise type of each property, so `palette.red` is still `number[]` and `.map` works."
+   ],
+   "lang": "typescript",
+   "code": "const config = {\n  theme: \"dark\",\n  fontSize: 16,\n} as const;\n\ntype Config = typeof config;\ntype ConfigKey = keyof Config;\n\nfunction read<K extends ConfigKey>(key: K): Config[K] {\n  return config[key];\n}\n\nconsole.log(read(\"theme\"));\nconsole.log(read(\"fontSize\"));\n\nconst keys: ConfigKey[] = [\"theme\", \"fontSize\"];\nconsole.log(keys.join(\", \"));\n\ntype Scores = { [student: string]: number };\nconst scores: Scores = { Ana: 90, Ben: 75 };\nconsole.log(scores[\"Ana\"]);\n\nconst palette = {\n  red: [255, 0, 0],\n  green: \"#0f0\",\n} satisfies Record<string, string | number[]>;\nconsole.log(palette.red.map((n) => n + 1).join(\",\"));\n",
+   "output": "dark\n16\ntheme, fontSize\n90\n256,1,1"
+  },
+  {
+   "title": "Transform types with mapped and conditional types",
+   "why": "Mapped types build a new type from an old one, key by key. Conditional types choose a type based on a test. Together they let one definition produce many related types.",
+   "steps": [
+    "`Getters<T>` is a mapped type. `[K in keyof T as ...]` loops over every key and renames it with a template literal type: `name` becomes `getName`.",
+    "`Nullable<T>` is a mapped type that keeps each key and widens its value type to allow `null`.",
+    "`ElementOf<T>` is a conditional type. It reads like a question: if `T` is an array, give back its item type. `infer U` gives a name to the part TypeScript works out for you.",
+    "`ReturnOf<F>` uses `infer R` to capture what a function returns. With `typeof makeUser`, the result is the object type `{ name: string; age: number }`.",
+    "Every `const` below is annotated with a computed type. If a type resolved wrongly, the compiler would report an error."
+   ],
+   "lang": "typescript",
+   "code": "type Product = { id: number; name: string; price: number };\n\ntype Getters<T> = {\n  [K in keyof T as `get${Capitalize<string & K>}`]: () => T[K];\n};\n\nconst getters: Getters<Product> = {\n  getId: () => 1,\n  getName: () => \"Notebook\",\n  getPrice: () => 4.5,\n};\nconsole.log(getters.getName(), getters.getPrice());\n\ntype Nullable<T> = { [K in keyof T]: T[K] | null };\nconst draft: Nullable<Product> = { id: 1, name: null, price: null };\nconsole.log(draft.name);\n\ntype ElementOf<T> = T extends (infer U)[] ? U : T;\nconst a: ElementOf<string[]> = \"hi\";\nconst b: ElementOf<number> = 5;\nconsole.log(a, b);\n\ntype ReturnOf<F> = F extends (...args: never[]) => infer R ? R : never;\nfunction makeUser() {\n  return { name: \"Ana\", age: 20 };\n}\ntype User = ReturnOf<typeof makeUser>;\nconst u: User = makeUser();\nconsole.log(u.name);\n",
+   "output": "Notebook 4.5\nnull\nhi 5\nAna"
+  },
+  {
+   "title": "Model choices with unions, never and overloads",
+   "why": "Real data comes in several shapes. A discriminated union lets the compiler know which shape you hold, and `never` makes it warn you when you forget one.",
+   "steps": [
+    "Each `Shape` has a `kind` field with a fixed text value. This tag is the discriminant: checking `shape.kind` narrows the type inside each `case`.",
+    "In `default`, `shape` has type `never`, because every case is handled. Assigning it to a `never` variable is the exhaustive check. If you add a new shape and forget its case, this line becomes a compile error.",
+    "`assertString` is an assertion function. Its `asserts value is string` signature tells TypeScript that after the call returns, `input` is a `string`.",
+    "The two `toNumbers` signatures are function overloads: a string gives a number, an array gives an array. The third signature is the implementation and is hidden from callers.",
+    "`!` tells the compiler a value is not `undefined`, and `as` tells it a type you know better. Both are promises you must keep, because the compiler no longer checks them."
+   ],
+   "lang": "typescript",
+   "code": "type Shape =\n  | { kind: \"circle\"; radius: number }\n  | { kind: \"square\"; side: number }\n  | { kind: \"rect\"; width: number; height: number };\n\nfunction area(shape: Shape): number {\n  switch (shape.kind) {\n    case \"circle\":\n      return Math.round(Math.PI * shape.radius ** 2);\n    case \"square\":\n      return shape.side ** 2;\n    case \"rect\":\n      return shape.width * shape.height;\n    default: {\n      const _check: never = shape;\n      return _check;\n    }\n  }\n}\n\nconsole.log(area({ kind: \"circle\", radius: 2 }));\nconsole.log(area({ kind: \"square\", side: 3 }));\nconsole.log(area({ kind: \"rect\", width: 2, height: 5 }));\n\nfunction assertString(value: unknown): asserts value is string {\n  if (typeof value !== \"string\") {\n    throw new Error(\"Not a string\");\n  }\n}\n\nconst input: unknown = \"hello\";\nassertString(input);\nconsole.log(input.toUpperCase());\n\nfunction toNumbers(input: string): number;\nfunction toNumbers(input: string[]): number[];\nfunction toNumbers(input: string | string[]): number | number[] {\n  return Array.isArray(input) ? input.map(Number) : Number(input);\n}\nconsole.log(toNumbers(\"42\") + 1);\nconsole.log(toNumbers([\"1\", \"2\"]).length);\n\nconst found = [1, 2, 3].find((n) => n > 1)!;\nconsole.log(found * 2);\n\nconst raw = JSON.parse('{\"id\":7}') as { id: number };\nconsole.log(raw.id);\n",
+   "output": "13\n9\n10\nHELLO\n43\n2\n4\n7"
+  }
+ ],
+ "tryit": {
+  "title": "A typed API client",
+  "intro": "This program builds a small API client whose method names (`getUsers`, `getTodos`) and return types are generated from one `Models` type using a mapped type and template literal types. It needs an internet connection to call JSONPlaceholder; look at how `user.name` and `todo.title` are typed without any extra annotations.",
+  "code": "type Models = {\n  users: { id: number; name: string; username: string };\n  todos: { id: number; title: string; completed: boolean };\n};\ntype ResourceName = keyof Models;\n\nasync function get<R extends ResourceName>(\n  resource: R,\n  id: number\n): Promise<Models[R]> {\n  const res = await fetch(\n    `https://jsonplaceholder.typicode.com/${resource}/${id}`\n  );\n  if (!res.ok) {\n    throw new Error(`HTTP ${res.status}`);\n  }\n  return (await res.json()) as Models[R];\n}\n\ntype ApiClient = {\n  [R in ResourceName as `get${Capitalize<R>}`]: (\n    id: number\n  ) => Promise<Models[R]>;\n};\n\nconst client: ApiClient = {\n  getUsers: (id) => get(\"users\", id),\n  getTodos: (id) => get(\"todos\", id),\n};\n\ntype Unwrap<T> = T extends Promise<infer U> ? U : T;\ntype UserResult = Unwrap<ReturnType<ApiClient[\"getUsers\"]>>;\n\nconst user: UserResult = await client.getUsers(1);\nconsole.log(user.name);\n\nconst todo = await client.getTodos(1);\nconsole.log(`${todo.title} | done: ${todo.completed}`);\n",
+  "expect": "Leanne Graham",
+  "try_next": [
+   {
+    "text": "Add a `posts` model and a matching `getPosts` method. The `ApiClient` type grows by itself, and the program prints the title of post 1.",
+    "pane": "code",
+    "code": "type Models = {\n  users: { id: number; name: string; username: string };\n  todos: { id: number; title: string; completed: boolean };\n  posts: { id: number; userId: number; title: string };\n};\ntype ResourceName = keyof Models;\n\nasync function get<R extends ResourceName>(\n  resource: R,\n  id: number\n): Promise<Models[R]> {\n  const res = await fetch(\n    `https://jsonplaceholder.typicode.com/${resource}/${id}`\n  );\n  if (!res.ok) {\n    throw new Error(`HTTP ${res.status}`);\n  }\n  return (await res.json()) as Models[R];\n}\n\ntype ApiClient = {\n  [R in ResourceName as `get${Capitalize<R>}`]: (\n    id: number\n  ) => Promise<Models[R]>;\n};\n\nconst client: ApiClient = {\n  getUsers: (id) => get(\"users\", id),\n  getTodos: (id) => get(\"todos\", id),\n  getPosts: (id) => get(\"posts\", id),\n};\n\ntype Unwrap<T> = T extends Promise<infer U> ? U : T;\ntype UserResult = Unwrap<ReturnType<ApiClient[\"getUsers\"]>>;\n\nconst user: UserResult = await client.getUsers(1);\nconsole.log(user.name);\n\nconst todo = await client.getTodos(1);\nconsole.log(`${todo.title} | done: ${todo.completed}`);\n\nconst post = await client.getPosts(1);\nconsole.log(post.title);\n",
+    "expect": "sunt aut facere repellat"
+   },
+   {
+    "text": "Pass a string instead of a number to `getUsers`. The compiler rejects the program before it runs and shows error TS2345.",
+    "pane": "code",
+    "code": "type Models = {\n  users: { id: number; name: string; username: string };\n  todos: { id: number; title: string; completed: boolean };\n};\ntype ResourceName = keyof Models;\n\nasync function get<R extends ResourceName>(\n  resource: R,\n  id: number\n): Promise<Models[R]> {\n  const res = await fetch(\n    `https://jsonplaceholder.typicode.com/${resource}/${id}`\n  );\n  if (!res.ok) {\n    throw new Error(`HTTP ${res.status}`);\n  }\n  return (await res.json()) as Models[R];\n}\n\ntype ApiClient = {\n  [R in ResourceName as `get${Capitalize<R>}`]: (\n    id: number\n  ) => Promise<Models[R]>;\n};\n\nconst client: ApiClient = {\n  getUsers: (id) => get(\"users\", id),\n  getTodos: (id) => get(\"todos\", id),\n};\n\nconst user = await client.getUsers(\"1\");\nconsole.log(user.name);\n",
+    "expect": "TS2345"
+   },
+   {
+    "text": "Add a mapped type `Draft<T>` that makes every property optional, then use it for a partly filled user. The program prints the keys of the draft after the API results.",
+    "pane": "code",
+    "code": "type Models = {\n  users: { id: number; name: string; username: string };\n  todos: { id: number; title: string; completed: boolean };\n};\ntype ResourceName = keyof Models;\n\nasync function get<R extends ResourceName>(\n  resource: R,\n  id: number\n): Promise<Models[R]> {\n  const res = await fetch(\n    `https://jsonplaceholder.typicode.com/${resource}/${id}`\n  );\n  if (!res.ok) {\n    throw new Error(`HTTP ${res.status}`);\n  }\n  return (await res.json()) as Models[R];\n}\n\ntype ApiClient = {\n  [R in ResourceName as `get${Capitalize<R>}`]: (\n    id: number\n  ) => Promise<Models[R]>;\n};\n\nconst client: ApiClient = {\n  getUsers: (id) => get(\"users\", id),\n  getTodos: (id) => get(\"todos\", id),\n};\n\ntype Draft<T> = { [K in keyof T]?: T[K] };\n\nconst user = await client.getUsers(1);\nconsole.log(user.name);\n\nconst draft: Draft<Models[\"users\"]> = { name: \"Test\" };\nconsole.log(`draft keys: ${Object.keys(draft).join(\",\")}`);\n",
+    "expect": "draft keys: name"
+   }
+  ]
+ }
+}

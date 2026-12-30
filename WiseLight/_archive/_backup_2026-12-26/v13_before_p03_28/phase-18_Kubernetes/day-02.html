@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 18 Day 2 — Pods &amp; Container Management | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 18 — Kubernetes</a><span class="sep">›</span><span class="current">Day 2</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-02" data-phase="phase-18" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 2 of 8</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 2 — Pods &amp; Container Management</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Pod lifecycle, multi-container pods, init containers, probes, and resource limits</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 3 min</span></div><p class="wl-hook-text">The pod is the smallest thing Kubernetes runs. Understand it and the rest follows.</p><p class="wl-bigidea"><strong>Big idea:</strong> A pod wraps one or more containers that share network and storage.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">📄</span><div class="obj-text"><strong>Write and apply Pod YAML manifests</strong>Defining Pods in YAML gives you repeatable, version-controlled deployments instead of one-off commands.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Trace a Pod through its lifecycle states</strong>Knowing each state helps you diagnose why a pipeline job is stuck or why a container keeps restarting.</div></div>
+<div class="obj-item"><span class="obj-icon">🧩</span><div class="obj-text"><strong>Configure multi-container and init containers</strong>Sidecar and init patterns let you separate concerns — logging, setup, and processing — without changing your main image.</div></div>
+<div class="obj-item"><span class="obj-icon">⚖️</span><div class="obj-text"><strong>Set probes and resource limits correctly</strong>Probes protect traffic routing; resource limits prevent one noisy pod from starving the rest of the cluster.</div></div>
+</div></div>
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">📦 What a Pod Is and Why</div>
+<p>A <strong>Pod</strong> is the smallest unit Kubernetes can schedule and run. It wraps one or more containers that share the same network address (IP) and can share storage volumes. Think of a Pod like a shipping container on a cargo ship: everything packed inside travels together, lands on the same dock, and shares the same address label. The ship (the node) moves the whole container, not individual items inside it.</p><p>Where the analogy stops: unlike a physical shipping container, a Pod is <strong>ephemeral</strong> — when it dies, Kubernetes does not revive that exact Pod. A new one is created in its place, possibly on a different node. This is why you should never store important state inside a Pod's local filesystem.</p><div class="callout tip"><span class="callout-icon">💡</span><div>Most Pods hold <strong>one main container</strong>. Adding a second container is a deliberate design choice, not the default.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Pod Lifecycle: Five States</div>
+<p>Every Pod moves through a defined set of states from the moment you create it to the moment it ends. Understanding these states tells you exactly where a problem is.</p><ol><li><strong>Pending</strong> — Kubernetes has accepted the Pod but no container is running yet. The scheduler is finding a node, or the image is still downloading.</li><li><strong>ContainerCreating</strong> — the node is pulling the image and setting up the filesystem.</li><li><strong>Running</strong> — at least one container is running. The Pod is doing work.</li><li><strong>Succeeded</strong> — all containers exited with code 0. Normal end for a batch job.</li><li><strong>Failed</strong> — at least one container exited with a non-zero code. Check logs immediately.</li></ol><p>A sixth state, <strong>Unknown</strong>, appears when the node stops reporting to the control plane — usually a network or node failure. <code>CrashLoopBackOff</code> is not an official state but a common status message meaning the container keeps crashing and Kubernetes is adding delay between restarts.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">🧩 Multi-Container Patterns and Init Containers</div>
+<p>Sometimes one container is not enough. Kubernetes supports three well-known patterns for adding a second container to a Pod:</p><ul><li><strong>Sidecar</strong> — runs alongside the main container to add a capability, such as a log-shipper (Fluentd) that reads log files and forwards them to a central store.</li><li><strong>Ambassador</strong> — acts as a proxy between the main container and an external service, handling retries or routing so the main container stays simple.</li><li><strong>Adapter</strong> — transforms the main container's output into a format another system expects, for example converting metrics to Prometheus format.</li></ul><p>An <strong>init container</strong> is different: it runs <em>before</em> any main container starts, and it must exit successfully before the main container is allowed to begin. Use init containers to download seed data, wait for a database to be ready, or set file permissions. If an init container fails, Kubernetes restarts it until it succeeds.</p><div class="callout info"><span class="callout-icon">ℹ️</span><div>Init containers run <strong>sequentially</strong>. If you list two, the second does not start until the first exits with code 0.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🩺 Probes: Liveness, Readiness, Startup</div>
+<p>Kubernetes cannot read your application's mind, so you give it <strong>probes</strong> — small health checks it runs on a schedule.</p><ul><li><strong>Liveness probe</strong> — asks "is the process still alive?" If it fails, Kubernetes restarts the container. Use this to recover from deadlocks where the process is running but stuck.</li><li><strong>Readiness probe</strong> — asks "can this container handle traffic right now?" If it fails, Kubernetes removes the Pod from the Service's list of endpoints so no new requests reach it. The container is not restarted.</li><li><strong>Startup probe</strong> — asks "has the app finished starting?" It runs first and disables the liveness probe until it passes. Use this for slow-starting apps (like a JVM-based Spark driver) to prevent premature restarts.</li></ul><div class="callout warn"><span class="callout-icon">⚠️</span><div>Mixing up liveness and readiness is a common mistake. A failing <strong>readiness</strong> probe stops traffic; a failing <strong>liveness</strong> probe kills and restarts the container. Using liveness where you need readiness causes unnecessary restarts.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚖️ Resource Requests and Limits</div>
+<p>Every container in a Pod should declare how much CPU and memory it needs. Kubernetes uses two separate numbers for this.</p><ul><li><strong>requests</strong> — the minimum the container is guaranteed. The scheduler uses this to decide which node has enough room. If you set <code>memory: 128Mi</code>, the scheduler will only place the Pod on a node with at least 128 MiB free.</li><li><strong>limits</strong> — the maximum the container is allowed to use. If a container exceeds its memory limit, the kernel kills it and you see status <strong>OOMKilled</strong> (Out Of Memory Killed). If it exceeds its CPU limit, it is throttled (slowed down) but not killed.</li></ul><p>CPU is measured in <strong>millicores</strong>: <code>100m</code> means one-tenth of one CPU core. Memory uses standard binary units: <code>Mi</code> (mebibytes), <code>Gi</code> (gibibytes).</p><div class="callout tip"><span class="callout-icon">💡</span><div>For production data pipelines, start with <strong>requests equal to limits</strong>. This gives predictable scheduling and prevents one runaway job from starving others on the same node.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Pod</dt><dd>The smallest unit Kubernetes schedules: one or more containers sharing a network address and optional storage volumes.</dd><dt>Ephemeral</dt><dd>Short-lived and not reused. A dead Pod is replaced by a new one, not restarted in place.</dd><dt>Init container</dt><dd>A container that runs and must succeed before any main container starts, used for setup tasks.</dd><dt>Liveness probe</dt><dd>A health check that restarts a container when it fails, recovering from deadlocks or frozen processes.</dd><dt>Readiness probe</dt><dd>A health check that removes a Pod from traffic routing when it fails, without restarting the container.</dd><dt>Resource request</dt><dd>The minimum CPU or memory a container is guaranteed; used by the scheduler to place the Pod on a node.</dd><dt>OOMKilled</dt><dd>Status shown when a container is killed by the kernel for exceeding its memory limit.</dd></dl>
+</div></div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg87931t dg87931d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg87931t">Pod lifecycle</title><desc id="dg87931d">A pod is scheduled, pulls images, runs, and is replaced if it fails.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-note"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Pending</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">scheduling</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">ContainerCreating</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">pull image</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Running</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">serving work</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-bad"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Failed / CrashLoop</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">check kubectl logs</text></g></svg><figcaption><strong>Pod lifecycle.</strong> A pod is scheduled, pulls images, runs, and is replaced if it fails.</figcaption></figure></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Pod lifecycle states?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Pending, Running, Succeeded, Failed, Unknown</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows a complete, production-style single-container Pod spec with resource limits and both liveness and readiness probes. It demonstrates the minimum you should include for any real workload.</p><ol class="wl-steps"><li>The &lt;code&gt;resources&lt;/code&gt; block sets &lt;code&gt;requests&lt;/code&gt; (what the scheduler reserves) and &lt;code&gt;limits&lt;/code&gt; (the hard ceiling) for CPU and memory.</li><li>The &lt;code&gt;livenessProbe&lt;/code&gt; sends an HTTP GET to &lt;code&gt;/&lt;/code&gt; every 5 seconds after a 10-second initial delay; failure triggers a container restart.</li><li>The &lt;code&gt;readinessProbe&lt;/code&gt; starts checking sooner (5-second delay) and on failure removes the Pod from Service endpoints without restarting it.</li><li>Labels (&lt;code&gt;app: nginx&lt;/code&gt;, &lt;code&gt;env: dev&lt;/code&gt;) are metadata used later by Services and Deployments to select this Pod.</li></ol></div><div class="code-block"><div class="code-header"><span>Pod YAML Definition</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>apiVersion: v1
+kind: Pod
+metadata:
+  name: nginx-pod
+  labels:
+    app: nginx
+    env: dev
+spec:
+  containers:
+  - name: nginx
+    image: nginx:1.25
+    ports:
+    - containerPort: 80
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "128Mi"
+      limits:
+        cpu: "500m"
+        memory: "256Mi"
+    livenessProbe:
+      httpGet:
+        path: /
+        port: 80
+      initialDelaySeconds: 10
+      periodSeconds: 5
+    readinessProbe:
+      httpGet:
+        path: /
+        port: 80
+      initialDelaySeconds: 5
+      periodSeconds: 3</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows a multi-container Pod combining an init container, a main processing container, and a sidecar log-shipper — a realistic data pipeline pattern where setup, processing, and observability are separated.</p><ol class="wl-steps"><li>The &lt;code&gt;initContainers&lt;/code&gt; section runs &lt;code&gt;init-download&lt;/code&gt; first; it downloads a CSV file to the shared &lt;code&gt;/data&lt;/code&gt; volume and must exit 0 before anything else starts.</li><li>Once the init container succeeds, the &lt;code&gt;processor&lt;/code&gt; container starts and reads the CSV from &lt;code&gt;/data&lt;/code&gt; — the file is guaranteed to exist.</li><li>The &lt;code&gt;log-shipper&lt;/code&gt; sidecar (Fluentd) runs alongside the processor, reading from the same &lt;code&gt;/data&lt;/code&gt; volume to forward logs.</li><li>The &lt;code&gt;emptyDir&lt;/code&gt; volume is created fresh when the Pod starts and deleted when the Pod ends — it is the glue that lets all three containers share files.</li></ol></div><div class="code-block"><div class="code-header"><span>Multi-Container Pod with Init Container</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>apiVersion: v1
+kind: Pod
+metadata:
+  name: data-processor
+spec:
+  initContainers:
+  - name: init-download
+    image: busybox:1.36
+    command: ["sh", "-c", "wget -O /data/input.csv https://example.com/data.csv"]
+    volumeMounts:
+    - name: shared-data
+      mountPath: /data
+  containers:
+  - name: processor
+    image: python:3.11-slim
+    command: ["python", "/app/process.py"]
+    volumeMounts:
+    - name: shared-data
+      mountPath: /data
+  - name: log-shipper
+    image: fluent/fluentd:v1.16
+    volumeMounts:
+    - name: shared-data
+      mountPath: /data
+  volumes:
+  - name: shared-data
+    emptyDir: {}</code></pre></div>
+<h3 class="mt-16">Try it in your browser — Simulate Pod Lifecycle and Probe Checks</h3><p>This simulation models how Kubernetes tracks Pod state transitions and runs liveness and readiness probes on a schedule. Change &lt;code&gt;CRASH_AT_TICK&lt;/code&gt; to trigger a failure, or set &lt;code&gt;READY_AFTER&lt;/code&gt; higher to simulate a slow-starting container.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Pod lifecycle state machine + liveness/readiness probes
+# Runs entirely in Python — no Kubernetes cluster needed.
+import random
+import time
+
+random.seed(42)
+
+# --- Configuration (change these to experiment) ---
+CRASH_AT_TICK = 8       # liveness probe fails at this tick (set to 99 for no crash)
+READY_AFTER = 3         # readiness probe passes after this many ticks
+MAX_TICKS = 14
+LIVENESS_PERIOD = 3     # check every N ticks
+READINESS_PERIOD = 2
+
+# --- State ---
+state = "Pending"
+restart_count = 0
+in_service = False
+tick = 0
+
+def liveness_ok(tick):
+    """Simulate liveness: fails at CRASH_AT_TICK."""
+    return tick &lt; CRASH_AT_TICK
+
+def readiness_ok(tick):
+    """Simulate readiness: passes once app has warmed up."""
+    return tick &gt;= READY_AFTER
+
+print(f"{'Tick':&lt;5} {'State':&lt;18} {'InService':&lt;10} {'Restarts':&lt;9} {'Event'}")
+print("-" * 62)
+
+while tick &lt;= MAX_TICKS:
+    event = ""
+
+    # Lifecycle transitions
+    if state == "Pending" and tick == 1:
+        state = "ContainerCreating"
+        event = "Image pulled"
+    elif state == "ContainerCreating" and tick == 2:
+        state = "Running"
+        event = "Container started"
+
+    if state == "Running":
+        # Readiness probe
+        if tick % READINESS_PERIOD == 0:
+            if readiness_ok(tick) and not in_service:
+                in_service = True
+                event += " | Readiness PASS → added to Service"
+            elif not readiness_ok(tick) and in_service:
+                in_service = False
+                event += " | Readiness FAIL → removed from Service"
+
+        # Liveness probe
+        if tick % LIVENESS_PERIOD == 0:
+            if not liveness_ok(tick):
+                state = "CrashLoopBackOff"
+                in_service = False
+                restart_count += 1
+                event += " | Liveness FAIL → restarting"
+
+    # Simulate restart recovery
+    if state == "CrashLoopBackOff" and tick &gt; CRASH_AT_TICK + 2:
+        state = "Running"
+        event += " | Recovered after backoff"
+
+    print(f"{tick:&lt;5} {state:&lt;18} {str(in_service):&lt;10} {restart_count:&lt;9} {event}")
+    tick += 1
+
+print()
+print(f"Final state : {state}")
+print(f"Restarts    : {restart_count}")
+print(f"In service  : {in_service}")</pre></div><details class="wl-more"><summary>More examples (optional) · 1 more</summary><div class="wl-why"><p><strong>Why it matters:</strong> This example covers the essential &lt;code&gt;kubectl&lt;/code&gt; commands for creating, inspecting, debugging, and deleting Pods — the daily toolkit for any engineer working with Kubernetes.</p><ol class="wl-steps"><li>&lt;code&gt;kubectl apply -f pod.yaml&lt;/code&gt; creates or updates the Pod from a YAML file; &lt;code&gt;kubectl run&lt;/code&gt; is a faster imperative shortcut for quick tests.</li><li>&lt;code&gt;kubectl describe pod&lt;/code&gt; shows events, probe results, and resource usage — the first place to look when a Pod is stuck in Pending or CrashLoopBackOff.</li><li>&lt;code&gt;kubectl logs -c log-shipper&lt;/code&gt; targets a specific container in a multi-container Pod; &lt;code&gt;-f&lt;/code&gt; streams logs in real time.</li><li>&lt;code&gt;kubectl port-forward&lt;/code&gt; maps a local port to the Pod's port so you can test HTTP endpoints without exposing a Service.</li></ol></div><div class="code-block"><div class="code-header"><span>Pod Management Commands</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code># Create pod from YAML
+kubectl apply -f pod.yaml
+
+# Quick run (imperative, for testing)
+kubectl run test-pod --image=nginx:1.25 --port=80
+
+# List pods with labels
+kubectl get pods --show-labels
+kubectl get pods -l app=nginx
+
+# View pod details
+kubectl describe pod nginx-pod
+
+# View pod logs (and follow)
+kubectl logs nginx-pod
+kubectl logs nginx-pod -c log-shipper  # specific container
+kubectl logs nginx-pod -f              # follow/stream
+
+# Execute command in pod
+kubectl exec -it nginx-pod -- bash
+kubectl exec nginx-pod -- cat /etc/nginx/nginx.conf
+
+# Port forward for local access
+kubectl port-forward nginx-pod 8080:80
+
+# Delete pod
+kubectl delete pod nginx-pod
+kubectl delete -f pod.yaml</code></pre></div></details></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Create Your First Pod</div><p>Write a pod YAML for a Python app that prints "Hello K8s" every 5 seconds. Apply it, view logs with <code>kubectl logs -f</code>, then delete it. Recreate using <code>kubectl run</code> (imperative) and compare.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Multi-Container Pod</div><p>Create a pod with nginx (main) and a busybox sidecar that writes timestamps to a shared volume every second. The nginx container should serve this file. Verify with <code>kubectl port-forward</code>.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Resource Limits</div><p>Create a pod with memory limit of 64Mi. Run a stress test inside (<code>stress --vm 1 --vm-bytes 128M</code>). Observe the OOMKilled status. Check events with <code>kubectl describe pod</code>.</p></div>
+<details class="wl-more"><summary>Want more practice? 1 extra exercises</summary><div class="card mb-12"><div class="card-title">Exercise 4: Health Probes</div><p>Create an nginx pod with liveness and readiness probes. Exec into the pod and delete the index.html. Watch the pod get restarted by the liveness probe. Check restart count with <code>kubectl get pods</code>.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div>
+<details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Pod Design Patterns</div><p>Implement 3 multi-container patterns: sidecar (log collector), adapter (format converter), ambassador (proxy). Document each with a diagram, YAML, and use case. Test all three in your cluster.</p></div>
+<div class="card mb-12"><div class="card-title">Assignment 2: Init Container Pipeline</div><p>Build a pod with 3 sequential init containers: 1) download data, 2) validate schema, 3) transform format. The main container processes the final output. If any init fails, the pod should report CrashLoopBackOff.</p></div>
+<div class="card mb-12"><div class="card-title">Assignment 3: Pod Troubleshooting Lab</div><p>Create 5 pods with deliberate errors (wrong image, OOMKilled, CrashLoopBackOff, pending due to resources, failing probe). For each, document: the symptom, how to diagnose it (describe, logs, events), and the fix.</p></div></details></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">A pod is:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A single container</div><div class="quiz-opt" data-correct="true">B) Smallest deployable unit — one or more containers sharing network/storage</div><div class="quiz-opt" data-correct="false">C) A node</div><div class="quiz-opt" data-correct="false">D) A service</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Readiness probe failure causes:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Container restart</div><div class="quiz-opt" data-correct="true">B) Pod removed from service endpoints (no traffic)</div><div class="quiz-opt" data-correct="false">C) Node shutdown</div><div class="quiz-opt" data-correct="false">D) Cluster crash</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Resource 'requests' determine:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Max usage</div><div class="quiz-opt" data-correct="true">B) Minimum guaranteed resources for scheduling</div><div class="quiz-opt" data-correct="false">C) Network speed</div><div class="quiz-opt" data-correct="false">D) Storage size</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Init containers run:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Alongside main container</div><div class="quiz-opt" data-correct="true">B) Before main containers, for pre-startup tasks (setup, wait for deps)</div><div class="quiz-opt" data-correct="false">C) After pod termination</div><div class="quiz-opt" data-correct="false">D) Only on failure</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">OOMKilled happens when:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) CPU exceeds limit</div><div class="quiz-opt" data-correct="true">B) Memory usage exceeds the memory limit</div><div class="quiz-opt" data-correct="false">C) Disk is full</div><div class="quiz-opt" data-correct="false">D) Network fails</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: A pod is:</div><div class="answer-correct">✅ B) Smallest deployable unit — one or more containers sharing network/storage</div><div class="answer-explain">A Pod is the smallest deployable unit in Kubernetes and can hold one or more containers that share a network namespace and storage — option A is wrong because a single container alone is not a Pod; it must be wrapped in one.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: Readiness probe failure causes:</div><div class="answer-correct">✅ B) Pod removed from service endpoints (no traffic)</div><div class="answer-explain">A readiness probe failure removes the Pod from the Service's endpoint list so no new traffic is routed to it, but the container keeps running — option A (restart) describes what a liveness probe failure causes, not a readiness probe failure.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Resource 'requests' determine:</div><div class="answer-correct">✅ B) Minimum guaranteed resources for scheduling</div><div class="answer-explain">Resource requests tell the Kubernetes scheduler the minimum CPU or memory a container needs, so it only places the Pod on a node that can satisfy that guarantee — option A (max usage) describes limits, not requests.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Init containers run:</div><div class="answer-correct">✅ B) Before main containers, for pre-startup tasks (setup, wait for deps)</div><div class="answer-explain">Init containers run sequentially before any main container starts and must each exit with code 0 before the next one begins — option A (alongside) describes a sidecar pattern, which is a different multi-container concept.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: OOMKilled happens when:</div><div class="answer-correct">✅ B) Memory usage exceeds the memory limit</div><div class="answer-explain">OOMKilled occurs when a container's memory usage exceeds its configured memory limit and the Linux kernel terminates the process — option A (CPU exceeds limit) is wrong because exceeding the CPU limit causes throttling, not a kill.</div></div>
+</div><div class="tab-pane" id="interview"><div class="section-heading">🎤 Interview Questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is a Kubernetes Pod, and why is it considered ephemeral?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A <strong>Pod</strong> is the smallest unit Kubernetes schedules: one or more containers that share a network IP and can share storage volumes. It is ephemeral because when a Pod dies, Kubernetes creates a <em>new</em> Pod to replace it rather than restarting the original object. This means you should never rely on a Pod's local filesystem for persistent data — use a <code>PersistentVolume</code> or external storage instead.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A data pipeline Pod keeps entering CrashLoopBackOff. Walk me through how you would diagnose it.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>First, run <code>kubectl describe pod &lt;name&gt;</code> to read the <strong>Events</strong> section — it shows whether the issue is image pull failure, probe failure, or an OOMKill. Then run <code>kubectl logs &lt;name&gt; --previous</code> to see the last container's output before it crashed. If the exit code is <strong>137</strong>, the container was OOMKilled and you need to raise the memory limit. If it is a non-zero application error, the logs will show the stack trace. Finally, check whether a misconfigured <strong>liveness probe</strong> is killing a healthy but slow-starting container — adding a <code>startupProbe</code> can fix premature restarts.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Explain the difference between resource requests and limits, and describe what happens at the node level when each boundary is crossed.<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Requests</strong> are the amount of CPU and memory the scheduler reserves on a node for a container; the node will not place the Pod unless it can satisfy all requests. <strong>Limits</strong> are enforced at runtime by the Linux kernel's cgroups. When a container exceeds its <strong>memory limit</strong>, the kernel sends a SIGKILL and Kubernetes records the status as <code>OOMKilled</code>. When a container exceeds its <strong>CPU limit</strong>, the kernel throttles it — reducing its CPU time slice — but does not kill it. Setting <code>requests == limits</code> gives a Pod <strong>Guaranteed</strong> QoS class, which is the last to be evicted under node memory pressure, making it the safest choice for critical pipeline workloads.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Creating pods directly in production</div><p>Bare pods are not rescheduled if a node fails. Always use Deployments or StatefulSets which create pods via ReplicaSets — ensuring self-healing and rolling updates.</p></div><div class="card mb-12"><div class="card-title">🚫 Not setting resource requests and limits</div><p>Without requests, the scheduler guesses. Without limits, one pod can starve others. Always set both: requests for scheduling, limits for protection. Start with requests=limits for predictability.</p></div><div class="card mb-12"><div class="card-title">🚫 Confusing liveness and readiness probes</div><p>Liveness: "is the process alive?" (restart if fails). Readiness: "can it handle traffic?" (remove from Service if fails). Wrong probe type = either unnecessary restarts or traffic to unhealthy pods.</p></div><details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Using latest tag in pod specs</div><p>The <code>:latest</code> tag is mutable and <code>imagePullPolicy: Always</code> causes re-pulls on every restart. Pin versions (e.g., <code>nginx:1.25.3</code>) for reproducibility and faster startups.</p></div></details></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">A Pod is the smallest K8s unit — one or more containers sharing network (same IP) and optional volumes</li><li class="obj-item">Init containers run sequentially before main containers — use for setup, data download, dependency checks</li><li class="obj-item">Resource requests guide scheduling; limits prevent runaway consumption. Always set both.</li><li class="obj-item">Liveness probes trigger restarts; readiness probes control traffic routing — configure both for production pods</li><li class="obj-item">Never deploy bare pods in production — use Deployments for self-healing, scaling, and rolling updates</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Command</th><th>Description</th></tr><tr><td>kubectl apply -f pod.yaml</td><td>Create/update pod from YAML</td></tr><tr><td>kubectl run name --image=img</td><td>Quick imperative pod creation</td></tr><tr><td>kubectl get pods -o wide</td><td>List pods with node and IP info</td></tr><tr><td>kubectl describe pod name</td><td>Detailed pod info + events</td></tr><tr><td>kubectl logs pod -c container</td><td>View logs of specific container</td></tr><tr><td>kubectl exec -it pod -- bash</td><td>Open shell in running pod</td></tr><tr><td>kubectl port-forward pod 8080:80</td><td>Forward local port to pod</td></tr><tr><td>kubectl delete pod name</td><td>Delete a pod</td></tr><tr><td>kubectl get pods -l key=val</td><td>Filter pods by label</td></tr><tr><td>kubectl top pods</td><td>Show pod CPU/memory usage</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="The smallest deployable unit. A group of one or more containers sharing the same network namespace (IP address), storage volumes, and lifecycle." data-front="What is a Pod in Kubernetes?"></div>
+<div class="fc-item" data-back="A container that runs to completion before main containers start. Used for setup tasks: downloading data, waiting for dependencies, running migrations. Runs sequentially." data-front="What is an init container?"></div>
+<div class="fc-item" data-back="A helper container running alongside the main container in the same pod. Common uses: log shipping, monitoring agents, proxies (like Envoy/Istio), config reloaders." data-front="What is the sidecar pattern?"></div>
+<div class="fc-item" data-back="Requests: minimum resources guaranteed (used for scheduling). Limits: maximum allowed (pod is OOMKilled or CPU-throttled if exceeded). Requests ≤ Limits always." data-front="What is the difference between requests and limits?"></div>
+<div class="fc-item" data-back="Liveness: checks if process is alive — kubelet restarts container on failure. Readiness: checks if pod can handle traffic — removes from Service endpoints on failure (no restart)." data-front="Liveness probe vs readiness probe?"></div>
+<div class="fc-item" data-back="Creates a tunnel from your local machine to a pod port. E.g., kubectl port-forward pod 8080:80 lets you access the pod at localhost:8080. For debugging only, not production." data-front="What does kubectl port-forward do?"></div>
+<div class="fc-item" data-back="Bare pods are not rescheduled if a node fails. Use Deployments (creates ReplicaSets → Pods) which provide self-healing, rolling updates, scaling, and rollback." data-front="Why should you never use bare pods in production?"></div>
+<div class="fc-item" data-back="The container is OOMKilled (Out of Memory) by the kernel. Kubernetes restarts it based on the restartPolicy. Check with: kubectl describe pod — look for OOMKilled in Events." data-front="What happens when a pod exceeds its memory limit?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-01.html">← Day 1</a><a class="btn btn-primary next-btn" href="day-03.html">Day 3 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "What is a pod?", "a": "Smallest K8s unit: 1+ containers sharing network namespace and storage volumes"}, {"q": "Pod lifecycle states?", "a": "Pending, Running, Succeeded, Failed, Unknown"}, {"q": "3 probe types?", "a": "Liveness (alive?), Readiness (accept traffic?), Startup (finished starting?)"}, {"q": "Sidecar pattern?", "a": "Helper container alongside main: logging, monitoring, proxy (e.g., Envoy)"}, {"q": "Init container?", "a": "Runs before main containers — setup tasks, wait for dependencies, migrations"}, {"q": "requests vs limits?", "a": "requests: guaranteed minimum (scheduling). limits: maximum allowed (enforcement)"}, {"q": "OOMKilled?", "a": "Container killed because it exceeded its memory limit — set limits appropriately"}, {"q": "Why pods are ephemeral?", "a": "Designed to be replaced, not repaired — controllers create new pods on failure"}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-18';</script>
+</body></html>

@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 26 Day 3 — BigQuery Hands-on | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<link href="../../../assets/css/termrunner.css?v=2" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 26 — GCP for Data Engineers</a><span class="sep">›</span><span class="current">Day 3</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-03" data-phase="cde-gcp" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 3 of 11</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 3 — BigQuery Hands-on</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Datasets, loading and querying, external tables, slots and on-demand pricing, the bq CLI and Python client</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline drops a folder of Parquet files into Cloud Storage every night. This lesson shows you how to load those files into BigQuery, query them efficiently, and avoid surprise bills.</p><p class="wl-bigidea"><strong>Big idea:</strong> BigQuery separates storage from compute, so how you write queries directly controls what you pay.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Create datasets and tables in correct location</strong>Location must match your data sources or cross-region queries will fail.</div></div>
+<div class="obj-item"><span class="obj-icon">📥</span><div class="obj-text"><strong>Load GCS files and query them efficiently</strong>Batch load jobs are free; selecting only needed columns keeps query costs low.</div></div>
+<div class="obj-item"><span class="obj-icon">🔗</span><div class="obj-text"><strong>Query external and BigLake tables over GCS</strong>External tables let you query raw lake files without copying data into BigQuery storage.</div></div>
+<div class="obj-item"><span class="obj-icon">💻</span><div class="obj-text"><strong>Use the bq CLI and Python client</strong>Both tools let you automate loads, run queries, and inspect job cost metadata.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🏗️ BigQuery three-level hierarchy</div><p>Imagine moving into a new office building. You need to know which company rents the space, which floor you are on, and which cabinet holds the papers. BigQuery works the same way, with three nested levels: <strong>project</strong>, <strong>dataset</strong> and <strong>table</strong>. You write them as <code>project.dataset.table</code>.</p><p>As a data engineer, you care because these levels decide where your data physically lives, who gets billed, and who is allowed in. Get them right on day one and everything downstream is easier.</p>
+
+<ul class="wl-points"><li><strong>Project</strong> is the outermost box that holds all your resources. You link a separate <em>Billing Account</em> to it, and that account decides who pays.</li><li><strong>Dataset</strong> is the middle level. It pins your data to a geographic region such as <code>europe-west2</code>, can set a default expiry time for its tables, and is the main place you hand out access.</li><li><strong>Table</strong> sits inside a dataset. It holds the real rows and columns you query.</li><li><strong>Location is permanent.</strong> Once a dataset is created in a region, you cannot move it elsewhere. Pick the region before you click create.</li><li><strong>Serverless</strong> means you just send a query. BigQuery finds the compute power for you, so you never set up or look after a server.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Picture the project as a company account, the dataset as a labelled filing cabinet inside it, and the table as a folder of documents in that cabinet. The picture breaks down because a real cabinet cannot enforce row-level security, and it cannot clear itself out automatically when documents expire.</div></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>You cannot join datasets that sit in different locations in one query. So keep each dataset in the same location as the Cloud Storage bucket that feeds it.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📦 Columnar storage and billing</div><p>Think of a library where every chapter of a book is shelved in its own aisle. If you only want chapter 3, you walk to one aisle and ignore the rest. BigQuery stores each column as its own file in just this way, so a query that touches a few columns leaves the others alone.</p><p>This matters because your bill depends on how much data you read. Knowing how columns are stored shows you how to keep queries cheap.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Good: read only the columns you need
+SELECT column_a, column_b
+FROM project.dataset.table_name
+WHERE filter_column = 'value';
+
+-- Bad: forces BigQuery to read every column
+SELECT *
+FROM project.dataset.table_name;</pre></div>
+<ul class="wl-points"><li><strong>Columnar format</strong> means BigQuery only reads the columns your query names. Everything else stays on the shelf.</li><li><strong><code>SELECT *</code> is expensive</strong> because the star asks for every column, so BigQuery has to read the whole table.</li><li><strong><code>LIMIT</code> does not save money.</strong> BigQuery reads the full column data first and trims the rows afterwards, so the scan cost is the same.</li><li><strong>Storage and compute are billed separately.</strong> You pay for the bytes you keep each month, and, on-demand, for the bytes each query scans.</li><li><strong>Pick only the columns you need.</strong> Fewer columns means fewer bytes scanned and a smaller bill.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Adding <code>LIMIT 10</code> feels like it should make a query cheaper, but it does not. BigQuery scans the full column data first and only then cuts the result down to ten rows, so the cost is unchanged.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📥 Loading data: batch vs streaming</div><p>There are two ways to get food into a restaurant. A big delivery truck arrives once a day with everything in crates, or a courier drops off small items all day long. BigQuery works the same way. You can load <strong>batch</strong> files from Cloud Storage, or send a <strong>stream</strong> of rows through the Storage Write API.</p><p>As a data engineer, you will choose between them often. The choice affects cost, reliability and how fresh your data is.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Batch load from Cloud Storage using the CLI
+bq load \
+  --source_format=FILE_FORMAT \
+  project:dataset.table_name \
+  gs://bucket_name/file_path \
+  schema_file_or_autodetect</pre></div>
+<ul class="wl-points"><li><strong>Batch load jobs</strong> pull files from Cloud Storage in CSV, JSON, Avro, Parquet or ORC format. Running them is <em>free</em>.</li><li><strong>Streaming via the Storage Write API</strong> delivers rows in near-real time. Its default stream has no per-byte ingestion fee. Only the older <code>tabledata.insertAll</code> API charges per byte.</li><li><strong>Parquet and Avro</strong> are the safest batch formats. They carry the schema inside the file, so you hit fewer type-mismatch errors.</li><li><strong>CSV and JSON</strong> do not carry a schema. You either declare it yourself or let BigQuery detect it.</li><li><strong><code>bq load</code></strong> on the command line and <strong><code>LOAD DATA</code></strong> in SQL are the two ways to run a batch load.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Method</th><th>Cost</th><th>Best for</th><th>Example command</th></tr><tr><td>Batch load job</td><td>Free (pay storage only)</td><td>Nightly or large-volume loads</td><td><code>bq load</code> or <code>LOAD DATA</code></td></tr><tr><td>Storage Write API (streaming)</td><td>Per-byte charge</td><td>Pipelines that cannot wait for a batch window</td><td>Storage Write API client library</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Avoid streaming for a nightly bulk load. Load jobs cost nothing and are more reliable when the volume is large.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔗 External tables and BigLake</div><p>Suppose a friend lends you a book. You can photocopy every page, or you can read it at their house whenever you like. An <strong>external table</strong> is the second option. It points at files in Cloud Storage and reads them when you query, so you do not pay to store a second copy.</p><p>A data engineer cares because lakes often hold huge amounts of raw files. External tables let you explore them without copying anything. BigLake builds on this idea with extra control and speed.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Create an external table pointing to Cloud Storage files
+CREATE EXTERNAL TABLE project.dataset.table_name
+OPTIONS (
+  format = 'file_format',        -- e.g. PARQUET, CSV
+  uris = ['gs://bucket_name/file_path']
+);</pre></div>
+<ul class="wl-points"><li><strong>External table</strong> is a BigQuery table definition that reads Cloud Storage files on the fly. No data is copied into BigQuery.</li><li><strong>BigLake table</strong> is an external table with extra security. You can set fine-grained policies at row and column level.</li><li><strong>BigLake caching</strong> makes repeat queries on the same external files faster.</li><li><strong>Open formats</strong> are supported by BigLake, including Apache Iceberg. That means other engines, such as Spark, can read the very same files.</li><li><strong>Choose native BigQuery tables</strong> when speed and reliability matter most. Native storage is faster and more predictable than reading raw GCS files every time.</li><li><strong>Choose external or BigLake tables</strong> when the data already lives in your lake and you do not want to pay for a second copy.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Table type</th><th>Data location</th><th>Best for</th></tr><tr><td>Native BigQuery table</td><td>Managed BigQuery storage</td><td>High-performance, reliable production queries</td></tr><tr><td>External table</td><td>Cloud Storage files</td><td>Exploring raw lake data without duplicating it</td></tr><tr><td>BigLake table</td><td>Cloud Storage files</td><td>Lake data needing row/column security or Iceberg support</td></tr></table></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💰 Pricing models and dry runs</div><p>Taxis charge by the distance you travel. A monthly bus pass gives you a fixed price however often you ride. BigQuery has the same two choices for compute: <strong>on-demand</strong> pricing per terabyte scanned, or <strong>capacity</strong> pricing with reserved slots.</p><p>BigQuery also offers a free <strong>dry run</strong>. It is like asking the taxi driver for a quote before you get in. A data engineer uses it to avoid nasty surprises on the bill.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Dry run on the CLI: validates SQL and reports bytes scanned, no charge
+bq query \
+  --dry_run \
+  --use_legacy_sql=false \
+  'SELECT column_a FROM project.dataset.table_name WHERE filter_column = value'</pre></div>
+<ul class="wl-points"><li><strong>On-demand pricing</strong> charges per terabyte scanned. There is no upfront commitment, so it suits unpredictable or low-volume workloads.</li><li><strong>Capacity (Editions) pricing</strong> reserves a set number of slots and charges per slot-hour. One slot is one unit of query processing power.</li><li><strong>Slots</strong> fit large, predictable workloads. Your cost stays certain, however many bytes the queries scan.</li><li><strong>Dry run</strong> checks your SQL and reports the bytes the query <em>would</em> scan. It does not run the query and costs nothing.</li><li><strong>Python client dry run</strong> works by setting <code>job_config.dry_run = True</code> before you submit the query job.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Model</th><th>You pay for</th><th>Best for</th></tr><tr><td>On-demand</td><td>Bytes scanned per query (per TB)</td><td>Unpredictable or low-volume workloads</td></tr><tr><td>Capacity (Editions)</td><td>Slot-hours reserved</td><td>Large, predictable workloads needing cost certainty</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Dry-run any unfamiliar query on a large table before you run it for real. One careless <code>SELECT *</code> on a multi-terabyte table can cost more than a whole day's budget.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Dataset</dt><dd>A named container inside a GCP project that holds tables, fixes the data location, and is the main access-control boundary.</dd><dt>Columnar storage</dt><dd>A format where each column is stored separately, so queries that touch few columns read far less data.</dd><dt>Load job</dt><dd>A free BigQuery operation that reads files from Cloud Storage and writes them into a native table.</dd><dt>External table</dt><dd>A BigQuery table that queries files stored in Cloud Storage directly, without copying the data in.</dd><dt>BigLake table</dt><dd>An external table with added row/column security, caching, and support for open formats like Iceberg.</dd><dt>Slot</dt><dd>One unit of BigQuery query-processing capacity; reserved in advance under the capacity pricing model.</dd><dt>Dry run</dt><dd>A query execution mode that validates SQL and reports bytes that would be scanned, without running the query or charging you.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgf45204t dgf45204d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgf45204t">BigQuery load and query flow</title><desc id="dgf45204d">Files move from Cloud Storage into native columnar storage for free; queries then pay only for the columns they touch.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">GCS bucket</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">*.parquet files in</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">lake</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">bq load / SQL</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">Free batch load job</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">BQ table</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Columnar, billed by</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">GB</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Query result</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Billed by bytes</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">scanned</text></g></svg><figcaption><strong>BigQuery load and query flow.</strong> Files move from Cloud Storage into native columnar storage for free; queries then pay only for the columns they touch.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Load and query flow</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">gs://acme-lake-staged/orders/*.parquet
+        │ bq load / LOAD DATA (free)
+        ▼
+acme-data-dev.staging.orders  (columnar storage)
+        │ SELECT store_id, SUM(amount) ...  → bytes scanned = only referenced columns
+        ▼
+ query job  ──► slots (on-demand pool or reservation) ──► results / destination table</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does adding LIMIT 10 to a BigQuery query not reduce the bytes scanned or the cost?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>BigQuery uses columnar storage and scans entire column segments before applying row filters or limits. The LIMIT clause cuts the rows returned to you, but the full column data has already been read from storage and billed.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This shell script shows the three most common bq CLI operations a data engineer runs daily: creating a dataset in a specific location, loading a Parquet file from GCS, and dry-running a query to check cost before executing it.</p><ol class="wl-steps"><li>The first command creates a dataset called &lt;code&gt;staging&lt;/code&gt; inside the project &lt;code&gt;acme-data-dev&lt;/code&gt;, pinned to the &lt;code&gt;europe-west2&lt;/code&gt; region.</li><li>The second command loads all Parquet files from a date-partitioned GCS path into the &lt;code&gt;staging.orders&lt;/code&gt; table; the &lt;code&gt;--source_format=PARQUET&lt;/code&gt; flag tells BigQuery to infer the schema from the file.</li><li>The third command runs a dry run on a GROUP BY query, which prints the bytes that would be processed without executing the query or incurring any charge.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash · bq_cli.sh</span></div><pre><code>bq --location=europe-west2 mk --dataset acme-data-dev:staging
+bq load --source_format=PARQUET staging.orders \
+  "gs://acme-lake-staged/orders/dt=2026-12-27/*.parquet"
+bq query --use_legacy_sql=false --dry_run \
+  'SELECT store_id, SUM(amount) FROM staging.orders GROUP BY store_id'
+# dry run prints bytes that would be processed</code></pre></div><div class="output-block"><div class="output-label">OUTPUT</div>Query successfully validated. Assuming the tables are not modified, running this query will process 18874368 bytes of data.</div><div class="wl-why"><p><strong>Why it matters:</strong> This SQL file demonstrates three patterns that appear constantly in real BigQuery pipelines: creating an external table, flattening nested arrays with UNNEST, and deduplicating rows with a window function.</p><ol class="wl-steps"><li>&lt;code&gt;CREATE OR REPLACE EXTERNAL TABLE&lt;/code&gt; defines a table that reads JSON files from GCS on every query — no data is copied into BigQuery storage.</li><li>The &lt;code&gt;UNNEST(o.items)&lt;/code&gt; call expands each element of the &lt;code&gt;items&lt;/code&gt; array into its own row, which is how you query nested repeated fields in GoogleSQL.</li><li>The deduplication block uses &lt;code&gt;ROW_NUMBER()&lt;/code&gt; partitioned by &lt;code&gt;order_id&lt;/code&gt; to keep only the most recently updated version of each order, a common pattern for handling late-arriving updates.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · queries.sql</span></div><pre><code>CREATE OR REPLACE EXTERNAL TABLE staging.orders_raw_ext
+OPTIONS (format = 'JSON', uris = ['gs://acme-lake-raw/orders/*']);
+
+SELECT o.order_id, item.sku, item.qty
+FROM staging.orders o, UNNEST(o.items) AS item
+WHERE o.order_date = '2026-12-27';
+
+SELECT * EXCEPT(rn) FROM (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY updated_at DESC) rn
+  FROM staging.orders) WHERE rn = 1;</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This Python snippet shows how to run a query programmatically and then inspect the job metadata — specifically the bytes processed — which is essential for cost monitoring in automated pipelines.</p><ol class="wl-steps"><li>&lt;code&gt;bigquery.Client()&lt;/code&gt; creates an authenticated client using the environment's Application Default Credentials.</li><li>&lt;code&gt;client.query()&lt;/code&gt; submits the SQL and returns a &lt;code&gt;QueryJob&lt;/code&gt; object; calling &lt;code&gt;.result()&lt;/code&gt; blocks until the job finishes and returns an iterable of rows.</li><li>After the job completes, &lt;code&gt;job.total_bytes_processed&lt;/code&gt; exposes the actual bytes scanned, which you can log or alert on to catch unexpectedly expensive queries.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · bq_client.py</span></div><pre><code>from google.cloud import bigquery
+client = bigquery.Client()
+job = client.query("SELECT store_id, SUM(amount) revenue FROM staging.orders GROUP BY 1")
+for row in job.result():
+    print(row.store_id, row.revenue)
+print("bytes processed:", job.total_bytes_processed)</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate BigQuery columnar cost with SQLite</h3><p>This simulation uses an in-memory SQLite database to show how selecting fewer columns reduces the data scanned — the same principle that drives BigQuery on-demand pricing. Change the column list in the SELECT statements to see how the byte estimate changes.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: BigQuery columnar scanning cost
+# Uses sqlite3 to model how column selection affects bytes scanned.
+# In real BigQuery, only referenced columns are read from disk.
+
+import sqlite3
+import random
+import json
+
+random.seed(42)
+
+# --- Build an in-memory orders table ---
+conn = sqlite3.connect(":memory:")
+conn.execute("""
+    CREATE TABLE orders (
+        order_id    TEXT,
+        store_id    TEXT,
+        amount      REAL,
+        customer    TEXT,
+        notes       TEXT,
+        updated_at  TEXT
+    )
+""")
+
+stores = ["LON", "MAN", "BIR", "EDI"]
+rows = [
+    (f"ORD{i:04d}", random.choice(stores),
+     round(random.uniform(5, 500), 2),
+     f"customer_{random.randint(1,100)}",
+     "some long notes field " * 3,
+     f"2026-12-{random.randint(1,27):02d}")
+    for i in range(200)
+]
+conn.executemany("INSERT INTO orders VALUES (?,?,?,?,?,?)", rows)
+conn.commit()
+
+# --- Simulate column byte sizes (BigQuery bills per column scanned) ---
+COL_BYTES = {
+    "order_id": 8,   # short text
+    "store_id": 4,
+    "amount":   8,   # float
+    "customer": 12,
+    "notes":    66,  # wide text column
+    "updated_at": 10
+}
+ROW_COUNT = 200
+
+def estimated_bytes(columns):
+    return sum(COL_BYTES[c] * ROW_COUNT for c in columns)
+
+# --- Query 1: SELECT * (all columns) ---
+cursor = conn.execute("SELECT * FROM orders LIMIT 5")
+all_cols = [d[0] for d in cursor.description]
+print("=== SELECT * (first 5 rows) ===")
+for row in cursor:
+    print(dict(zip(all_cols, row)))
+bytes_all = estimated_bytes(all_cols)
+print(f"\nEstimated bytes scanned (SELECT *): {bytes_all:,} bytes")
+
+# --- Query 2: SELECT only needed columns ---
+cursor2 = conn.execute(
+    "SELECT store_id, SUM(amount) AS revenue FROM orders GROUP BY store_id"
+)
+print("\n=== SELECT store_id, SUM(amount) ===")
+for row in cursor2:
+    print(f"  store={row[0]}  revenue={row[1]:.2f}")
+bytes_narrow = estimated_bytes(["store_id", "amount"])
+print(f"\nEstimated bytes scanned (narrow select): {bytes_narrow:,} bytes")
+
+savings = 100 * (1 - bytes_narrow / bytes_all)
+print(f"\nColumn pruning saves ~{savings:.0f}% of data scanned.")
+print("In BigQuery on-demand pricing, fewer bytes = lower cost.")
+
+conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Remove 'notes' from COL_BYTES selections and watch the byte estimate drop sharply.</li><li>Add a third query selecting only 'order_id' and observe the minimum possible scan cost.</li><li>Double ROW_COUNT to 400 and see how estimated bytes scale linearly with table size.</li></ul><h3 class="mt-16">SQL console version of this simulation</h3><p>The Python program above stores its state in an in-memory SQLite database. Here is the same database in the SQL console, so you can query it directly.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE orders (
+        order_id    TEXT,
+        store_id    TEXT,
+        amount      REAL,
+        customer    TEXT,
+        notes       TEXT,
+        updated_at  TEXT
+    );
+INSERT INTO orders VALUES
+  (&#x27;ORD0000&#x27;,&#x27;LON&#x27;,17.38,&#x27;customer_36&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0001&#x27;,&#x27;MAN&#x27;,74.07,&#x27;customer_14&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0002&#x27;,&#x27;LON&#x27;,297.29,&#x27;customer_5&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-01&#x27;),
+  (&#x27;ORD0003&#x27;,&#x27;LON&#x27;,113.23,&#x27;customer_65&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-20&#x27;),
+  (&#x27;ORD0004&#x27;,&#x27;LON&#x27;,282.82,&#x27;customer_92&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-21&#x27;),
+  (&#x27;ORD0005&#x27;,&#x27;EDI&#x27;,114.12,&#x27;customer_76&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0006&#x27;,&#x27;LON&#x27;,380.61,&#x27;customer_21&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-23&#x27;),
+  (&#x27;ORD0007&#x27;,&#x27;EDI&#x27;,173.42,&#x27;customer_20&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-07&#x27;),
+  (&#x27;ORD0008&#x27;,&#x27;BIR&#x27;,55.59,&#x27;customer_49&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0009&#x27;,&#x27;BIR&#x27;,424.51,&#x27;customer_78&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0010&#x27;,&#x27;LON&#x27;,366.22,&#x27;customer_69&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0011&#x27;,&#x27;EDI&#x27;,44.01,&#x27;customer_38&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-27&#x27;),
+  (&#x27;ORD0012&#x27;,&#x27;BIR&#x27;,290.79,&#x27;customer_91&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-03&#x27;),
+  (&#x27;ORD0013&#x27;,&#x27;LON&#x27;,332.33,&#x27;customer_99&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-10&#x27;),
+  (&#x27;ORD0014&#x27;,&#x27;LON&#x27;,428.38,&#x27;customer_13&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-13&#x27;),
+  (&#x27;ORD0015&#x27;,&#x27;BIR&#x27;,229.44,&#x27;customer_47&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-06&#x27;),
+  (&#x27;ORD0016&#x27;,&#x27;BIR&#x27;,180.86,&#x27;customer_86&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0017&#x27;,&#x27;LON&#x27;,306.52,&#x27;customer_22&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0018&#x27;,&#x27;MAN&#x27;,85.88,&#x27;customer_49&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0019&#x27;,&#x27;MAN&#x27;,343.88,&#x27;customer_99&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-25&#x27;),
+  (&#x27;ORD0020&#x27;,&#x27;LON&#x27;,118.38,&#x27;customer_5&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-26&#x27;),
+  (&#x27;ORD0021&#x27;,&#x27;BIR&#x27;,203.58,&#x27;customer_9&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-07&#x27;),
+  (&#x27;ORD0022&#x27;,&#x27;BIR&#x27;,110.25,&#x27;customer_64&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-13&#x27;),
+  (&#x27;ORD0023&#x27;,&#x27;EDI&#x27;,75.72,&#x27;customer_18&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0024&#x27;,&#x27;BIR&#x27;,374.77,&#x27;customer_55&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-19&#x27;),
+  (&#x27;ORD0025&#x27;,&#x27;EDI&#x27;,184.19,&#x27;customer_18&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-17&#x27;),
+  (&#x27;ORD0026&#x27;,&#x27;EDI&#x27;,50.0,&#x27;customer_7&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0027&#x27;,&#x27;MAN&#x27;,315.59,&#x27;customer_88&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-14&#x27;),
+  (&#x27;ORD0028&#x27;,&#x27;LON&#x27;,195.46,&#x27;customer_77&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-15&#x27;),
+  (&#x27;ORD0029&#x27;,&#x27;BIR&#x27;,485.68,&#x27;customer_2&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0030&#x27;,&#x27;LON&#x27;,342.45,&#x27;customer_69&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-25&#x27;),
+  (&#x27;ORD0031&#x27;,&#x27;BIR&#x27;,385.46,&#x27;customer_44&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0032&#x27;,&#x27;BIR&#x27;,220.21,&#x27;customer_59&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-01&#x27;),
+  (&#x27;ORD0033&#x27;,&#x27;BIR&#x27;,486.08,&#x27;customer_98&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-06&#x27;),
+  (&#x27;ORD0034&#x27;,&#x27;LON&#x27;,435.91,&#x27;customer_39&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-27&#x27;),
+  (&#x27;ORD0035&#x27;,&#x27;MAN&#x27;,80.66,&#x27;customer_98&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-06&#x27;),
+  (&#x27;ORD0036&#x27;,&#x27;LON&#x27;,301.48,&#x27;customer_63&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-01&#x27;),
+  (&#x27;ORD0037&#x27;,&#x27;LON&#x27;,464.9,&#x27;customer_40&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0038&#x27;,&#x27;LON&#x27;,124.23,&#x27;customer_73&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-03&#x27;),
+  (&#x27;ORD0039&#x27;,&#x27;LON&#x27;,367.29,&#x27;customer_9&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-25&#x27;),
+  (&#x27;ORD0040&#x27;,&#x27;MAN&#x27;,68.55,&#x27;customer_61&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0041&#x27;,&#x27;MAN&#x27;,136.2,&#x27;customer_78&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-14&#x27;),
+  (&#x27;ORD0042&#x27;,&#x27;MAN&#x27;,464.81,&#x27;customer_97&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-24&#x27;),
+  (&#x27;ORD0043&#x27;,&#x27;MAN&#x27;,357.91,&#x27;customer_52&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0044&#x27;,&#x27;BIR&#x27;,221.86,&#x27;customer_67&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-15&#x27;),
+  (&#x27;ORD0045&#x27;,&#x27;LON&#x27;,127.71,&#x27;customer_9&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-11&#x27;),
+  (&#x27;ORD0046&#x27;,&#x27;LON&#x27;,296.21,&#x27;customer_30&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-19&#x27;),
+  (&#x27;ORD0047&#x27;,&#x27;MAN&#x27;,8.56,&#x27;customer_91&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-21&#x27;),
+  (&#x27;ORD0048&#x27;,&#x27;LON&#x27;,118.33,&#x27;customer_5&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-11&#x27;),
+  (&#x27;ORD0049&#x27;,&#x27;LON&#x27;,259.51,&#x27;customer_36&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0050&#x27;,&#x27;EDI&#x27;,111.05,&#x27;customer_17&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-24&#x27;),
+  (&#x27;ORD0051&#x27;,&#x27;EDI&#x27;,125.28,&#x27;customer_61&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-26&#x27;),
+  (&#x27;ORD0052&#x27;,&#x27;EDI&#x27;,99.25,&#x27;customer_13&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0053&#x27;,&#x27;EDI&#x27;,180.38,&#x27;customer_53&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-15&#x27;),
+  (&#x27;ORD0054&#x27;,&#x27;LON&#x27;,338.32,&#x27;customer_83&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0055&#x27;,&#x27;LON&#x27;,204.3,&#x27;customer_44&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-26&#x27;),
+  (&#x27;ORD0056&#x27;,&#x27;LON&#x27;,128.08,&#x27;customer_25&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0057&#x27;,&#x27;EDI&#x27;,74.39,&#x27;customer_24&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0058&#x27;,&#x27;EDI&#x27;,128.65,&#x27;customer_10&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-15&#x27;),
+  (&#x27;ORD0059&#x27;,&#x27;LON&#x27;,30.04,&#x27;customer_70&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-27&#x27;),
+  (&#x27;ORD0060&#x27;,&#x27;LON&#x27;,484.65,&#x27;customer_97&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0061&#x27;,&#x27;MAN&#x27;,206.17,&#x27;customer_62&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-07&#x27;),
+  (&#x27;ORD0062&#x27;,&#x27;EDI&#x27;,451.71,&#x27;customer_22&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-13&#x27;),
+  (&#x27;ORD0063&#x27;,&#x27;LON&#x27;,492.73,&#x27;customer_34&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-26&#x27;),
+  (&#x27;ORD0064&#x27;,&#x27;EDI&#x27;,146.2,&#x27;customer_90&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-24&#x27;),
+  (&#x27;ORD0065&#x27;,&#x27;EDI&#x27;,81.62,&#x27;customer_38&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-07&#x27;),
+  (&#x27;ORD0066&#x27;,&#x27;LON&#x27;,291.69,&#x27;customer_70&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-02&#x27;),
+  (&#x27;ORD0067&#x27;,&#x27;BIR&#x27;,33.3,&#x27;customer_75&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-16&#x27;),
+  (&#x27;ORD0068&#x27;,&#x27;MAN&#x27;,33.16,&#x27;customer_66&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-03&#x27;),
+  (&#x27;ORD0069&#x27;,&#x27;MAN&#x27;,38.92,&#x27;customer_9&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0070&#x27;,&#x27;MAN&#x27;,204.87,&#x27;customer_73&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0071&#x27;,&#x27;LON&#x27;,311.59,&#x27;customer_54&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0072&#x27;,&#x27;BIR&#x27;,467.68,&#x27;customer_27&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0073&#x27;,&#x27;BIR&#x27;,123.15,&#x27;customer_51&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-05&#x27;),
+  (&#x27;ORD0074&#x27;,&#x27;BIR&#x27;,231.33,&#x27;customer_97&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-03&#x27;),
+  (&#x27;ORD0075&#x27;,&#x27;LON&#x27;,231.85,&#x27;customer_73&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0076&#x27;,&#x27;LON&#x27;,271.13,&#x27;customer_65&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0077&#x27;,&#x27;MAN&#x27;,466.96,&#x27;customer_9&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0078&#x27;,&#x27;BIR&#x27;,146.07,&#x27;customer_57&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-27&#x27;),
+  (&#x27;ORD0079&#x27;,&#x27;BIR&#x27;,307.78,&#x27;customer_84&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-17&#x27;),
+  (&#x27;ORD0080&#x27;,&#x27;LON&#x27;,335.59,&#x27;customer_71&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-10&#x27;),
+  (&#x27;ORD0081&#x27;,&#x27;LON&#x27;,469.77,&#x27;customer_18&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0082&#x27;,&#x27;LON&#x27;,445.41,&#x27;customer_96&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0083&#x27;,&#x27;MAN&#x27;,139.81,&#x27;customer_78&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-07&#x27;),
+  (&#x27;ORD0084&#x27;,&#x27;BIR&#x27;,105.78,&#x27;customer_82&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0085&#x27;,&#x27;EDI&#x27;,129.31,&#x27;customer_7&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-03&#x27;),
+  (&#x27;ORD0086&#x27;,&#x27;EDI&#x27;,415.53,&#x27;customer_6&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-01&#x27;),
+  (&#x27;ORD0087&#x27;,&#x27;BIR&#x27;,386.7,&#x27;customer_82&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0088&#x27;,&#x27;MAN&#x27;,371.91,&#x27;customer_71&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-23&#x27;),
+  (&#x27;ORD0089&#x27;,&#x27;EDI&#x27;,282.65,&#x27;customer_15&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-03&#x27;),
+  (&#x27;ORD0090&#x27;,&#x27;MAN&#x27;,275.07,&#x27;customer_48&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-19&#x27;),
+  (&#x27;ORD0091&#x27;,&#x27;MAN&#x27;,217.74,&#x27;customer_6&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-10&#x27;),
+  (&#x27;ORD0092&#x27;,&#x27;BIR&#x27;,450.0,&#x27;customer_6&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-12&#x27;),
+  (&#x27;ORD0093&#x27;,&#x27;MAN&#x27;,342.62,&#x27;customer_86&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0094&#x27;,&#x27;BIR&#x27;,391.16,&#x27;customer_53&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-20&#x27;),
+  (&#x27;ORD0095&#x27;,&#x27;MAN&#x27;,463.25,&#x27;customer_31&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-06&#x27;),
+  (&#x27;ORD0096&#x27;,&#x27;MAN&#x27;,441.3,&#x27;customer_4&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-06&#x27;),
+  (&#x27;ORD0097&#x27;,&#x27;BIR&#x27;,392.28,&#x27;customer_53&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-26&#x27;),
+  (&#x27;ORD0098&#x27;,&#x27;MAN&#x27;,137.07,&#x27;customer_90&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0099&#x27;,&#x27;EDI&#x27;,436.72,&#x27;customer_61&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0100&#x27;,&#x27;MAN&#x27;,409.21,&#x27;customer_59&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-12&#x27;),
+  (&#x27;ORD0101&#x27;,&#x27;BIR&#x27;,411.17,&#x27;customer_30&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0102&#x27;,&#x27;LON&#x27;,331.72,&#x27;customer_52&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-11&#x27;),
+  (&#x27;ORD0103&#x27;,&#x27;BIR&#x27;,432.85,&#x27;customer_99&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0104&#x27;,&#x27;BIR&#x27;,322.53,&#x27;customer_52&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0105&#x27;,&#x27;BIR&#x27;,469.92,&#x27;customer_15&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0106&#x27;,&#x27;MAN&#x27;,292.39,&#x27;customer_34&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-02&#x27;),
+  (&#x27;ORD0107&#x27;,&#x27;LON&#x27;,300.3,&#x27;customer_45&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-24&#x27;),
+  (&#x27;ORD0108&#x27;,&#x27;BIR&#x27;,221.01,&#x27;customer_66&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0109&#x27;,&#x27;EDI&#x27;,450.25,&#x27;customer_25&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0110&#x27;,&#x27;LON&#x27;,355.85,&#x27;customer_1&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-17&#x27;),
+  (&#x27;ORD0111&#x27;,&#x27;MAN&#x27;,185.29,&#x27;customer_9&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0112&#x27;,&#x27;BIR&#x27;,313.46,&#x27;customer_85&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0113&#x27;,&#x27;BIR&#x27;,256.03,&#x27;customer_86&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-14&#x27;),
+  (&#x27;ORD0114&#x27;,&#x27;BIR&#x27;,204.19,&#x27;customer_38&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0115&#x27;,&#x27;MAN&#x27;,99.96,&#x27;customer_86&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-13&#x27;),
+  (&#x27;ORD0116&#x27;,&#x27;MAN&#x27;,309.68,&#x27;customer_39&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-13&#x27;),
+  (&#x27;ORD0117&#x27;,&#x27;LON&#x27;,155.42,&#x27;customer_27&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-14&#x27;),
+  (&#x27;ORD0118&#x27;,&#x27;BIR&#x27;,235.17,&#x27;customer_57&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0119&#x27;,&#x27;MAN&#x27;,258.03,&#x27;customer_95&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-06&#x27;),
+  (&#x27;ORD0120&#x27;,&#x27;LON&#x27;,145.47,&#x27;customer_85&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-21&#x27;),
+  (&#x27;ORD0121&#x27;,&#x27;BIR&#x27;,51.23,&#x27;customer_97&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0122&#x27;,&#x27;BIR&#x27;,116.2,&#x27;customer_26&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-05&#x27;),
+  (&#x27;ORD0123&#x27;,&#x27;LON&#x27;,27.88,&#x27;customer_61&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-20&#x27;),
+  (&#x27;ORD0124&#x27;,&#x27;LON&#x27;,230.43,&#x27;customer_81&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-19&#x27;),
+  (&#x27;ORD0125&#x27;,&#x27;MAN&#x27;,360.58,&#x27;customer_50&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-16&#x27;),
+  (&#x27;ORD0126&#x27;,&#x27;EDI&#x27;,125.77,&#x27;customer_84&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-23&#x27;),
+  (&#x27;ORD0127&#x27;,&#x27;LON&#x27;,446.87,&#x27;customer_99&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0128&#x27;,&#x27;EDI&#x27;,113.33,&#x27;customer_90&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-17&#x27;),
+  (&#x27;ORD0129&#x27;,&#x27;EDI&#x27;,29.86,&#x27;customer_32&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0130&#x27;,&#x27;EDI&#x27;,71.0,&#x27;customer_60&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0131&#x27;,&#x27;BIR&#x27;,475.27,&#x27;customer_57&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-20&#x27;),
+  (&#x27;ORD0132&#x27;,&#x27;EDI&#x27;,416.13,&#x27;customer_71&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-15&#x27;),
+  (&#x27;ORD0133&#x27;,&#x27;MAN&#x27;,373.11,&#x27;customer_61&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-15&#x27;),
+  (&#x27;ORD0134&#x27;,&#x27;BIR&#x27;,377.13,&#x27;customer_82&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0135&#x27;,&#x27;EDI&#x27;,315.24,&#x27;customer_36&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-15&#x27;),
+  (&#x27;ORD0136&#x27;,&#x27;LON&#x27;,358.2,&#x27;customer_31&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0137&#x27;,&#x27;BIR&#x27;,163.26,&#x27;customer_70&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-03&#x27;),
+  (&#x27;ORD0138&#x27;,&#x27;MAN&#x27;,79.66,&#x27;customer_50&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-23&#x27;),
+  (&#x27;ORD0139&#x27;,&#x27;MAN&#x27;,354.68,&#x27;customer_9&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-14&#x27;),
+  (&#x27;ORD0140&#x27;,&#x27;EDI&#x27;,168.79,&#x27;customer_60&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-14&#x27;),
+  (&#x27;ORD0141&#x27;,&#x27;LON&#x27;,107.38,&#x27;customer_54&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-13&#x27;),
+  (&#x27;ORD0142&#x27;,&#x27;LON&#x27;,429.08,&#x27;customer_98&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-19&#x27;),
+  (&#x27;ORD0143&#x27;,&#x27;EDI&#x27;,241.1,&#x27;customer_46&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-10&#x27;),
+  (&#x27;ORD0144&#x27;,&#x27;EDI&#x27;,427.46,&#x27;customer_54&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0145&#x27;,&#x27;MAN&#x27;,246.67,&#x27;customer_35&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-14&#x27;),
+  (&#x27;ORD0146&#x27;,&#x27;EDI&#x27;,19.37,&#x27;customer_44&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0147&#x27;,&#x27;EDI&#x27;,363.47,&#x27;customer_60&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-05&#x27;),
+  (&#x27;ORD0148&#x27;,&#x27;LON&#x27;,453.93,&#x27;customer_76&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-19&#x27;),
+  (&#x27;ORD0149&#x27;,&#x27;LON&#x27;,46.55,&#x27;customer_55&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-05&#x27;),
+  (&#x27;ORD0150&#x27;,&#x27;EDI&#x27;,94.96,&#x27;customer_34&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-13&#x27;),
+  (&#x27;ORD0151&#x27;,&#x27;BIR&#x27;,109.77,&#x27;customer_42&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-11&#x27;),
+  (&#x27;ORD0152&#x27;,&#x27;EDI&#x27;,142.74,&#x27;customer_54&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0153&#x27;,&#x27;LON&#x27;,237.8,&#x27;customer_96&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0154&#x27;,&#x27;LON&#x27;,499.95,&#x27;customer_45&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0155&#x27;,&#x27;LON&#x27;,391.71,&#x27;customer_84&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-02&#x27;),
+  (&#x27;ORD0156&#x27;,&#x27;LON&#x27;,475.06,&#x27;customer_26&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-27&#x27;),
+  (&#x27;ORD0157&#x27;,&#x27;LON&#x27;,312.56,&#x27;customer_31&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-05&#x27;),
+  (&#x27;ORD0158&#x27;,&#x27;EDI&#x27;,336.38,&#x27;customer_73&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-07&#x27;),
+  (&#x27;ORD0159&#x27;,&#x27;EDI&#x27;,351.24,&#x27;customer_99&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-12&#x27;),
+  (&#x27;ORD0160&#x27;,&#x27;MAN&#x27;,304.92,&#x27;customer_96&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-23&#x27;),
+  (&#x27;ORD0161&#x27;,&#x27;LON&#x27;,390.01,&#x27;customer_21&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-10&#x27;),
+  (&#x27;ORD0162&#x27;,&#x27;LON&#x27;,291.45,&#x27;customer_40&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-19&#x27;),
+  (&#x27;ORD0163&#x27;,&#x27;EDI&#x27;,201.34,&#x27;customer_92&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-07&#x27;),
+  (&#x27;ORD0164&#x27;,&#x27;LON&#x27;,298.09,&#x27;customer_81&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0165&#x27;,&#x27;LON&#x27;,350.11,&#x27;customer_39&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0166&#x27;,&#x27;LON&#x27;,399.13,&#x27;customer_73&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-26&#x27;),
+  (&#x27;ORD0167&#x27;,&#x27;LON&#x27;,176.87,&#x27;customer_55&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-22&#x27;),
+  (&#x27;ORD0168&#x27;,&#x27;BIR&#x27;,39.13,&#x27;customer_83&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-11&#x27;),
+  (&#x27;ORD0169&#x27;,&#x27;LON&#x27;,425.54,&#x27;customer_63&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-04&#x27;),
+  (&#x27;ORD0170&#x27;,&#x27;EDI&#x27;,480.59,&#x27;customer_82&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-27&#x27;),
+  (&#x27;ORD0171&#x27;,&#x27;EDI&#x27;,355.12,&#x27;customer_56&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-06&#x27;),
+  (&#x27;ORD0172&#x27;,&#x27;BIR&#x27;,309.88,&#x27;customer_69&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-25&#x27;),
+  (&#x27;ORD0173&#x27;,&#x27;EDI&#x27;,235.11,&#x27;customer_94&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-19&#x27;),
+  (&#x27;ORD0174&#x27;,&#x27;BIR&#x27;,164.54,&#x27;customer_32&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-27&#x27;),
+  (&#x27;ORD0175&#x27;,&#x27;LON&#x27;,143.07,&#x27;customer_58&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0176&#x27;,&#x27;EDI&#x27;,287.08,&#x27;customer_86&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-13&#x27;),
+  (&#x27;ORD0177&#x27;,&#x27;BIR&#x27;,19.21,&#x27;customer_42&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-06&#x27;),
+  (&#x27;ORD0178&#x27;,&#x27;EDI&#x27;,110.0,&#x27;customer_34&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-11&#x27;),
+  (&#x27;ORD0179&#x27;,&#x27;BIR&#x27;,440.76,&#x27;customer_90&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0180&#x27;,&#x27;LON&#x27;,260.73,&#x27;customer_25&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-03&#x27;),
+  (&#x27;ORD0181&#x27;,&#x27;MAN&#x27;,361.44,&#x27;customer_63&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0182&#x27;,&#x27;MAN&#x27;,346.85,&#x27;customer_83&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-23&#x27;),
+  (&#x27;ORD0183&#x27;,&#x27;EDI&#x27;,226.85,&#x27;customer_3&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-03&#x27;),
+  (&#x27;ORD0184&#x27;,&#x27;BIR&#x27;,114.69,&#x27;customer_89&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-08&#x27;),
+  (&#x27;ORD0185&#x27;,&#x27;BIR&#x27;,333.66,&#x27;customer_48&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-16&#x27;),
+  (&#x27;ORD0186&#x27;,&#x27;BIR&#x27;,215.62,&#x27;customer_96&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0187&#x27;,&#x27;BIR&#x27;,179.15,&#x27;customer_59&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-09&#x27;),
+  (&#x27;ORD0188&#x27;,&#x27;BIR&#x27;,129.44,&#x27;customer_16&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-24&#x27;),
+  (&#x27;ORD0189&#x27;,&#x27;MAN&#x27;,161.2,&#x27;customer_96&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0190&#x27;,&#x27;MAN&#x27;,99.81,&#x27;customer_95&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-16&#x27;),
+  (&#x27;ORD0191&#x27;,&#x27;BIR&#x27;,363.67,&#x27;customer_98&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-17&#x27;),
+  (&#x27;ORD0192&#x27;,&#x27;BIR&#x27;,490.35,&#x27;customer_25&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-10&#x27;),
+  (&#x27;ORD0193&#x27;,&#x27;MAN&#x27;,183.64,&#x27;customer_39&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-01&#x27;),
+  (&#x27;ORD0194&#x27;,&#x27;MAN&#x27;,140.78,&#x27;customer_7&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-18&#x27;),
+  (&#x27;ORD0195&#x27;,&#x27;BIR&#x27;,350.22,&#x27;customer_17&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-21&#x27;),
+  (&#x27;ORD0196&#x27;,&#x27;EDI&#x27;,55.78,&#x27;customer_2&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-19&#x27;),
+  (&#x27;ORD0197&#x27;,&#x27;BIR&#x27;,237.35,&#x27;customer_57&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-11&#x27;),
+  (&#x27;ORD0198&#x27;,&#x27;MAN&#x27;,482.92,&#x27;customer_33&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-16&#x27;),
+  (&#x27;ORD0199&#x27;,&#x27;LON&#x27;,411.95,&#x27;customer_52&#x27;,&#x27;some long notes field some long notes field some long notes field &#x27;,&#x27;2026-12-16&#x27;);" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- The database the Python simulation above builds, after it finishes.
+-- These are the queries it ran; edit them or add your own.
+
+SELECT * FROM orders LIMIT 5;
+
+SELECT store_id, SUM(amount) AS revenue FROM orders GROUP BY store_id;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Click <strong>Tables</strong> to see the 1 table(s) the simulation created (<code>orders</code>) and their row counts.</li><li>Add <code>SELECT COUNT(*) FROM orders;</code> at the end and run: one result table per statement.</li><li>Change a query and run again: every run starts from the same freshly built database, so nothing you do here is permanent.</li></ul>
+<h3 class="mt-16">Run it for real: load into BigQuery and read the dry-run bill</h3>
+<p>Load a CSV from Cloud Storage, then dry-run two queries. BigQuery is columnar, so the query that reads fewer columns processes fewer bytes.</p>
+<div class="code-block" data-wl-term="gcloud" data-wl-seed="none" data-wl-files="{&quot;/home/user/orders.csv&quot;: &quot;order_id,store_id,amount,order_date\n1,S01,25.50,2026-12-26\n2,S02,40.00,2026-12-26\n3,S01,12.25,2026-12-27\n4,S03,99.99,2026-12-27\n&quot;}"><div class="code-header"><span class="code-label">gcloud + bq · try it</span><button class="code-copy">📋 Copy</button></div><pre>gcloud auth login &gt; /dev/null
+gcloud config set project acme-data-dev 2&gt; /dev/null
+gcloud config set compute/region europe-west2 2&gt; /dev/null
+gcloud storage buckets create gs://acme-lake-staged --location=europe-west2 2&gt; /dev/null
+gcloud storage cp orders.csv gs://acme-lake-staged/orders/dt=2026-12-27/orders.csv 2&gt; /dev/null
+bq --location=europe-west2 mk --dataset acme-data-dev:staging
+bq load --source_format=CSV --autodetect staging.orders &quot;gs://acme-lake-staged/orders/dt=2026-12-27/*.csv&quot;
+bq show staging.orders
+bq query --use_legacy_sql=false --dry_run &#x27;SELECT store_id, SUM(amount) FROM staging.orders GROUP BY store_id&#x27;
+bq query --use_legacy_sql=false --dry_run &#x27;SELECT * FROM staging.orders&#x27;
+bq query --use_legacy_sql=false &#x27;SELECT store_id, SUM(amount) AS revenue FROM staging.orders GROUP BY store_id ORDER BY revenue DESC&#x27;</pre></div>
+<p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Drop <code>--use_legacy_sql=false</code>: the sandbox reminds you that legacy SQL is the bq default.</li><li>Run <code>bq head -n 2 staging.orders</code> to preview rows without a query.</li><li>Run <code>bq show --schema staging.orders</code> to see the types autodetect chose.</li></ul>
+</div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Public data</div><p>Query bigquery-public-data.samples.shakespeare and check bytes processed for SELECT * versus one column.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Load</div><p>Load a Parquet file from GCS into a new table and inspect the inferred schema.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: External table</div><p>Create an external table over JSON in GCS and query it.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Nested data</div><p>Use UNNEST to flatten an array of order items.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Dataset design</div><p>Design datasets for raw, staging and marts with locations, expiration and access groups.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Pricing</div><p>Estimate monthly cost for 200 analysts running 50 queries a day at 2 GB each under on-demand pricing, and compare with a reservation.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">SELECT * on wide tables</div><p>You pay for every column scanned. Select only what you need; LIMIT does not reduce bytes scanned.</p></div><div class="card mb-12"><div class="card-title">Ignoring location</div><p>Datasets cannot be queried together across locations; choose the location up front.</p></div><div class="card mb-12"><div class="card-title">Using streaming for batch</div><p>Load jobs are free; use streaming only when latency requires it.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">On-demand BigQuery queries are billed by:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Rows returned</div><div class="quiz-opt" data-correct="true">B) Bytes scanned</div><div class="quiz-opt" data-correct="false">C) Query duration only</div><div class="quiz-opt" data-correct="false">D) Number of users</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Batch load jobs from GCS are:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) Free (storage billed)</div><div class="quiz-opt" data-correct="false">B) Billed per row</div><div class="quiz-opt" data-correct="false">C) Billed per slot-hour always</div><div class="quiz-opt" data-correct="false">D) Not supported</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Does LIMIT reduce bytes scanned on a normal table?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Yes, always</div><div class="quiz-opt" data-correct="true">B) No</div><div class="quiz-opt" data-correct="false">C) Only for JSON</div><div class="quiz-opt" data-correct="false">D) Only for views</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Which function flattens arrays?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) FLATTEN</div><div class="quiz-opt" data-correct="true">B) UNNEST</div><div class="quiz-opt" data-correct="false">C) EXPLODE</div><div class="quiz-opt" data-correct="false">D) SPLIT</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">A dry run tells you:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Query results</div><div class="quiz-opt" data-correct="true">B) Bytes the query would process</div><div class="quiz-opt" data-correct="false">C) Slot usage history</div><div class="quiz-opt" data-correct="false">D) Table owners</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: On-demand BigQuery queries are billed by:</div><div class="answer-correct">B) Bytes scanned</div><p>On-demand charges per TB scanned.</p><div class="answer-explain">On-demand BigQuery pricing charges for the volume of data read from storage, measured in bytes scanned per query — not rows returned, not time taken, and not the number of users. Option A (rows returned) is wrong because BigQuery reads full column segments regardless of how many rows come back.</div></div><div class="answer-item"><div class="answer-q">Q2: Batch load jobs from GCS are:</div><div class="answer-correct">A) Free (storage billed)</div><p>Load jobs do not incur query charges.</p><div class="answer-explain">Batch load jobs from GCS are free in BigQuery; you pay only for the storage the resulting table occupies. Option C is wrong because slot-hour billing applies to query compute under the capacity model, not to load jobs.</div></div><div class="answer-item"><div class="answer-q">Q3: Does LIMIT reduce bytes scanned on a normal table?</div><div class="answer-correct">B) No</div><p>LIMIT does not reduce scanning for non-clustered tables.</p><div class="answer-explain">LIMIT does not reduce bytes scanned on a native BigQuery table because BigQuery reads entire column segments from storage before applying any row-level filter or limit. The scan cost is determined by which columns you reference, not how many rows you return.</div></div><div class="answer-item"><div class="answer-q">Q4: Which function flattens arrays?</div><div class="answer-correct">B) UNNEST</div><p>UNNEST turns array elements into rows.</p><div class="answer-explain">UNNEST is the GoogleSQL function that expands an ARRAY column into individual rows, one per element. EXPLODE is the equivalent in Spark SQL, not BigQuery; FLATTEN and SPLIT serve different purposes and do not produce the row-per-element expansion that UNNEST does.</div></div><div class="answer-item"><div class="answer-q">Q5: A dry run tells you:</div><div class="answer-correct">B) Bytes the query would process</div><p>Dry runs validate and estimate bytes.</p><div class="answer-explain">A dry run validates the SQL syntax and reports the number of bytes the query would scan if executed, without actually running the query or charging anything. It does not return query results (option A) and does not show historical slot usage (option C).</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What makes BigQuery serverless?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>No clusters to manage; compute (slots) is allocated automatically per query and storage is managed.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>External table vs native table?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Native tables store data in BigQuery storage for best performance; external/BigLake tables query files in GCS in place, avoiding copies but with fewer optimisations.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>On-demand vs editions?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>On-demand charges per byte scanned, good for spiky usage; editions reserve slots with autoscaling for predictable cost and workload isolation.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">project.dataset.table; datasets set location and access</li><li class="obj-item">Storage and compute are billed separately</li><li class="obj-item">Load jobs are free; streaming has a cost</li><li class="obj-item">External and BigLake tables query GCS in place</li><li class="obj-item">Select only needed columns; use dry runs</li><li class="obj-item">GoogleSQL supports ARRAY, STRUCT, UNNEST and QUALIFY</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>bq mk --dataset p:ds</code></td><td>Create dataset</td></tr><tr><td><code>bq load --source_format=PARQUET</code></td><td>Load from GCS</td></tr><tr><td><code>bq query --dry_run</code></td><td>Estimate bytes</td></tr><tr><td><code>LOAD DATA INTO t FROM FILES(...)</code></td><td>SQL load</td></tr><tr><td><code>CREATE EXTERNAL TABLE</code></td><td>Query GCS in place</td></tr><tr><td><code>UNNEST(arr)</code></td><td>Array to rows</td></tr><tr><td><code>QUALIFY ROW_NUMBER() OVER(...)=1</code></td><td>Dedup</td></tr><tr><td><code>INFORMATION_SCHEMA.JOBS</code></td><td>Job history and cost</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-02.html">← Day 2</a><a class="btn btn-primary next-btn" href="day-04.html">Day 4 — BigQuery Advanced: Partitioning, Clustering &amp; Cost Controls →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "BigQuery naming hierarchy?", "a": "project.dataset.table."}, {"q": "What is a slot?", "a": "A unit of BigQuery compute."}, {"q": "Are load jobs billed?", "a": "No query charge; you pay for storage."}, {"q": "Best file formats to load?", "a": "Parquet or Avro (self-describing schema)."}, {"q": "What is BigLake?", "a": "Tables over open-format files with fine-grained security."}, {"q": "How to estimate cost?", "a": "Dry run or the query validator."}, {"q": "Does LIMIT save cost?", "a": "Not on unclustered tables."}, {"q": "Where is job history?", "a": "region-xx.INFORMATION_SCHEMA.JOBS."}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script src="../../../assets/js/sqlrunner.js?v=3"></script>
+<script src="../../../assets/js/termrunner.js?v=2"></script>
+<script src="../../../assets/vendor/js-yaml-4.min.js"></script>
+<script src="../../../assets/js/term-cloud.js?v=1"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-gcp';</script>
+</body></html>

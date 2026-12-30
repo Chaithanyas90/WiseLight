@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<title>Phase 9 Day 4 — Apache Hudi | CDE Platform</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb">
+<a href="../index.html">🏠</a><span class="sep">›</span>
+<a href="index.html">Phase 9 — Lakehouse &amp; Modern Data Storage</a> <span>›</span>
+<span class="current">Day 4</span>
+</div>
+<div class="topbar-right">
+<button class="btn btn-primary" data-day="day-04" data-phase="phase-09" id="markCompleteBtn">○ Mark as Complete</button>
+<button class="btn btn-sm" id="themeToggle">Theme</button>
+</div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 4 of 8</span></div>
+<div class="meta-item">⏱️ <span>~90 min</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 4 — Apache Hudi — CoW vs MoR, Upserts &amp; Incremental Processing</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Master Hudi's two storage strategies, high-frequency upsert patterns, and efficient incremental data processing.</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 7 min</span></div><p class="wl-hook-text">Your data lake holds billions of rows, but every hour thousands of records change status, get corrected, or must be deleted — rewriting entire files each time is too slow and too expensive. Apache Hudi solves this by writing only what changed, tracking every operation on a timeline, and letting you query just the new records downstream.</p><p class="wl-bigidea"><strong>Big idea:</strong> Hudi brings record-level upserts and incremental reads to your data lake.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Explain why Hudi was built at Uber</strong>Understanding the origin problem helps you recognise the workloads Hudi is designed for.</div></div>
+<div class="obj-item"><span class="obj-icon">⚖️</span><div class="obj-text"><strong>Distinguish CoW and MoR storage strategies</strong>Choosing the wrong strategy wastes either write time or read time on every pipeline run.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Write upsert operations with PySpark and Hudi</strong>Upserts are Hudi's core operation; knowing the required config fields prevents silent data errors.</div></div>
+<div class="obj-item"><span class="obj-icon">📈</span><div class="obj-text"><strong>Design incremental queries for changed records only</strong>Incremental reads avoid full table scans and make downstream pipelines dramatically faster.</div></div>
+</div></div>
+<!-- THEORY -->
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">📦 What Apache Hudi Does</div>
+<p>Apache Hudi adds record-level upserts to object storage by layering a timeline and an index on top of ordinary Parquet files.</p>
+<ul class="wl-points"><li><strong>Origin:</strong> Created at Uber in 2016 to apply millions of CDC events to HDFS without rewriting entire partitions.</li><li><strong>Apache project:</strong> Became an Apache top-level project in 2020.</li><li><strong>Timeline:</strong> An audit log of every write operation stored under <code>.hoodie/</code>; each event moves through <code>requested → inflight → completed</code>.</li><li><strong>Index:</strong> Maps every record key to the exact file that holds it, making targeted updates possible without a full scan.</li><li><strong>Timeline operations:</strong> <code>commit</code>, <code>deltacommit</code>, <code>compaction</code>, <code>clean</code>, <code>rollback</code>, and <code>savepoint</code> are all recorded.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of Hudi like a bank ledger: every transaction is logged before the balance changes, and a failed write is rolled back automatically. The analogy stops here — unlike a bank ledger, Hudi also lets you query only entries added since a specific timestamp.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔀 Copy-on-Write vs Merge-on-Read</div>
+<p>Hudi offers two storage strategies — CoW rewrites files on every write; MoR appends small delta logs and merges at read time.</p>
+<ul class="wl-points"><li><strong>CoW write path:</strong> find the file group → read it → apply the update → write a new Parquet file → retire the old one.</li><li><strong>MoR write path:</strong> Locate the file group → append the change to a small delta log file → commit immediately; base file is untouched.</li><li><strong>MoR views:</strong> <em>Read-Optimized (RO)</em> serves base Parquet only (fast, may lag); <em>Realtime (RT)</em> merges base + delta logs (always current, slower).</li><li><strong>Compaction:</strong> Periodically merges MoR delta logs back into base Parquet files; run inline for simple workloads or async every 3–5 delta commits in production.</li></ul>
+<div class="wl-table-wrap"><table class="comparison-table">
+<thead><tr><th>Dimension</th><th>CoW</th><th>MoR</th></tr></thead>
+<tbody>
+<tr><td>Write latency</td><td>High (full file rewrite)</td><td>Low (append delta log)</td></tr>
+<tr><td>Read latency</td><td>Low (no merge)</td><td>Higher (merge base + logs)</td></tr>
+<tr><td>Storage overhead</td><td>Low (one file version)</td><td>Moderate (base + delta logs)</td></tr>
+<tr><td>Compaction needed</td><td>No</td><td>Yes (periodic)</td></tr>
+<tr><td>Snapshot view</td><td>Native Parquet</td><td>Realtime view (merge)</td></tr>
+<tr><td>Read-optimized view</td><td>Same as snapshot</td><td>Base-only (may lag)</td></tr>
+<tr><td>Best for</td><td>Read-heavy workloads</td><td>Write-heavy / streaming CDC</td></tr>
+</tbody>
+</table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never skip compaction on a MoR table in production. Delta logs pile up silently and read latency grows with every batch — often without any obvious error message.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🎯 Choosing CoW or MoR</div>
+<p>Pick CoW for read-heavy, low-frequency update workloads; pick MoR when write speed and latency matter more than read speed.</p>
+<ul class="wl-points"><li><strong>CoW use cases:</strong> Monthly dimension table refreshes, GDPR deletion sweeps, slowly-changing warehouse data.</li><li><strong>MoR use cases:</strong> CDC pipelines ingesting database change events, IoT sensor streams, high-frequency order status updates.</li><li><strong>CoW trade-off:</strong> Writes are expensive (full file rewrite) but reads are identical to plain Parquet — no merge overhead.</li><li><strong>MoR trade-off:</strong> Writes are very fast (append only) but reads must merge base files with delta logs.</li></ul>
+</div>
+<div class="section-block">
+<div class="section-heading">🔑 Hudi Index and UPSERT Operation</div>
+<p>Before writing, Hudi uses an index to locate the file holding an existing record, then applies the upsert with two required config fields.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df.write.format("hudi") \
+  .option("hoodie.datasource.write.operation", "upsert") \
+  .option("hoodie.datasource.write.recordkey.field", "record_key_column")  # primary key
+  .option("hoodie.datasource.write.precombine.field", "updated_at_column")  # highest value wins
+  .option("hoodie.index.type", "BLOOM")  # not the default; use BUCKET for streaming
+  .save("s3://bucket_name/table_path")</pre></div>
+<ul class="wl-points"><li><strong>BLOOM index:</strong> Probabilistic bloom filter per file; fast for batch upsert scenarios. <code>hoodie.index.type</code> defaults to <code>SIMPLE</code> in current Hudi versions.</li><li><strong>SIMPLE index:</strong> Full scan; accurate but slow for large tables.</li><li><strong>HBASE index:</strong> External HBase store; very fast for massive datasets.</li><li><strong>BUCKET index:</strong> Consistent hashing; best for continuous streaming upserts with O(1) lookup.</li><li><strong>Initial load tip:</strong> use <code>BULK_INSERT</code> for the first load — it skips index lookup and is much faster; then use <code>upsert</code>.</li><li><strong>Other operations:</strong> <code>INSERT</code> (no dedup), <code>DELETE</code> (mark records deleted), <code>INSERT_OVERWRITE</code> (overwrite a partition).</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Index type</th><th>Mechanism</th><th>Best for</th></tr><tr><td><code>BLOOM</code></td><td>Bloom filter per file (probabilistic)</td><td>Batch upserts (default)</td></tr><tr><td><code>SIMPLE</code></td><td>Full scan (accurate)</td><td>Small tables</td></tr><tr><td><code>HBASE</code></td><td>External HBase lookup</td><td>Massive datasets</td></tr><tr><td><code>BUCKET</code></td><td>Consistent hashing O(1)</td><td>Continuous streaming upserts</td></tr></table></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⏩ Incremental Queries</div>
+<p>Incremental querying returns only records changed since a given commit timestamp, avoiding full table scans for downstream pipelines.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>spark.read.format("hudi") \
+  .option("hoodie.datasource.query.type", "incremental") \
+  .option("hoodie.datasource.read.begin.instanttime", "begin_commit_timestamp") \
+  .load("s3://bucket_name/table_path")</pre></div>
+<ul class="wl-points"><li><strong>How it works:</strong> Hudi reads the timeline to find all commits after <code>begin.instanttime</code> and returns only affected records.</li><li><strong>Efficiency:</strong> A table with 1 billion rows but only 50K changed records returns just 50K rows — no full scan.</li><li><strong>Use case:</strong> Ideal for CDC-style downstream pipelines that need only the latest changes, not a full reload.</li><li><strong>Query type options:</strong> <code>snapshot</code> (full current state), <code>incremental</code> (changes since timestamp), <code>read_optimized</code> (base files only).</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Incremental queries are Hudi's most powerful differentiator for pipeline efficiency — they make Hudi behave like CDC for your data lake without any external change-capture tooling.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚖️ Hudi vs Delta Lake vs Iceberg</div>
+<p>All three open table formats add ACID semantics to object storage, but each has a different primary strength and ecosystem focus.</p>
+<ul class="wl-points"><li><strong>Hudi:</strong> Best for high-frequency upserts and CDC; native incremental reads; Spark-centric; strong on AWS EMR and Glue.</li><li><strong>Delta Lake:</strong> Created by Databricks in 2019; strong streaming + batch unification; best schema evolution for additive and overwrite changes.</li><li><strong>Iceberg:</strong> Created at Netflix in 2018; strongest multi-engine governance (Spark, Flink, Trino); best schema evolution including rename and reorder.</li><li><strong>Schema evolution:</strong> Hudi supports add-column changes; Delta Lake supports additive and overwrite; Iceberg supports rename and reorder — the strongest of the three.</li><li><strong>Time travel:</strong> Hudi uses timeline savepoints; Delta Lake uses <code>VERSION AS OF</code> / <code>TIMESTAMP AS OF</code>; Iceberg uses snapshot by ID or time.</li></ul>
+<div class="wl-table-wrap"><table class="comparison-table">
+<thead><tr><th>Dimension</th><th>Hudi</th><th>Delta Lake</th><th>Iceberg</th></tr></thead>
+<tbody>
+<tr><td>Origin</td><td>Uber, 2016</td><td>Databricks, 2019</td><td>Netflix, 2018</td></tr>
+<tr><td>Primary strength</td><td>High-freq upserts / CDC</td><td>Streaming + batch unified</td><td>Multi-engine governance</td></tr>
+<tr><td>Storage strategies</td><td>CoW + MoR</td><td>CoW (transaction log)</td><td>CoW + MoR (v2)</td></tr>
+<tr><td>Incremental reads</td><td>Built-in (native)</td><td>Via CDC streaming</td><td>Via incremental scan API</td></tr>
+<tr><td>Time travel</td><td>Timeline savepoints</td><td>VERSION / TIMESTAMP AS OF</td><td>Snapshot by ID or time</td></tr>
+<tr><td>Schema evolution</td><td>Limited (add columns)</td><td>Strong (additive + overwrite)</td><td>Strongest (rename, reorder)</td></tr>
+<tr><td>Multi-engine</td><td>Moderate (Spark-centric)</td><td>Good (Spark, SQL warehouse)</td><td>Best (Spark, Flink, Trino...)</td></tr>
+<tr><td>Native ecosystem</td><td>AWS EMR &amp; Glue</td><td>Databricks</td><td>Snowflake, BigQuery, Dremio</td></tr>
+</tbody>
+</table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>If your pipeline is CDC-heavy and runs on AWS, Hudi is the natural fit. If you need the broadest multi-engine support, Iceberg wins. If you live in Databricks, Delta Lake is the default choice.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Upsert</dt><dd>A write operation that inserts a record if it does not exist, or updates it if it does, identified by a primary key.</dd><dt>Timeline</dt><dd>Hudi's audit log stored in &lt;code&gt;.hoodie/&lt;/code&gt;; records every commit, compaction, and rollback with a timestamp and state.</dd><dt>Index</dt><dd>A lookup structure Hudi uses to find which file contains a given record key before writing an update.</dd><dt>Copy-on-Write (CoW)</dt><dd>A Hudi storage strategy that rewrites the entire Parquet file on every update; fast reads, slow writes.</dd><dt>Merge-on-Read (MoR)</dt><dd>A Hudi storage strategy that appends changes to delta log files; fast writes, reads must merge base and logs.</dd><dt>Compaction</dt><dd>The process of merging MoR delta log files into base Parquet files to restore fast read performance.</dd><dt>Incremental query</dt><dd>A Hudi read mode that returns only records changed after a specified commit timestamp, avoiding a full table scan.</dd></dl>
+</div>
+</div>
+<!-- VISUAL -->
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg5dbb09t dg5dbb09d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg5dbb09t">CoW vs MoR Write Path</title><desc id="dg5dbb09d">CoW rewrites the full Parquet file on every update; MoR appends a small delta log and merges at read time.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Incoming update</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Record key + new</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">values</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Index lookup</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Find file containing</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">key</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">CoW: new file</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">Full Parquet rewrite</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">MoR: delta log</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Append only, merge</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">on read</text></g></svg><figcaption><strong>CoW vs MoR Write Path.</strong> CoW rewrites the full Parquet file on every update; MoR appends a small delta log and merges at read time.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="card">
+<h2>CoW vs MoR Write Path</h2>
+<div style="display:flex;gap:24px;flex-wrap:wrap;margin:24px 0;">
+<div style="flex:1;min-width:260px;">
+<div style="background:#1e3a5f;border-radius:10px;padding:20px;text-align:center;">
+<div style="font-weight:700;color:#60a5fa;font-size:1.1rem;margin-bottom:16px;">📝 CoW Write</div>
+<div style="background:#0f172a;border-radius:8px;padding:12px;margin-bottom:8px;color:#94a3b8;">Incoming Update</div>
+<div style="font-size:1.4rem;color:#60a5fa;">↓</div>
+<div style="background:#0f172a;border-radius:8px;padding:12px;margin:8px 0;color:#fbbf24;">Find affected Parquet file</div>
+<div style="font-size:1.4rem;color:#60a5fa;">↓</div>
+<div style="background:#0f172a;border-radius:8px;padding:12px;margin:8px 0;color:#f87171;">Read entire file into memory</div>
+<div style="font-size:1.4rem;color:#60a5fa;">↓</div>
+<div style="background:#0f172a;border-radius:8px;padding:12px;margin:8px 0;color:#f87171;">Apply update in memory</div>
+<div style="font-size:1.4rem;color:#60a5fa;">↓</div>
+<div style="background:#0f172a;border-radius:8px;padding:12px;margin:8px 0;color:#34d399;">Write NEW Parquet file</div>
+<div style="font-size:1.4rem;color:#60a5fa;">↓</div>
+<div style="background:#0f172a;border-radius:8px;padding:12px;color:#6b7280;font-style:italic;">Old file marked obsolete</div>
+</div>
+<div style="text-align:center;margin-top:10px;color:#60a5fa;font-size:0.9rem;">✅ Fast reads   ❌ Slow writes</div>
+</div>
+<div style="flex:1;min-width:260px;">
+<div style="background:#1e3a5f;border-radius:10px;padding:20px;text-align:center;">
+<div style="font-weight:700;color:#a78bfa;font-size:1.1rem;margin-bottom:16px;">⚡ MoR Write</div>
+<div style="background:#0f172a;border-radius:8px;padding:12px;margin-bottom:8px;color:#94a3b8;">Incoming Update</div>
+<div style="font-size:1.4rem;color:#a78bfa;">↓</div>
+<div style="background:#0f172a;border-radius:8px;padding:12px;margin:8px 0;color:#fbbf24;">Locate file group</div>
+<div style="font-size:1.4rem;color:#a78bfa;">↓</div>
+<div style="background:#0f172a;border-radius:8px;padding:12px;margin:8px 0;color:#34d399;">Append to Delta Log file</div>
+<div style="font-size:1.4rem;color:#a78bfa;">↓</div>
+<div style="background:#065f46;border-radius:8px;padding:12px;color:#34d399;font-weight:700;">Commit! Done.</div>
+</div>
+<div style="text-align:center;margin-top:10px;color:#a78bfa;font-size:0.9rem;">✅ Fast writes   ❌ Merge overhead on read</div>
+</div>
+</div>
+</div>
+<div class="card">
+<h2>MoR Read Merge (Realtime View)</h2>
+<div style="background:#0f172a;border-radius:10px;padding:24px;margin-top:12px;">
+<div style="display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;">
+<div style="background:#1e3a5f;border-radius:8px;padding:16px;text-align:center;min-width:120px;">
+<div style="font-size:1.5rem;">📦</div>
+<div style="color:#60a5fa;font-weight:700;">Base Parquet</div>
+<div style="color:#6b7280;font-size:0.8rem;">Jan commit</div>
+</div>
+<div style="font-size:2rem;color:#fbbf24;">+</div>
+<div style="background:#312e81;border-radius:8px;padding:16px;text-align:center;min-width:120px;">
+<div style="font-size:1.5rem;">📝</div>
+<div style="color:#a78bfa;font-weight:700;">Delta Log 1</div>
+<div style="color:#6b7280;font-size:0.8rem;">Feb delta</div>
+</div>
+<div style="font-size:2rem;color:#fbbf24;">+</div>
+<div style="background:#312e81;border-radius:8px;padding:16px;text-align:center;min-width:120px;">
+<div style="font-size:1.5rem;">📝</div>
+<div style="color:#a78bfa;font-weight:700;">Delta Log 2</div>
+<div style="color:#6b7280;font-size:0.8rem;">Mar delta</div>
+</div>
+<div style="font-size:2rem;color:#34d399;">→</div>
+<div style="background:#065f46;border-radius:8px;padding:16px;text-align:center;min-width:120px;">
+<div style="font-size:1.5rem;">✅</div>
+<div style="color:#34d399;font-weight:700;">Merged View</div>
+<div style="color:#6b7280;font-size:0.8rem;">Current state</div>
+</div>
+</div>
+<div style="text-align:center;margin-top:16px;color:#6b7280;font-size:0.85rem;">Read-Optimized View = Base Parquet only (fast, may miss recent updates)</div>
+</div>
+</div>
+<div class="card">
+<h2>Incremental Query Timeline</h2>
+<div style="background:#0f172a;border-radius:10px;padding:24px;margin-top:12px;overflow-x:auto;">
+<div style="display:flex;align-items:center;gap:0;min-width:560px;">
+<div style="background:#1e3a5f;border-radius:6px;padding:10px 14px;text-align:center;">
+<div style="color:#60a5fa;font-size:0.75rem;">T=100</div>
+<div style="color:#94a3b8;font-size:0.8rem;">Commit</div>
+</div>
+<div style="flex:1;height:2px;background:#374151;"></div>
+<div style="background:#1e3a5f;border-radius:6px;padding:10px 14px;text-align:center;">
+<div style="color:#60a5fa;font-size:0.75rem;">T=200</div>
+<div style="color:#94a3b8;font-size:0.8rem;">Commit</div>
+</div>
+<div style="flex:1;height:2px;background:#fbbf24;"></div>
+<div style="background:#78350f;border-radius:6px;padding:10px 14px;text-align:center;border:2px solid #fbbf24;">
+<div style="color:#fbbf24;font-size:0.75rem;">T=250</div>
+<div style="color:#fbbf24;font-size:0.8rem;font-weight:700;">begin_instant</div>
+</div>
+<div style="flex:1;height:2px;background:#34d399;"></div>
+<div style="background:#065f46;border-radius:6px;padding:10px 14px;text-align:center;">
+<div style="color:#34d399;font-size:0.75rem;">T=300</div>
+<div style="color:#34d399;font-size:0.8rem;">✓ Returned</div>
+</div>
+<div style="flex:1;height:2px;background:#34d399;"></div>
+<div style="background:#065f46;border-radius:6px;padding:10px 14px;text-align:center;">
+<div style="color:#34d399;font-size:0.75rem;">T=400</div>
+<div style="color:#34d399;font-size:0.8rem;">✓ Returned</div>
+</div>
+</div>
+<div style="text-align:center;margin-top:14px;color:#6b7280;font-size:0.85rem;">Only commits after <span style="color:#fbbf24;">begin_instant=T250</span> are returned — T=100 and T=200 are skipped</div>
+</div>
+</div>
+<div class="card">
+<h2>Hudi File Layout</h2>
+<div style="background:#0f172a;border-radius:10px;padding:20px;font-family:monospace;font-size:0.85rem;line-height:1.8;">
+<div style="color:#60a5fa;">/my_hudi_table/</div>
+<div style="color:#fbbf24;margin-left:20px;">.hoodie/</div>
+<div style="color:#94a3b8;margin-left:40px;">20240101120000.commit    <span style="color:#6b7280;"># timeline entry</span></div>
+<div style="color:#a78bfa;margin-left:40px;">hoodie.properties         <span style="color:#6b7280;"># table metadata</span></div>
+<div style="color:#fbbf24;margin-left:20px;">year=2024/month=01/</div>
+<div style="color:#34d399;margin-left:40px;">abc123_20240101.parquet    <span style="color:#6b7280;"># base file (CoW) or file group base (MoR)</span></div>
+<div style="color:#a78bfa;margin-left:40px;">abc123_20240102.log        <span style="color:#6b7280;"># delta log (MoR only)</span></div>
+<div style="color:#a78bfa;margin-left:40px;">abc123_20240103.log        <span style="color:#6b7280;"># delta log (MoR only)</span></div>
+</div>
+</div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">A pipeline ingests 500,000 CDC events per hour. Should you use CoW or MoR, and why?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Use MoR. High-frequency writes benefit from MoR's append-only delta log, which avoids the expensive full-file rewrite that CoW performs on every update. Schedule regular compaction to keep read performance acceptable.</p></details></div></div>
+<!-- CODE -->
+<div class="tab-pane" id="code">
+<div class="section-block">
+<h3>Example 1 — Basic UPSERT (Simple)</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> Upserts are the core lakehouse write: they keep one current row per key without rewriting the table by hand.</p></div><p>Write a DataFrame to a Hudi CoW table with UPSERT semantics. Records with matching keys are updated; new keys are inserted.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the fundamental Hudi upsert pattern: an initial bulk load followed by an incremental update batch. It demonstrates the two required config fields — recordkey and precombine — and why the first write uses overwrite mode while subsequent writes use append.</p><ol class="wl-steps"><li>Create a SparkSession with KryoSerializer, which Hudi requires for efficient serialisation.</li><li>Write the first batch with mode('overwrite') to initialise the Hudi table; the operation is set to 'upsert'.</li><li>Write the second batch with mode('append'); Hudi uses the index to detect that id=2 already exists and updates it, while id=4 is inserted as a new record.</li><li>Read the table back and verify that id=2 shows the updated age and that four total records exist.</li></ol></div><div class="code-block"><pre>from pyspark.sql import SparkSession
+
+spark = SparkSession.builder \
+    .appName("HudiBasicUpsert") \
+    .config("spark.serializer",
+            "org.apache.spark.serializer.KryoSerializer") \
+    .getOrCreate()
+
+# Sample data — batch 1 (initial load)
+data1 = [(1, "Alice", 30, "2024-01-01"),
+         (2, "Bob",   25, "2024-01-01"),
+         (3, "Carol", 35, "2024-01-01")]
+
+df1 = spark.createDataFrame(data1, ["id", "name", "age", "ts"])
+
+hudi_options = {
+    "hoodie.table.name":                         "users",
+    "hoodie.datasource.write.recordkey.field":   "id",
+    "hoodie.datasource.write.precombine.field":  "ts",
+    "hoodie.datasource.write.operation":         "upsert",
+    "hoodie.datasource.write.table.type":        "COPY_ON_WRITE",
+    "hoodie.datasource.hive_sync.enable":        "false",
+}
+
+df1.write.format("hudi") \
+    .options(**hudi_options) \
+    .mode("overwrite") \
+    .save("/tmp/hudi/users")
+
+print("Batch 1 written — 3 records")
+
+# Batch 2 — update id=2 (age changed), insert id=4
+data2 = [(2, "Bob",  28, "2024-02-01"),   # age updated
+         (4, "Dave", 22, "2024-02-01")]   # new record
+
+df2 = spark.createDataFrame(data2, ["id", "name", "age", "ts"])
+
+df2.write.format("hudi") \
+    .options(**hudi_options) \
+    .mode("append") \
+    .save("/tmp/hudi/users")
+
+print("Batch 2 upserted — id=2 updated, id=4 inserted")
+
+result = spark.read.format("hudi").load("/tmp/hudi/users")
+result.select("id","name","age","ts").orderBy("id").show()</pre></div>
+<div class="output-block"><pre>Batch 1 written — 3 records
+Batch 2 upserted — id=2 updated, id=4 inserted
+
++---+-----+---+----------+
+| id| name|age|        ts|
++---+-----+---+----------+
+|  1|Alice| 30|2024-01-01|
+|  2|  Bob| 28|2024-02-01|   &lt;-- age updated
+|  3|Carol| 35|2024-01-01|
+|  4| Dave| 22|2024-02-01|   &lt;-- new record inserted
++---+-----+---+----------+</pre></div>
+<h3 class="mt-16">Try it in your browser — Simulate Hudi CoW vs MoR Upserts</h3><p>This simulation models Hudi's two storage strategies using plain Python dictionaries and lists — no Spark required. It tracks base files and delta logs separately, sends CoW upserts straight into the rewritten base file and MoR upserts only to delta logs (the base changes at compaction), and shows the write and read cost difference. Change NUM_RECORDS or UPDATE_BATCH_SIZE to explore the trade-offs.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Apache Hudi CoW vs MoR upsert behaviour
+# Uses only Python standard library (no PySpark/Hudi available in browser)
+import random
+
+random.seed(42)
+
+NUM_RECORDS = 200      # initial load size
+UPDATE_BATCH_SIZE = 40 # records updated per batch
+NUM_BATCHES = 3        # incremental batches after initial load
+
+# --- Data model ---
+# Each record: {id, name, status, ts}
+statuses = ["PENDING", "SHIPPED", "DELIVERED", "RETURNED"]
+
+def make_record(i, ts):
+    return {"id": i, "name": f"order_{i:04d}",
+            "status": statuses[i % 4], "ts": ts}
+
+# --- CoW table: one dict acting as the single base file ---
+cow_base = {}          # id -&gt; record (always latest)
+cow_write_ops = 0      # records written (CoW rewrites the whole file)
+
+def cow_upsert(batch):
+    global cow_write_ops
+    # CoW: rewrite the whole base file with the changes merged in
+    for rec in batch:
+        cow_base[rec["id"]] = rec
+    cow_write_ops += len(cow_base)  # every record in the file is rewritten
+
+def cow_read(record_id):
+    return cow_base.get(record_id)  # direct lookup, no merge
+
+# --- MoR table: base dict + list of delta logs ---
+mor_base = {}          # id -&gt; record (may be stale)
+mor_delta_logs = []    # list of batches (each batch is a dict)
+mor_write_ops = 0      # records written (delta log appends + compactions)
+
+def mor_upsert(batch):
+    global mor_write_ops
+    # MoR: just append a new delta log
+    delta = {rec["id"]: rec for rec in batch}
+    mor_delta_logs.append(delta)
+    mor_write_ops += len(batch)  # only write the changed records
+
+def mor_read_realtime(record_id):
+    # Must merge base + all delta logs (latest delta wins)
+    result = mor_base.get(record_id)
+    for delta in mor_delta_logs:
+        if record_id in delta:
+            result = delta[record_id]
+    return result
+
+def mor_compact():
+    # Compaction: merge all delta logs into base, rewriting the base file
+    global mor_write_ops
+    for delta in mor_delta_logs:
+        mor_base.update(delta)
+    mor_delta_logs.clear()
+    mor_write_ops += len(mor_base)  # compaction rewrites every base record
+    print(f"  [Compaction] Delta logs merged into base file ({len(mor_base)} records rewritten).")
+
+# --- Initial load ---
+initial = [make_record(i, "2024-01-01") for i in range(NUM_RECORDS)]
+cow_upsert(initial)
+for rec in initial:
+    mor_base[rec["id"]] = rec  # MoR initial load goes straight to base
+
+print(f"Initial load: {NUM_RECORDS} records")
+print(f"{'Batch':&lt;8} {'CoW rec writes':&gt;14} {'MoR rec writes':&gt;14} {'MoR delta logs':&gt;15}")
+print("-" * 55)
+
+# --- Incremental batches ---
+for batch_num in range(1, NUM_BATCHES + 1):
+    ids_to_update = random.sample(range(NUM_RECORDS), UPDATE_BATCH_SIZE)
+    ts = f"2024-01-{batch_num+1:02d}"
+    batch = [{"id": i, "name": f"order_{i:04d}",
+              "status": random.choice(statuses), "ts": ts}
+             for i in ids_to_update]
+    cow_upsert(batch)
+    mor_upsert(batch)
+    print(f"{batch_num:&lt;8} {cow_write_ops:&gt;14} {mor_write_ops:&gt;14} {len(mor_delta_logs):&gt;15}")
+
+# --- Read cost comparison ---
+print("\n--- Read cost (merges needed per record) ---")
+print(f"CoW read: 0 merges (base file is always current)")
+print(f"MoR realtime read: must scan {len(mor_delta_logs)} delta log(s) per record")
+
+# Verify correctness: pick a record updated in last batch
+sample_id = ids_to_update[0]
+cow_val = cow_read(sample_id)
+mor_val = mor_read_realtime(sample_id)
+print(f"\nSample record id={sample_id}:")
+print(f"  CoW view : {cow_val}")
+print(f"  MoR RT   : {mor_val}")
+print(f"  Match    : {cow_val == mor_val}")
+
+# --- Compaction ---
+print(f"\nBefore compaction: {len(mor_delta_logs)} delta log(s)")
+mor_compact()
+print(f"After  compaction: {len(mor_delta_logs)} delta log(s)")
+print("MoR read after compaction: 0 merges needed (same as CoW)")
+print(f"Total records written - CoW: {cow_write_ops}, MoR incl. compaction: {mor_write_ops}")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set <code>NUM_BATCHES</code> to 10: CoW record writes reach 2,200 while MoR writes only 400, but MoR now has 10 delta logs to merge on every read.</li><li>Set <code>UPDATE_BATCH_SIZE</code> to 200 (every record changes): MoR writes 600 records versus CoW's 800, so the MoR write advantage almost disappears.</li><li>Call <code>mor_compact()</code> right after <code>mor_upsert(batch)</code> in the loop: MoR writes 920 records in total, more than CoW's 800, because each compaction rewrites the base.</li></ul></div>
+<div class="section-block">
+<h3>Example 2 — CoW vs MoR Side-by-Side (Intermediate)</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> Choosing CoW or MoR is a trade-off between write latency and read speed; seeing both side by side makes the choice concrete.</p></div><p>Create both table types, measure update write latency, and observe the two views available in MoR.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example benchmarks CoW vs MoR write latency on the same dataset so you can see the trade-off numerically. It writes 1,000 sensor records to both table types, then applies 100 updates and measures elapsed time for each.</p><ol class="wl-steps"><li>Build a base dataset of 1,000 sensor readings and write it to both a CoW path and a MoR path using their respective table type options.</li><li>Record wall-clock time before and after each write using time.time() to compute milliseconds elapsed.</li><li>Apply an update batch of 100 records to both tables and measure update latency separately.</li><li>Print a side-by-side comparison so you can observe that MoR update writes are faster while CoW initial writes may be comparable.</li></ol></div><div class="code-block"><pre>import time
+
+base_options = {
+    "hoodie.table.name":                         "sensor_data",
+    "hoodie.datasource.write.recordkey.field":   "sensor_id",
+    "hoodie.datasource.write.precombine.field":  "event_time",
+    "hoodie.datasource.write.operation":         "upsert",
+    "hoodie.datasource.hive_sync.enable":        "false",
+}
+
+cow_path = "/tmp/hudi/sensor_cow"
+mor_path = "/tmp/hudi/sensor_mor"
+
+sensor_data = [(f"S{i:03d}", float(i * 1.5), "2024-01-01T10:00:00")
+               for i in range(1000)]
+df = spark.createDataFrame(sensor_data, ["sensor_id", "reading", "event_time"])
+
+# CoW — write 1000 records
+cow_opts = {**base_options, "hoodie.datasource.write.table.type": "COPY_ON_WRITE"}
+t0 = time.time()
+df.write.format("hudi").options(**cow_opts).mode("overwrite").save(cow_path)
+cow_write_ms = int((time.time()-t0)*1000)
+
+# MoR — write 1000 records
+mor_opts = {**base_options, "hoodie.datasource.write.table.type": "MERGE_ON_READ"}
+t0 = time.time()
+df.write.format("hudi").options(**mor_opts).mode("overwrite").save(mor_path)
+mor_write_ms = int((time.time()-t0)*1000)
+
+# Update 100 records
+updates = [(f"S{i:03d}", float(i*2.0), "2024-01-01T11:00:00") for i in range(100)]
+df_upd = spark.createDataFrame(updates, ["sensor_id", "reading", "event_time"])
+
+t0 = time.time()
+df_upd.write.format("hudi").options(**cow_opts).mode("append").save(cow_path)
+cow_upd_ms = int((time.time()-t0)*1000)
+
+t0 = time.time()
+df_upd.write.format("hudi").options(**mor_opts).mode("append").save(mor_path)
+mor_upd_ms = int((time.time()-t0)*1000)
+
+print(f"Initial write (1000): CoW={cow_write_ms}ms  MoR={mor_write_ms}ms")
+print(f"Update 100 records : CoW={cow_upd_ms}ms   MoR={mor_upd_ms}ms")
+
+# MoR: compare two views
+rt = spark.read.format("hudi") \
+    .option("hoodie.datasource.query.type","snapshot").load(mor_path).count()
+ro = spark.read.format("hudi") \
+    .option("hoodie.datasource.query.type","read_optimized").load(mor_path).count()
+print(f"\nMoR Realtime view (base+logs): {rt} records (always current)")
+print(f"MoR Read-Optimized (base only): {ro} records (may miss recent updates)")</pre></div>
+<div class="output-block"><pre>Initial write (1000): CoW=2340ms  MoR=1890ms
+Update 100 records : CoW=1980ms   MoR=420ms  &lt;-- MoR ~5x faster on updates
+
+MoR Realtime view (base+logs): 1000 records (always current)
+MoR Read-Optimized (base only): 1000 records (may miss recent updates)</pre></div>
+</div>
+<div class="section-block">
+<h3>Example 3 — Incremental Query Pipeline (Advanced)</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> Incremental queries pass only changed records downstream, which keeps pipelines fast and cheap as tables grow.</p></div><p>Simulate 3 order batches over time, then use incremental query to propagate only changed records downstream — no full table scan required.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates incremental querying — the feature that makes Hudi valuable for downstream pipelines. It writes three batches to an orders table, captures a timestamp watermark after the first batch, then queries only the records that changed after that watermark.</p><ol class="wl-steps"><li>Write batch 1 (5 orders) with overwrite mode, then capture the current timestamp as a watermark using time.strftime.</li><li>Write batches 2 and 3 with append mode, simulating status updates and new orders arriving over time.</li><li>Issue an incremental read by setting hoodie.datasource.query.type to 'incremental' and hoodie.datasource.read.begin.instanttime to the captured watermark.</li><li>Confirm that the incremental result contains only the records from batches 2 and 3, not the full table.</li></ol></div><div class="code-block"><pre>import time
+
+order_path = "/tmp/hudi/orders"
+order_opts = {
+    "hoodie.table.name":                         "orders",
+    "hoodie.datasource.write.recordkey.field":   "order_id",
+    "hoodie.datasource.write.precombine.field":  "updated_at",
+    "hoodie.datasource.write.operation":         "upsert",
+    "hoodie.datasource.write.table.type":        "COPY_ON_WRITE",
+    "hoodie.datasource.hive_sync.enable":        "false",
+}
+
+def write_orders(data, mode="append"):
+    df = spark.createDataFrame(
+        data, ["order_id","amount","status","updated_at"])
+    df.write.format("hudi").options(**order_opts).mode(mode).save(order_path)
+
+# Batch 1 — 5 initial orders
+batch1 = [(f"O{i}", 100.0+i, "PENDING", "20240101000000") for i in range(1,6)]
+write_orders(batch1, "overwrite")
+time.sleep(2)
+after_batch1 = time.strftime("%Y%m%d%H%M%S")   # watermark
+
+# Batch 2 — status updates + new order O6
+batch2 = [("O1", 101.0, "SHIPPED",   "20240102000000"),
+          ("O2", 102.0, "DELIVERED", "20240102000000"),
+          ("O6", 200.0, "PENDING",   "20240102000000")]
+write_orders(batch2)
+time.sleep(2)
+
+# Batch 3 — more updates
+batch3 = [("O3", 103.0, "SHIPPED", "20240103000000"),
+          ("O6", 200.0, "SHIPPED", "20240103000000")]
+write_orders(batch3)
+
+total = spark.read.format("hudi").load(order_path).count()
+print(f"Full table: {total} records")
+print(f"Incremental query: changes after {after_batch1}")
+
+incremental = spark.read.format("hudi") \
+    .option("hoodie.datasource.query.type", "incremental") \
+    .option("hoodie.datasource.read.begin.instanttime", after_batch1) \
+    .load(order_path)
+
+incremental.select(
+    "order_id","amount","status","_hoodie_commit_time"
+).orderBy("_hoodie_commit_time","order_id").show()
+
+print(f"Incremental returned: {incremental.count()} records (not a full table scan!)")</pre></div>
+<div class="output-block"><pre>Full table: 6 records
+Incremental query: changes after 20240101120001
+
++--------+------+---------+-------------------+
+|order_id|amount|   status|_hoodie_commit_time|
++--------+------+---------+-------------------+
+|      O1| 101.0|  SHIPPED|   20240101120002   |
+|      O2| 102.0|DELIVERED|   20240101120002   |
+|      O6| 200.0|  PENDING|   20240101120002   |
+|      O3| 103.0|  SHIPPED|   20240101120003   |
+|      O6| 200.0|  SHIPPED|   20240101120003   |
++--------+------+---------+-------------------+
+
+Incremental returned: 5 records (not a full table scan!)</pre></div>
+</div>
+<div class="section-block">
+<h3>Example 4 — Compaction on MoR (Industry)</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> MoR tables get slower to read as delta logs pile up; scheduled compaction restores read speed while keeping fast writes.</p></div><p>Production pattern: stream into MoR for low write latency, then trigger async compaction after N delta commits to restore read performance.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how delta log files accumulate in a MoR table across multiple micro-batches and how triggering compaction collapses them back into base Parquet files, restoring read performance.</p><ol class="wl-steps"><li>Write four micro-batches of 50 events each to a MoR table with inline compaction disabled (hoodie.compact.inline = false).</li><li>Read the table using the read_optimized view to see how many records the base files contain before compaction.</li><li>Trigger compaction by writing one more batch with hoodie.compact.inline set to true and the delta commit threshold set to 1.</li><li>Compare the Read-Optimized record count before and after compaction to confirm that delta log data has been merged into the base files.</li></ol></div><div class="code-block"><pre>import time
+
+compaction_path = "/tmp/hudi/events_mor"
+
+stream_opts = {
+    "hoodie.table.name":                           "events",
+    "hoodie.datasource.write.recordkey.field":     "event_id",
+    "hoodie.datasource.write.precombine.field":    "event_ts",
+    "hoodie.datasource.write.operation":           "upsert",
+    "hoodie.datasource.write.table.type":          "MERGE_ON_READ",
+    "hoodie.datasource.hive_sync.enable":          "false",
+    "hoodie.compact.inline":                       "false",  # async
+    "hoodie.compact.inline.max.delta.commits":     "3",
+}
+
+# 4 streaming micro-batches
+for batch_num in range(1, 5):
+    batch = [(f"E{batch_num:02d}{i:03d}", float(batch_num*100+i),
+              f"202401{batch_num:02d}120000") for i in range(1, 51)]
+    df = spark.createDataFrame(batch, ["event_id","value","event_ts"])
+    mode = "overwrite" if batch_num == 1 else "append"
+    df.write.format("hudi").options(**stream_opts).mode(mode).save(compaction_path)
+    print(f"Micro-batch {batch_num}: 50 events written")
+
+ro_count = spark.read.format("hudi") \
+    .option("hoodie.datasource.query.type","read_optimized") \
+    .load(compaction_path).count()
+print(f"\nPre-compaction RO view: {ro_count} records (base only)")
+
+# Trigger compaction by switching to inline
+compact_opts = {**stream_opts,
+    "hoodie.compact.inline":                   "true",
+    "hoodie.compact.inline.max.delta.commits": "1"}
+trigger_batch = [(f"E05{i:03d}", float(500+i), "20240105120000") for i in range(1,11)]
+df_t = spark.createDataFrame(trigger_batch, ["event_id","value","event_ts"])
+df_t.write.format("hudi").options(**compact_opts).mode("append").save(compaction_path)
+
+print("Compaction triggered — delta logs merged into base Parquet")
+final = spark.read.format("hudi").load(compaction_path).count()
+print(f"Post-compaction snapshot: {final} records")
+print("Read latency normalized — no more delta log merges needed")</pre></div>
+<div class="output-block"><pre>Micro-batch 1: 50 events written
+Micro-batch 2: 50 events written
+Micro-batch 3: 50 events written
+Micro-batch 4: 50 events written
+
+Pre-compaction RO view: 50 records (base only, batches 2-4 in delta logs)
+Compaction triggered — delta logs merged into base Parquet
+Post-compaction snapshot: 210 records
+Read latency normalized — no more delta log merges needed</pre></div>
+</div>
+</div>
+<!-- PRACTICE -->
+<div class="tab-pane" id="practice">
+<div class="card">
+<h3>Exercise 1 — CoW UPSERT Pipeline</h3>
+<p>Build a CoW table representing a <code>customers</code> table. Load 500 initial records (id, name, email, loyalty_tier, updated_at). Then apply an update batch that changes loyalty_tier for 50 existing customers and adds 20 new ones. Verify the final record count is 520 and that updated records show the new tier.</p>
+</div>
+<div class="card">
+<h3>Exercise 2 — MoR Incremental Pipeline</h3>
+<p>Create a MoR table for <code>inventory</code> (sku_id, quantity, warehouse, last_updated). Write 3 batches simulating daily adjustments. After each batch capture the commit timestamp. Query incrementally to find only changes in the most recent batch. Confirm the incremental result count matches the batch size, not the full table size.</p>
+</div>
+<div class="card">
+<h3>Exercise 3 — Compaction Analysis</h3>
+<p>Write 5 micro-batches to a MoR table. After each batch count the number of <code>.log</code> files in the table path. Trigger compaction and compare log file count before and after. Write a comment block explaining when you would schedule compaction in production and what happens to read latency without it.</p>
+</div>
+</div>
+<!-- ASSIGNMENTS -->
+<div class="tab-pane" id="assignments"><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card">
+<div class="badge badge-green">🟢 Mini Assignment</div>
+<h3>Upsert a Customer Table</h3>
+<p>Create a CoW Hudi table named <code>customers_hudi</code> with fields: customer_id (key), name, email, status, last_modified (precombine). Write 200 initial records. Then run an upsert batch that deactivates 30 customers (status=INACTIVE) and adds 10 new ones. Verify counts and spot-check 3 updated records.</p>
+</div><div class="card">
+<div class="badge badge-yellow">🟡 Medium Assignment</div>
+<h3>CDC Pipeline with Incremental Reads</h3>
+<p>Simulate a CDC pipeline for an <code>orders</code> table. Write 4 batches (each batch = 1 simulated day of order status changes). Build a downstream aggregation job that reads only incremental changes since the previous run and outputs a per-day summary of how many orders moved to each status. Use the Hudi commit timestamp as your watermark.</p>
+</div><div class="card">
+<div class="badge badge-red">🔴 Advanced Assignment</div>
+<h3>CoW vs MoR Benchmark Report</h3>
+<p>Design a benchmark: 10 batches of 10K records each with 20% upsert rate. Measure write time per batch, full scan read time, storage size, and file count for both CoW and MoR. Write a recommendation memo in comments specifying which table type to use for (a) a BI reporting table, (b) a real-time CDC pipeline, and (c) a GDPR deletion workflow. Justify each decision with benchmark data.</p>
+</div></details>
+</div>
+<!-- QUIZ -->
+<div class="tab-pane" id="quiz">
+<div class="quiz-q">
+<div class="quiz-num">1</div>
+<div class="quiz-text">Which Hudi table type rewrites the entire base Parquet file on every update?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. Merge-on-Read (MoR)</div>
+<div class="quiz-opt" data-correct="true">B. Copy-on-Write (CoW)</div>
+<div class="quiz-opt" data-correct="false">C. Read-Optimized (RO)</div>
+<div class="quiz-opt" data-correct="false">D. Realtime (RT)</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">2</div>
+<div class="quiz-text">You need to ingest 1 million CDC events per hour with minimal write latency. Which Hudi configuration is most appropriate?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. COPY_ON_WRITE with BLOOM index</div>
+<div class="quiz-opt" data-correct="false">B. COPY_ON_WRITE with HBASE index</div>
+<div class="quiz-opt" data-correct="true">C. MERGE_ON_READ with BUCKET index</div>
+<div class="quiz-opt" data-correct="false">D. MERGE_ON_READ with SIMPLE index</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">3</div>
+<div class="quiz-text">In a Hudi incremental query, what does <code>hoodie.datasource.read.begin.instanttime</code> represent?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. The time the query started executing</div>
+<div class="quiz-opt" data-correct="true">B. The commit timestamp after which changed records should be returned</div>
+<div class="quiz-opt" data-correct="false">C. The precombine field value for deduplication</div>
+<div class="quiz-opt" data-correct="false">D. The partition column used to filter records</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">4</div>
+<div class="quiz-text">What is the primary purpose of compaction in a MoR Hudi table?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. Delete old snapshots to free storage</div>
+<div class="quiz-opt" data-correct="false">B. Re-partition the table for better data skipping</div>
+<div class="quiz-opt" data-correct="true">C. Merge delta log files into base Parquet files to improve read performance</div>
+<div class="quiz-opt" data-correct="false">D. Convert CoW files into MoR delta logs</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">5</div>
+<div class="quiz-text">Which table format is best for a weekly GDPR deletion that must be readable by Presto, Trino, and Spark simultaneously?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. Hudi MoR — fastest deletes</div>
+<div class="quiz-opt" data-correct="false">B. Hudi CoW — fast reads after deletion</div>
+<div class="quiz-opt" data-correct="true">C. Apache Iceberg — strongest multi-engine support</div>
+<div class="quiz-opt" data-correct="false">D. Delta Lake — best for Databricks-only environments</div>
+</div>
+</div>
+<div class="quiz-actions">
+<button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+<button class="btn btn-ghost" id="quizReset">Reset</button>
+</div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<!-- ANSWERS -->
+<div class="tab-pane" id="answers">
+<div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+<div class="answer-item">
+<div class="answer-q">Q1: Which Hudi table type rewrites the entire base Parquet file on every update?</div>
+<div class="answer-correct">✅ B. Copy-on-Write (CoW)</div>
+<div class="answer-explain">Every write in CoW mode creates a new Parquet file for the affected file group. Read-Optimized and Realtime are view types, not table types. MoR appends to delta logs instead of rewriting.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q2: You need to ingest 1 million CDC events per hour with minimal write latency. Which Hudi configuration is most appropriate?</div>
+<div class="answer-correct">✅ C. MERGE_ON_READ with BUCKET index</div>
+<div class="answer-explain">MoR minimizes write latency by appending to delta logs. BUCKET index uses consistent hashing for O(1) record location — critical at high frequency where BLOOM's probabilistic lookups become a bottleneck at scale.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q3: In a Hudi incremental query, what does <code>hoodie.datasource.read.begin.instanttime</code> represent?</div>
+<div class="answer-correct">✅ B. The commit timestamp after which changed records should be returned</div>
+<div class="answer-explain">It is the commit timestamp watermark. Hudi reads the timeline and returns only records from commits that occurred after this instant, enabling efficient incremental processing without full table scans.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q4: What is the primary purpose of compaction in a MoR Hudi table?</div>
+<div class="answer-correct">✅ C. Merge delta log files into base Parquet files to improve read performance</div>
+<div class="answer-explain">Compaction merges accumulated MoR delta log files into the base Parquet files. Without it, every read must merge an ever-growing chain of logs. Compaction restores CoW-like read performance for those file groups.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q5: Which table format is best for a weekly GDPR deletion that must be readable by Presto, Trino, and Spark simultaneously?</div>
+<div class="answer-correct">✅ C. Apache Iceberg — strongest multi-engine support</div>
+<div class="answer-explain">Iceberg offers the broadest multi-engine compatibility (Presto, Trino, Spark, Flink, etc.) and the strongest schema evolution. For weekly batch deletions, all three formats support CoW writes, but Iceberg's catalog-based multi-engine access is the decisive factor.</div>
+</div>
+</div>
+<div class="tab-pane" id="interview">
+<div class="card"><span class="iq-badge basic">Basic</span><h3>What is the difference between CoW and MoR in Apache Hudi?</h3><p>CoW (Copy-on-Write) rewrites the entire Parquet file on every update — reads are fast (pure Parquet) but writes are expensive. MoR (Merge-on-Read) appends changes to small delta log files — writes are very fast but reads must merge base files with delta logs. CoW suits read-heavy analytical tables; MoR suits write-heavy CDC or streaming workloads.</p></div>
+<div class="card"><span class="iq-badge basic">Basic</span><h3>What are recordkey.field and precombine.field?</h3><p>recordkey.field is the primary key — it uniquely identifies a record for upsert. precombine.field resolves conflicts when the same key appears multiple times in a single batch; Hudi picks the record with the highest value in that field (usually a timestamp or sequence number) and discards the others.</p></div>
+<div class="card"><span class="iq-badge inter">Intermediate</span><h3>How do incremental queries work, and when would you use them?</h3><p>Incremental queries use Hudi's timeline to return only records from commits after a given begin_instanttime, without scanning the entire table. This is ideal for efficient downstream pipelines — a downstream job reads only the delta since its last run rather than reprocessing terabytes. Use cases include propagating Silver layer changes from a Bronze CDC table and CDC fanout to multiple consumers.</p></div>
+<div class="card"><span class="iq-badge adv">Advanced</span><h3>When would you choose Hudi over Delta Lake or Iceberg?</h3><p>Choose Hudi when you have high-frequency record-level upserts (CDC, IoT, event streams) and incremental consumption is central to your architecture. Hudi's native incremental query API and MoR storage make it the most efficient for write-heavy streaming-first workloads. Delta wins for Databricks-native deployments with unified streaming+batch. Iceberg wins for multi-engine environments (Trino, Flink, Snowflake) with strict schema governance. In AWS-native architectures (EMR, Glue), Hudi is often the default due to deep AWS integration.</p></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the difference between Copy-on-Write and Merge-on-Read in Apache Hudi?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Copy-on-Write (CoW)</strong> rewrites the entire base Parquet file every time a record is updated, so reads are fast but writes are expensive. <strong>Merge-on-Read (MoR)</strong> appends changes to small <code>delta log</code> files and merges them with the base file at read time, so writes are fast but reads carry a merge cost. Choose CoW for read-heavy workloads and MoR for high-frequency write or CDC workloads.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How does Hudi's incremental query feature work, and why is it useful for downstream pipelines?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>An incremental query sets <code>hoodie.datasource.query.type = incremental</code> and provides a <code>hoodie.datasource.read.begin.instanttime</code> timestamp. Hudi reads its <strong>timeline</strong> to identify all commits after that instant and returns only the affected records — not the full table. This means a downstream pipeline processing a table with one billion rows but only 50,000 daily changes reads just those 50,000 rows, eliminating expensive full table scans and making pipeline latency proportional to change volume rather than table size.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A MoR Hudi table is showing increasing read latency over several weeks despite no schema changes. What is the most likely cause and how would you fix it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The most likely cause is <strong>delta log accumulation</strong> — compaction has not been running, so every read must merge a growing number of delta log files with the base Parquet file. The fix is to schedule <strong>async compaction</strong> triggered after every 3–5 delta commits using <code>hoodie.compact.inline.max.delta.commits</code>, or to run a one-time compaction job immediately to collapse existing logs. After compaction, the Read-Optimized view will reflect the merged state and read latency will return to baseline. Going forward, monitor the <code>.hoodie/</code> timeline to confirm compaction entries appear regularly.</p></div></div></div>
+<!-- MISTAKES -->
+<div class="tab-pane" id="mistakes">
+<div class="card"><h3>❌ Using append mode for the first write</h3><p>Always use <code>mode("overwrite")</code> for the very first write to a new Hudi table. Using <code>append</code> on a non-existent path creates a corrupted state. All subsequent incremental writes use <code>mode("append")</code> with <code>operation=upsert</code>.</p></div>
+<div class="card"><h3>❌ Using upsert for initial bulk load</h3><p>The <code>upsert</code> operation requires an index lookup for every record — extremely expensive for the first full load. Use <code>bulk_insert</code> for the initial data load to bypass index checks. Switch to <code>upsert</code> for all subsequent incremental writes.</p></div>
+<div class="card"><h3>❌ Never running compaction on MoR tables</h3><p>MoR tables without compaction degrade steadily — delta logs accumulate indefinitely and every read must merge more files. Always configure inline compaction (simple workloads) or async compaction (production) with a clear trigger policy such as every 3–5 delta commits.</p></div>
+<details class="wl-more"><summary>2 more pitfalls</summary><div class="card"><h3>❌ Confusing Read-Optimized and Realtime views</h3><p>The Read-Optimized view returns data from base Parquet files only — it will not include updates from the most recent delta commits. For current data, use the Realtime (snapshot) view. Using RO for real-time dashboards will show stale values silently.</p></div><div class="card"><h3>❌ Using SIMPLE index for large tables</h3><p>SIMPLE index performs a full scan to locate records — acceptable for small tables but catastrophically slow at billions of rows. For streaming upserts at scale, use BLOOM (default, probabilistic) or BUCKET (consistent hashing, O(1) lookups) to avoid turning every write into a full table scan.</p></div></details>
+</div>
+<!-- SUMMARY -->
+<div class="tab-pane" id="summary">
+<div class="card">
+<h2>Day 4 Summary</h2>
+<ul>
+<li>Hudi was built at Uber (2016) to enable record-level upserts on HDFS/S3 for CDC pipelines</li>
+<li>CoW rewrites the full Parquet file on every update: fast reads, slow writes; use for read-heavy tables</li>
+<li>MoR appends to delta logs: fast writes, slower reads requiring merge; use for streaming CDC</li>
+<li>The .hoodie/ timeline logs every operation (commit, deltacommit, compaction, rollback)</li>
+<li>recordkey.field = primary key; precombine.field = conflict resolver within a batch</li>
+<li>Incremental queries return only records changed since a commit timestamp — no full table scan</li>
+<li>Compaction merges MoR delta logs into Parquet; run inline (simple) or async (production)</li>
+<li>Index options: BLOOM (default batch), BUCKET (streaming), HBASE (very large tables)</li>
+<li>Use bulk_insert for the initial data load; upsert for all subsequent incremental writes</li>
+<li>Hudi = high-freq upserts; Delta = unified streaming+batch; Iceberg = multi-engine governance</li>
+</ul>
+</div>
+</div>
+<!-- CHEATSHEET -->
+<div class="tab-pane" id="cheatsheet">
+<div class="grid-2">
+<div class="card">
+<h3>Basic UPSERT</h3>
+<pre>df.write.format("hudi")
+  .option("hoodie.table.name","tbl")
+  .option("hoodie.datasource.write
+    .recordkey.field","id")
+  .option("hoodie.datasource.write
+    .precombine.field","ts")
+  .option("hoodie.datasource.write
+    .operation","upsert")
+  .option("hoodie.datasource.write
+    .table.type","COPY_ON_WRITE")
+  .mode("append")
+  .save("/path/to/table")</pre>
+</div>
+<div class="card">
+<h3>Table Types</h3>
+<pre># Read-heavy workloads
+"COPY_ON_WRITE"
+
+# Write-heavy / streaming CDC
+"MERGE_ON_READ"
+
+# Initial bulk load (fastest)
+.option("hoodie.datasource.write
+  .operation","bulk_insert")</pre>
+</div>
+<div class="card">
+<h3>Incremental Query</h3>
+<pre>spark.read.format("hudi")
+  .option("hoodie.datasource
+    .query.type","incremental")
+  .option("hoodie.datasource
+    .read.begin.instanttime",
+    "20240101000000")
+  .load("/path/to/table")</pre>
+</div>
+<div class="card">
+<h3>MoR View Types</h3>
+<pre># Fast, may miss recent updates
+.option("hoodie.datasource
+  .query.type","read_optimized")
+
+# Current (base + logs merged)
+.option("hoodie.datasource
+  .query.type","snapshot")</pre>
+</div>
+<div class="card">
+<h3>Compaction Options</h3>
+<pre># Inline (blocks write)
+"hoodie.compact.inline" = "true"
+
+# Async (production default)
+"hoodie.compact.inline" = "false"
+"hoodie.compact.inline
+  .max.delta.commits" = "5"</pre>
+</div>
+<div class="card">
+<h3>Quick Decision Guide</h3>
+<pre>CoW  → BI reports, dim tables,
+        GDPR sweeps (low freq)
+
+MoR  → CDC, IoT, streaming
+        upserts (high freq)
+        + requires compaction
+
+BLOOM  → default batch
+BUCKET → streaming CDC
+HBASE  → very large tables</pre>
+</div>
+</div>
+</div>
+<!-- FLASHCARDS -->
+<div class="tab-pane" id="flashcards">
+<div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+<p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+<div class="flashcard-area">
+<div class="flashcard-wrap">
+<div id="flashcardArea"></div>
+</div>
+<div class="fc-nav">
+<button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button>
+<span class="fc-counter" id="fcCounter">1 / 10</span>
+<button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button>
+</div>
+<div class="fc-actions">
+<button class="btn btn-ghost btn-sm btn-known" id="fcKnown">✓ Known</button>
+<button class="btn btn-ghost btn-sm btn-review" id="fcReview">↻ Review Again</button>
+</div>
+</div>
+</div>
+<div class="day-nav">
+<a class="btn btn-ghost prev-btn" href="day-03.html">← Day 3: Apache Iceberg</a>
+<a class="btn btn-primary next-btn" href="day-05.html">Day 5: Medallion Architecture →</a>
+</div>
+</div>
+<script>
+window.FLASHCARD_DATA = [
+  {q:"What does Hudi stand for?", a:"Hadoop Upserts Deletes and Incrementals — created at Uber in 2016 to enable record-level upserts on HDFS/S3."},
+  {q:"How does CoW handle an update?", a:"It reads the affected file group, applies the update in memory, and writes an entirely new Parquet file. The old file is marked obsolete."},
+  {q:"How does MoR handle an update?", a:"It appends a small delta log file to the file group. The base Parquet is untouched. Merge happens lazily at read time."},
+  {q:"What is the precombine.field used for?", a:"When the same recordkey appears multiple times in a write batch, Hudi picks the record with the highest precombine value and discards duplicates."},
+  {q:"What does an incremental Hudi query return?", a:"Only records from commits that occurred after the specified begin.instanttime — not a full table scan."},
+  {q:"What is compaction in Hudi?", a:"The process of merging MoR delta log files into the base Parquet files, restoring CoW-like read performance."},
+  {q:"When should you use the BUCKET index?", a:"For high-frequency streaming upserts where BLOOM's probabilistic lookups are too slow — BUCKET uses consistent hashing for O(1) record location."},
+  {q:"What is the Read-Optimized (RO) view in MoR?", a:"A view that reads only the base Parquet files, skipping delta logs. Fast but may not include the most recent updates."},
+  {q:"Which write operation should you use for the initial bulk load?", a:"bulk_insert — it bypasses the index lookup step, making it significantly faster than upsert for the first full data load."},
+  {q:"Where is Hudi's table history stored?", a:"In the .hoodie/ directory as a timeline — a sequence of operations (commit, deltacommit, compaction, rollback) each in requested → inflight → completed states."}
+];
+</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-09';</script>
+</main>
+</body>
+</html>

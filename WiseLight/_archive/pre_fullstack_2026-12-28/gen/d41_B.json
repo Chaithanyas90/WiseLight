@@ -1,0 +1,246 @@
+{
+ "lab_brief": "On your own computer, create a folder `expense-tracker` with `index.html`, a `src` folder (`types.ts`, `store.ts`, `main.ts`) and a `tsconfig.json` with `\"strict\": true`, target and module `ES2022`, and `outDir` set to `dist`. In `index.html`, load Bootstrap from its CDN and build a `container` with one `row`: a card with the add-expense form in `col-md-4`, and a table of expenses plus a total in `col-md-8`. In `types.ts` define `Expense` and `Category`, in `store.ts` write a generic `Store<T extends { id: number }>` class that saves to `localStorage`, and in `main.ts` connect the form to the store and redraw the table. Compile with `tsc`, load `dist/main.js` with `<script type=\"module\">` through a local server, add three expenses, reload, and check that they are still there. Finish by inspecting the grid in the Elements panel, the requests in the Network waterfall, and running one Lighthouse audit.",
+ "practice": [
+  {
+   "title": "Type the expense and add up the total",
+   "text": "Define a `Category` union type (`food`, `travel`, `bills`, `fun`) and an `Expense` interface with `id`, `title`, `amount` and `category`. Create an array with three expenses: Lunch 12.5 (food), Bus 3 (travel), Internet 30 (bills). Add up the amounts with `reduce` and print the total with two decimals. Expected output: `Total: 45.50`",
+   "hint": "Start `reduce` with 0 as the second argument. Use `toFixed(2)` inside a template string.",
+   "solution_lang": "ts",
+   "solution": "type Category = \"food\" | \"travel\" | \"bills\" | \"fun\";\n\ninterface Expense {\n  id: number;\n  title: string;\n  amount: number;\n  category: Category;\n}\n\nconst expenses: Expense[] = [\n  { id: 1, title: \"Lunch\", amount: 12.5, category: \"food\" },\n  { id: 2, title: \"Bus\", amount: 3, category: \"travel\" },\n  { id: 3, title: \"Internet\", amount: 30, category: \"bills\" },\n];\n\nconst total = expenses.reduce((sum, e) => sum + e.amount, 0);\nconsole.log(`Total: ${total.toFixed(2)}`);"
+  },
+  {
+   "title": "Validate the form input",
+   "text": "Write `validate(title: string, amount: number): string[]` that returns a list of error messages. An empty or blank title gives `Title is required`. An amount that is not greater than 0 gives `Amount must be greater than 0`. Call it with an empty title and amount -5, and print the messages joined with ` | `. Then call it with `Tea` and 2 and print how many errors came back. Expected output: first line `Title is required | Amount must be greater than 0`, second line `0`.",
+   "hint": "Build an `errors` array, push a message for each broken rule, and return it. Use `title.trim()` so a title of only spaces also fails.",
+   "solution_lang": "ts",
+   "solution": "function validate(title: string, amount: number): string[] {\n  const errors: string[] = [];\n  if (title.trim() === \"\") errors.push(\"Title is required\");\n  if (!(amount > 0)) errors.push(\"Amount must be greater than 0\");\n  return errors;\n}\n\nconsole.log(validate(\"\", -5).join(\" | \"));\nconsole.log(validate(\"Tea\", 2).length);"
+  },
+  {
+   "title": "A generic store with a storage interface",
+   "text": "Write an interface `KeyValueStorage` with `getItem(key: string): string | null` and `setItem(key: string, value: string): void`. Write a `MemoryStorage` class that implements it with a `Map` (this stands in for `localStorage`, which does not exist in the try-it runner). Write a generic class `Store<T extends { id: number }>` that loads its items from storage in the constructor, and has `add`, `remove(id)` and `all()`; every change is saved as JSON. Use an `Expense` type with `id`, `title`, `amount`. Add Lunch (id 1) and Tea (id 2) to one store, remove id 1, then create a second `Store` on the same storage and print the number of items and the first title. Expected output: first line `1`, second line `Tea`.",
+   "hint": "In the constructor, call `getItem`; if the result is not `null`, set `this.items = JSON.parse(raw) as T[]`. Call a private `save()` method after every change.",
+   "solution_lang": "ts",
+   "solution": "interface KeyValueStorage {\n  getItem(key: string): string | null;\n  setItem(key: string, value: string): void;\n}\n\nclass MemoryStorage implements KeyValueStorage {\n  private data = new Map<string, string>();\n  getItem(key: string): string | null {\n    return this.data.get(key) ?? null;\n  }\n  setItem(key: string, value: string): void {\n    this.data.set(key, value);\n  }\n}\n\nclass Store<T extends { id: number }> {\n  private items: T[] = [];\n\n  constructor(private storage: KeyValueStorage, private key: string) {\n    const raw = storage.getItem(key);\n    if (raw !== null) {\n      this.items = JSON.parse(raw) as T[];\n    }\n  }\n\n  add(item: T): void {\n    this.items.push(item);\n    this.save();\n  }\n\n  remove(id: number): void {\n    this.items = this.items.filter((item) => item.id !== id);\n    this.save();\n  }\n\n  all(): T[] {\n    return [...this.items];\n  }\n\n  private save(): void {\n    this.storage.setItem(this.key, JSON.stringify(this.items));\n  }\n}\n\ninterface Expense {\n  id: number;\n  title: string;\n  amount: number;\n}\n\nconst storage = new MemoryStorage();\nconst first = new Store<Expense>(storage, \"expenses\");\nfirst.add({ id: 1, title: \"Lunch\", amount: 12.5 });\nfirst.add({ id: 2, title: \"Tea\", amount: 2 });\nfirst.remove(1);\n\nconst second = new Store<Expense>(storage, \"expenses\");\nconsole.log(second.all().length);\nconsole.log(second.all()[0].title);"
+  },
+  {
+   "title": "A generic totals-by-category helper",
+   "text": "Write a generic function `sumBy<T>(items: T[], getKey: (item: T) => string, getValue: (item: T) => number): Map<string, number>` that adds up values per key. Use it on four expenses: Lunch 12.5 food, Bus 3 travel, Snack 7.5 food, Internet 30 bills. Print one line per category in the order each category first appears, with the total to two decimals. Expected output: `food: 20.00`, then `travel: 3.00`, then `bills: 30.00`, each on its own line.",
+   "hint": "Use `totals.get(key) ?? 0` to read the running total, add the new value, and store it back with `totals.set`. A `Map` keeps insertion order.",
+   "solution_lang": "ts",
+   "solution": "interface Expense {\n  title: string;\n  amount: number;\n  category: string;\n}\n\nfunction sumBy<T>(\n  items: T[],\n  getKey: (item: T) => string,\n  getValue: (item: T) => number\n): Map<string, number> {\n  const totals = new Map<string, number>();\n  for (const item of items) {\n    const key = getKey(item);\n    totals.set(key, (totals.get(key) ?? 0) + getValue(item));\n  }\n  return totals;\n}\n\nconst expenses: Expense[] = [\n  { title: \"Lunch\", amount: 12.5, category: \"food\" },\n  { title: \"Bus\", amount: 3, category: \"travel\" },\n  { title: \"Snack\", amount: 7.5, category: \"food\" },\n  { title: \"Internet\", amount: 30, category: \"bills\" },\n];\n\nconst totals = sumBy(expenses, (e) => e.category, (e) => e.amount);\nfor (const [category, amount] of totals) {\n  console.log(`${category}: ${amount.toFixed(2)}`);\n}"
+  }
+ ],
+ "assignments": [
+  {
+   "title": "A1: Requirements and Bootstrap layout",
+   "text": "Write a one-page requirements list for your Expense Tracker: three user stories (for example, \"I can add an expense with a title, amount, category and date\"), the data each expense holds, and what is out of scope for Part 1. Then build `index.html` with Bootstrap only, with no TypeScript yet: a navbar, a `container`, a `row` with the form card in `col-md-4` and a table with a total row in `col-md-8`. Open the Elements panel, shrink the window and note at which width the two columns stack. Label every form field and commit your work to Git."
+  },
+  {
+   "title": "A2: Typed core logic in modules",
+   "text": "Create `types.ts` (with `Category`, `Expense` and a `NewExpense` type that leaves out `id`), `store.ts` (a generic `Store<T extends { id: number }>` that works with any object that has the `KeyValueStorage` shape, so it can use `localStorage` or a memory fake) and `calc.ts` (functions for the total, totals per category and the biggest expense). Export and import them with ES modules, and compile with `strict: true` and no errors. Write a `validateExpense(input: unknown): input is Expense` type guard and use it when loading from storage so that broken data is dropped instead of crashing. Test everything in the try-it runner with a memory storage and print your results."
+  },
+  {
+   "title": "A3: Working prototype, measured with DevTools",
+   "text": "Connect the core logic to your Bootstrap page: submitting the form validates the input, adds the expense, saves it to `localStorage` and redraws the table and total; a delete button on each row removes it. Add a category filter select and show the per-category totals. Reload the page to prove that the data stays. Then measure: read the Network waterfall to see which file loads first and how long Bootstrap takes, record a short Performance trace while adding 50 expenses, and run Lighthouse. Fix at least two findings (for example a missing label or a missing meta description), run Lighthouse again and write down the before and after scores."
+  }
+ ],
+ "quiz": [
+  {
+   "q": "Why should you check data read from `localStorage` before trusting it as an `Expense[]`?",
+   "options": [
+    "`JSON.parse` returns an untyped result, and the stored text may be old, edited or broken",
+    "`localStorage` always converts numbers to strings so nothing can be trusted",
+    "TypeScript refuses to compile any code that calls `JSON.parse`",
+    "Bootstrap changes the stored data when the page loads"
+   ],
+   "correct": 0,
+   "short": "Validate stored data",
+   "explain": "`JSON.parse` gives back `any`, so the compiler cannot protect you from wrong shapes. A type guard or a validation step at this boundary keeps bad data out of the rest of the app."
+  },
+  {
+   "q": "Which Bootstrap markup puts the form on the left (one third) and the list on the right (two thirds) from medium screens upward?",
+   "options": [
+    "A `row` holding `col-md-8` for the form and `col-md-4` for the list",
+    "A `container` holding `col-4` and `col-8` directly, without a `row`",
+    "A `row` holding `col-md-4` for the form and `col-md-8` for the list",
+    "A `row` holding `col-sm-12` twice"
+   ],
+   "correct": 2,
+   "short": "Bootstrap two-column layout",
+   "explain": "Bootstrap uses 12 columns, so 4 plus 8 fills the row, and the `md` part means the columns sit side by side from medium screens up. Below that width they stack."
+  },
+  {
+   "q": "Which Lighthouse category would warn you about a form input with no label?",
+   "options": [
+    "Performance",
+    "SEO only",
+    "Best Practices only",
+    "Accessibility"
+   ],
+   "correct": 3,
+   "short": "Lighthouse accessibility check",
+   "explain": "Missing labels stop screen readers from announcing what a field is for, and the Accessibility audit checks for this. Fix it with a `label` linked to the input by `for` and `id`."
+  },
+  {
+   "q": "What does the Network waterfall show you for your Expense Tracker?",
+   "options": [
+    "The values stored in `localStorage`",
+    "When each file (HTML, Bootstrap CSS, your JavaScript) was requested and how long it took",
+    "Which TypeScript types are unused",
+    "The nesting of the Bootstrap grid classes"
+   ],
+   "correct": 1,
+   "short": "Reading the waterfall",
+   "explain": "Each request appears as a bar on a time line, so you can see what loads first and what slows the page down. The Application panel shows `localStorage`, and the Elements panel shows the grid."
+  },
+  {
+   "q": "Why write the store as `Store<T extends { id: number }>` instead of `Store<T>`?",
+   "options": [
+    "So the store can only hold numbers",
+    "So the class compiles to a smaller file",
+    "So the store can safely use `item.id` in `remove` for any type T you give it",
+    "So `localStorage` accepts the data"
+   ],
+   "correct": 2,
+   "short": "Why constrain the generic",
+   "explain": "A constraint tells the compiler that every T has an `id` of type number, so `item.id` is allowed. Without it, TypeScript reports an error because T could be anything."
+  }
+ ],
+ "interview": [
+  {
+   "level": "basic",
+   "q": "Why do you write requirements before you start coding a project like the Expense Tracker?",
+   "a": "Requirements say what the app must do and what it will not do, so you build the right thing and avoid endless extra features. They turn a vague idea into small tasks you can finish and check. For the Expense Tracker they tell you which data each expense needs, which screens exist and what counts as done. They also make it easier to design the types first, because the data shape comes straight from the list."
+  },
+  {
+   "level": "inter",
+   "q": "Why would you give your generic `Store` a small storage interface instead of calling `localStorage` directly?",
+   "a": "The interface describes only what the store needs: `getItem` and `setItem`. In the browser you pass `localStorage`, and in tests or in a runner without a DOM you pass a memory version, so the same code works in both places. This is called loose coupling, and it makes the logic easy to test. It also leaves room to change to another storage later without touching the store."
+  },
+  {
+   "level": "adv",
+   "q": "How do you keep a typed app safe when the data in `localStorage` was saved by an older version of the app?",
+   "a": "Treat storage as untrusted input. Parse it as `unknown`, check each item with a type guard such as `isExpense(value: unknown): value is Expense`, and drop or repair items that fail. Wrap `JSON.parse` in `try/catch` because the text itself can be broken. Store a version number with the data, so you can run a small migration when the shape changes, for example adding a default category. This keeps the compile-time types honest at the one place where the compiler cannot see."
+  }
+ ],
+ "mistakes": [
+  {
+   "title": "Casting `JSON.parse` results without checking",
+   "text": "Writing `JSON.parse(raw) as Expense[]` silences the compiler, but it does not check anything at run time. If the stored text is old or edited, the app crashes later in a confusing place. Parse into `unknown`, validate with a type guard, and handle failures with `try/catch`."
+  },
+  {
+   "title": "Forgetting the `row` around Bootstrap columns",
+   "text": "Putting `col-md-4` directly inside a `container` makes the columns lose their spacing and they may not line up. This happens because the grid expects the order container, row, columns. Always add a `div` with class `row` between them, then check it in the Elements panel."
+  },
+  {
+   "title": "Storing amounts as strings from the form",
+   "text": "Form inputs always give text, so `input.value` is a string even for a number field. If you save it unchanged, totals turn into text joins such as `\"12.5\" + \"3\"` giving `12.53`. Convert with `Number(input.value)`, check it with `Number.isNaN`, and only then build the `Expense`."
+  },
+  {
+   "title": "Using `any` to make errors go away in strict mode",
+   "text": "When the compiler complains, it is tempting to type something as `any`. That switches off the checks you turned on `strict` for, and bugs come back as run-time errors. Fix the real cause instead: add a type, narrow with a check, or use `unknown` and validate."
+  }
+ ],
+ "summary": [
+  "A capstone starts with requirements: user stories, the data each expense holds and what is out of scope.",
+  "The data types (`Category`, `Expense`) come first, because the rest of the code is built around them.",
+  "Bootstrap's `container`, `row` and `col-md-*` classes give a two-column layout that stacks on small screens.",
+  "A generic `Store<T extends { id: number }>` can keep any list of items with ids and save it as JSON.",
+  "A small storage interface lets the same store work with `localStorage` in the browser and a memory fake in tests.",
+  "Data from `localStorage` and from forms is untrusted, so validate it with type guards and convert strings to numbers.",
+  "Splitting code into modules (`types.ts`, `store.ts`, `calc.ts`, `main.ts`) keeps each file small and testable.",
+  "The Elements panel, the Network waterfall, Performance and Lighthouse show how your prototype really behaves."
+ ],
+ "tomorrow": "In Day 42 you finish the Expense Tracker in Part 2 by polishing the features, testing the prototype and wrapping up the whole foundation phase.",
+ "cheatsheet": [
+  {
+   "syntax": "type Category = \"food\" | \"bills\"",
+   "desc": "A union of fixed strings, good for a category list.",
+   "example": "const c: Category = \"food\";"
+  },
+  {
+   "syntax": "interface Expense { ... }",
+   "desc": "Describes the shape of one expense object.",
+   "example": "interface Expense { id: number; title: string; amount: number }"
+  },
+  {
+   "syntax": "class Store<T extends { id: number }>",
+   "desc": "A generic class that accepts only types with a numeric id.",
+   "example": "const s = new Store<Expense>(storage, \"expenses\");"
+  },
+  {
+   "syntax": "JSON.stringify(items)",
+   "desc": "Turns the list into text so it can be saved.",
+   "example": "storage.setItem(\"expenses\", JSON.stringify(items));"
+  },
+  {
+   "syntax": "JSON.parse(text)",
+   "desc": "Turns saved text back into data; the result is untyped, so check it.",
+   "example": "const data: unknown = JSON.parse(raw);"
+  },
+  {
+   "syntax": "value is Expense",
+   "desc": "A type guard return type that narrows an unknown value.",
+   "example": "function isExpense(v: unknown): v is Expense { ... }"
+  },
+  {
+   "syntax": "amount.toFixed(2)",
+   "desc": "Formats a number with two decimals as text.",
+   "example": "(45.5).toFixed(2) // \"45.50\""
+  },
+  {
+   "syntax": "items.reduce((sum, e) => sum + e.amount, 0)",
+   "desc": "Adds up one field across a list.",
+   "example": "const total = expenses.reduce((s, e) => s + e.amount, 0);"
+  },
+  {
+   "syntax": "export / import",
+   "desc": "Shares code between module files.",
+   "example": "import { Store } from \"./store\";"
+  },
+  {
+   "syntax": "row + col-md-4 / col-md-8",
+   "desc": "Bootstrap grid: side by side from medium screens, stacked below.",
+   "example": "<div class=\"row\"><div class=\"col-md-4\">...</div></div>"
+  },
+  {
+   "syntax": "\"strict\": true",
+   "desc": "Turns on all strict type checks in `tsconfig.json`.",
+   "example": "{ \"compilerOptions\": { \"strict\": true } }"
+  }
+ ],
+ "flashcards": [
+  {
+   "q": "What are user stories in a requirements list?",
+   "a": "Short sentences that say what a user can do, such as \"I can add an expense with a category\"."
+  },
+  {
+   "q": "Why is `JSON.parse(raw) as Expense[]` risky?",
+   "a": "It is only a promise to the compiler. Nothing is checked at run time, so wrong data can still get in."
+  },
+  {
+   "q": "What does `T extends { id: number }` do?",
+   "a": "It limits the generic type to objects that have a numeric `id`, so the code can use `item.id` safely."
+  },
+  {
+   "q": "Why pass a storage interface into the store?",
+   "a": "So the store works with `localStorage` in the browser and with a memory fake in tests."
+  },
+  {
+   "q": "Which Bootstrap structure must a column sit in?",
+   "a": "A `row`, which sits inside a `container`."
+  },
+  {
+   "q": "Which DevTools panel shows the Bootstrap grid classes on your elements?",
+   "a": "The Elements panel."
+  },
+  {
+   "q": "What does the Network waterfall tell you?",
+   "a": "When each file was requested and how long it took to load."
+  },
+  {
+   "q": "What does Lighthouse give you?",
+   "a": "Scores and advice for Performance, Accessibility, Best Practices and SEO."
+  }
+ ]
+}

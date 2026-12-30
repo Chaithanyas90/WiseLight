@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 21 Day 5 — Flink SQL &amp; Table API with Kafka | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=3" rel="stylesheet"/>
+<link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 21 — Stream Processing: Apache Flink</a><span class="sep">›</span><span class="current">Day 5</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-05" data-phase="cde-flink" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 5 of 6</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Flink SQL &amp; Table API with Kafka</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Dynamic tables, CREATE TABLE with the Kafka connector, upsert-kafka, joins, Top-N and the SQL client</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">You have raw Kafka events flowing in, but your analysts want to query them with SQL and get live, updating results — not a static snapshot. This lesson shows you how Flink SQL turns those streams into queryable tables and writes the results back to Kafka automatically.</p><p class="wl-bigidea"><strong>Big idea:</strong> Flink SQL lets you query a stream exactly like a database table, continuously.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Explain dynamic tables and continuous queries</strong>Understanding this model helps you predict what kind of output a SQL query will produce on a stream.</div></div>
+<div class="obj-item"><span class="obj-icon">📋</span><div class="obj-text"><strong>Declare Kafka-backed tables with watermarks</strong>DDL declarations let you attach SQL semantics to a Kafka topic without writing Java or Python connector code.</div></div>
+<div class="obj-item"><span class="obj-icon">🔗</span><div class="obj-text"><strong>Choose the right join type for streaming data</strong>Picking the wrong join can cause unbounded state growth, so knowing the options protects your jobs in production.</div></div>
+<div class="obj-item"><span class="obj-icon">🐍</span><div class="obj-text"><strong>Mix Table API and DataStream in Python</strong>The Table API lets Python engineers use the same Flink engine with a fluent, code-first style instead of raw SQL strings.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🔄 Streams as Dynamic Tables</div>
+<p>A dynamic table is a Flink SQL table whose rows change continuously as new stream events arrive, unlike a static database table.</p>
+<ul class="wl-points"><li><strong>Dynamic table</strong>: every new Kafka message acts like a new row being inserted into the table.</li><li><strong>Continuous query</strong>: runs permanently on a dynamic table and produces another dynamic table as output.</li><li><strong>Append stream</strong>: output contains new rows only, produced by queries that never update past results.</li><li><strong>Changelog</strong>: output contains insert, update-before, update-after, and delete messages when rows change.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a live sports scoreboard: the scores table always exists but numbers keep changing. The analogy stops working because a real database table is passive — you query it when you choose, while a dynamic table pushes new results to you automatically.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📋 Declaring Kafka Tables in DDL</div>
+<p>You connect Flink SQL to a Kafka topic using a CREATE TABLE statement with a WITH clause that names the connector, topic, and format.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE TABLE table_name (
+  column_name  column_type,
+  event_ts     TIMESTAMP(3),          -- event-time column
+  WATERMARK FOR event_ts AS event_ts - INTERVAL '5' SECOND
+) WITH (
+  'connector'          = 'kafka',
+  'topic'              = 'topic_name',
+  'properties.bootstrap.servers' = 'broker_host:9092',
+  'properties.group.id'          = 'consumer_group',
+  'scan.startup.mode'  = 'earliest-offset', -- or 'latest-offset'
+  'format'             = 'json'
+);</pre></div>
+<ul class="wl-points"><li><strong>'connector' = 'kafka'</strong>: tells Flink which plugin to use for reading or writing the topic.</li><li><strong>WATERMARK clause</strong>: defines the event-time column and how many seconds of late arrivals Flink tolerates.</li><li><strong>TIMESTAMP(3)</strong>: required type for the event-time column; stores millisecond precision.</li><li><strong>'scan.startup.mode'</strong>: controls where Flink starts reading, e.g. <code>'earliest-offset'</code> or <code>'latest-offset'</code>.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Without a WATERMARK clause, event-time windows will never fire. Always include it when your query uses time-based grouping.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📤 Aggregations and the Upsert Connector</div>
+<p>Non-windowed aggregations produce a changelog that a plain Kafka sink cannot accept, so Flink provides the upsert-kafka connector for updating results.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE TABLE sink_table (
+  key_column   key_type,
+  metric_column metric_type,
+  PRIMARY KEY (key_column) NOT ENFORCED  -- required for upsert-kafka
+) WITH (
+  'connector' = 'upsert-kafka',
+  'topic'     = 'sink_topic',
+  'properties.bootstrap.servers' = 'broker_host:9092',
+  'key.format'   = 'json',
+  'value.format' = 'json'
+);</pre></div>
+<ul class="wl-points"><li><strong>Non-windowed aggregation</strong>: <code>GROUP BY store_id</code> emits update-before and update-after messages for every change.</li><li><strong>Plain kafka sink</strong>: accepts appends only; it rejects update and delete changelog messages.</li><li><strong>upsert-kafka connector</strong>: writes each result row keyed by the declared PRIMARY KEY, acting like a key-value upsert.</li><li><strong>PRIMARY KEY … NOT ENFORCED</strong>: required declaration in the sink DDL when using <code>upsert-kafka</code>.</li><li><strong>Windowed aggregation</strong>: TUMBLE, HOP, or SESSION windows produce append-only results, so a plain <code>kafka</code> sink works fine.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Aggregation type</th><th>Output kind</th><th>Correct sink connector</th></tr><tr><td>Non-windowed <code>GROUP BY</code></td><td>Changelog (upsert)</td><td><code>upsert-kafka</code></td></tr><tr><td>Windowed <code>TUMBLE / HOP / SESSION</code></td><td>Append-only</td><td><code>kafka</code></td></tr></table></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔗 Four Join Types for Streaming</div>
+<p>Flink SQL supports four join patterns, each with different rules about how much state is kept and how long results are valid.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Interval join: match events within a bounded time range
+SELECT o.order_id, p.payment_id
+FROM orders AS o, payments AS p
+WHERE o.order_id = p.order_id
+  AND p.pay_ts BETWEEN o.order_ts AND o.order_ts + INTERVAL '1' HOUR;
+
+-- Temporal join: look up the version valid at event time
+SELECT o.order_id, r.rate
+FROM orders AS o
+JOIN exchange_rates FOR SYSTEM_TIME AS OF o.order_ts AS r
+  ON o.currency = r.currency;</pre></div>
+<ul class="wl-points"><li><strong>Regular join</strong>: keeps both sides in state forever; always set <code>table.exec.state.ttl</code> to avoid out-of-memory errors.</li><li><strong>Interval join</strong>: matches two event streams whose timestamps fall within a bounded range; state is discarded automatically after the interval.</li><li><strong>Temporal join</strong>: uses <code>FOR SYSTEM_TIME AS OF</code> to look up the version of a slowly-changing table valid at the event's timestamp.</li><li><strong>Lookup join</strong>: queries an external system such as MySQL or Redis per record, with optional caching to reduce load.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Join type</th><th>State bound</th><th>Typical use case</th></tr><tr><td>Regular</td><td>Unbounded (needs TTL)</td><td>Small, stable reference data</td></tr><tr><td>Interval</td><td>Bounded by time range</td><td>Order matched with payment within 1 hour</td></tr><tr><td>Temporal</td><td>Bounded by versioned table</td><td>Exchange rate at order time</td></tr><tr><td>Lookup</td><td>Optional cache only</td><td>Enrich with MySQL or Redis data</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Interval and temporal joins are preferred in production because they bound the state Flink must keep, making jobs predictable and stable over time.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🐍 Table API and Mixing with DataStream</div>
+<p>The Table API is a fluent Python method-chaining interface that compiles to the same query plan as Flink SQL, letting you mix both styles in one job.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyflink.table import EnvironmentSettings, TableEnvironment
+from pyflink.table.expressions import col
+
+t_env = TableEnvironment.create(EnvironmentSettings.in_streaming_mode())
+
+# Table API style
+result_table = (
+    t_env.from_path('source_table')
+         .filter(col('amount') &gt; 100)   # filter rows
+         .select(col('store_id'), col('amount'))  # project columns
+)
+
+# Convert DataStream -&gt; Table
+table = t_env.from_data_stream(data_stream)
+
+# Convert Table -&gt; DataStream (changelog)
+ds_out = t_env.to_changelog_stream(result_table)</pre></div>
+<ul class="wl-points"><li><strong>Table API</strong>: uses method chaining like <code>.filter(col('amount') &gt; 100).select(...)</code> instead of a SQL string.</li><li><strong>Same query plan</strong>: SQL and Table API both compile to identical Flink execution plans; choose whichever is clearer.</li><li><strong>from_data_stream</strong>: converts a DataStream into a Table so you can apply SQL or Table API operations on it.</li><li><strong>to_changelog_stream</strong>: converts a Table back into a DataStream for further low-level processing such as custom state or timers.</li><li><strong>Mixed pipelines</strong>: use SQL for straightforward aggregations and DataStream API where you need fine-grained control in the same job.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>You do not have to choose one style for the whole job. Mix SQL and DataStream API freely: convert between them with <code>from_data_stream</code> and <code>to_changelog_stream</code>.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Dynamic table</dt><dd>A table whose rows change continuously as stream events arrive, rather than holding a fixed snapshot.</dd><dt>Continuous query</dt><dd>A SQL query that runs permanently on a dynamic table and emits updated results as new data arrives.</dd><dt>Changelog</dt><dd>A stream of insert, update-before, update-after, and delete messages that describe how a table's rows change over time.</dd><dt>Watermark</dt><dd>A progress marker in event time that tells Flink how long to wait for late-arriving events before closing a window.</dd><dt>upsert-kafka connector</dt><dd>A Flink sink that writes changelog results to Kafka keyed by a primary key, so consumers always see the latest value.</dd><dt>Interval join</dt><dd>A streaming join that matches events from two streams only when their timestamps fall within a specified time range.</dd><dt>Temporal join</dt><dd>A join that looks up the version of a slowly-changing table that was valid at the exact event timestamp, using FOR SYSTEM_TIME AS OF.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg07f39et dg07f39ed" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg07f39et">Stream to Upsert Kafka Flow</title><desc id="dg07f39ed">A Kafka topic is declared as a dynamic table; a continuous GROUP BY query produces a changelog that upsert-kafka writes back to Kafka keyed by store.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Kafka: orders</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">raw events, append</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">stream</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">TABLE orders</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">dynamic table +</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">watermark</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">GROUP BY store</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">continuous query →</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">changelog</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">upsert-kafka</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">keyed by store_id</text></g></svg><figcaption><strong>Stream to Upsert Kafka Flow.</strong> A Kafka topic is declared as a dynamic table; a continuous GROUP BY query produces a changelog that upsert-kafka writes back to Kafka keyed by store.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Continuous query</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">Kafka topic orders ──► TABLE orders (dynamic, append)
+                         │ SELECT store_id, COUNT(*) GROUP BY store_id
+                         ▼
+               TABLE store_counts (dynamic, updating)
+                         │ +I(s1,1) -U(s1,1) +U(s1,2) ...
+                         ▼
+        upsert-kafka topic store_counts (key = store_id)</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does a non-windowed GROUP BY in Flink SQL require the upsert-kafka connector instead of the plain kafka connector?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>A non-windowed aggregation produces an updating changelog — it emits update-before and update-after messages whenever a group's value changes. The plain kafka connector only accepts append messages and will reject updates. The upsert-kafka connector is designed for changelogs: it writes each result keyed by the primary key so consumers always read the latest value.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to declare a Kafka topic as a SQL table with event-time watermarks and how to write a live aggregation result to a second Kafka topic using upsert-kafka. It is the foundation for any SQL-based streaming pipeline.</p><ol class="wl-steps"><li>CREATE TABLE orders maps the Kafka topic to a SQL schema; the WATERMARK clause enables event-time processing with 5-second lateness tolerance.</li><li>CREATE TABLE store_revenue uses the upsert-kafka connector with a PRIMARY KEY so Flink can write changelog updates keyed by store_id.</li><li>INSERT INTO store_revenue ... SELECT runs a continuous non-windowed aggregation; every new order updates the running SUM for its store.</li><li>Flink emits update-before and update-after changelog messages to the upsert-kafka topic, keeping the latest revenue per store visible to consumers.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · kafka_tables.sql</span></div><pre><code>CREATE TABLE orders (
+  order_id    STRING,
+  store_id    STRING,
+  amount      DECIMAL(10,2),
+  event_ts    TIMESTAMP(3),
+  WATERMARK FOR event_ts AS event_ts - INTERVAL '5' SECOND
+) WITH (
+  'connector' = 'kafka',
+  'topic' = 'orders',
+  'properties.bootstrap.servers' = 'kafka:9092',
+  'properties.group.id' = 'flink-sql',
+  'scan.startup.mode' = 'earliest-offset',
+  'format' = 'json'
+);
+
+CREATE TABLE store_revenue (
+  store_id STRING, revenue DECIMAL(18,2),
+  PRIMARY KEY (store_id) NOT ENFORCED
+) WITH ('connector' = 'upsert-kafka', 'topic' = 'store_revenue',
+        'properties.bootstrap.servers' = 'kafka:9092',
+        'key.format' = 'json', 'value.format' = 'json');
+
+INSERT INTO store_revenue
+SELECT store_id, SUM(amount) FROM orders GROUP BY store_id;</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates two advanced query patterns — an interval join for matching related events within a time window, and a Top-N query using a window TVF to rank products by sales each minute.</p><ol class="wl-steps"><li>The interval join matches each order with a payment whose paid_ts falls within one hour after the order's event_ts; rows outside that range are never joined, bounding state.</li><li>The Top-N query first applies TUMBLE to bucket orders into one-minute windows and sums sales per product per window.</li><li>ROW_NUMBER() OVER (PARTITION BY window_start ORDER BY sales DESC) assigns a rank within each minute's window.</li><li>The outer WHERE rn &lt;= 3 filters to only the top three products, producing an append-only result per closed window.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · joins_topn.sql</span></div><pre><code>-- Interval join: payments within 1 hour of the order
+SELECT o.order_id, o.amount, p.paid_ts
+FROM orders o JOIN payments p
+  ON o.order_id = p.order_id
+ AND p.paid_ts BETWEEN o.event_ts AND o.event_ts + INTERVAL '1' HOUR;
+
+-- Top 3 products per minute
+SELECT * FROM (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY window_start ORDER BY sales DESC) AS rn
+  FROM (SELECT window_start, product_id, SUM(amount) AS sales
+        FROM TABLE(TUMBLE(TABLE orders, DESCRIPTOR(event_ts), INTERVAL '1' MINUTE))
+        GROUP BY window_start, window_end, product_id))
+WHERE rn &lt;= 3;</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to use the PyFlink Table API to apply programmatic filters and projections on a Kafka-backed table, and how SQL DDL and the Table API share the same environment.</p><ol class="wl-steps"><li>TableEnvironment.create(EnvironmentSettings.in_streaming_mode()) sets up a streaming execution context in Python.</li><li>execute_sql reads and runs the first CREATE TABLE statement from the SQL file, registering the orders table in the catalog.</li><li>t_env.from_path('orders') returns a Table object; .filter() and .select() apply transformations using the fluent Table API.</li><li>result.execute().print() triggers the query and prints matching rows to the console, useful for local testing.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · table_api.py</span></div><pre><code>from pyflink.table import EnvironmentSettings, TableEnvironment
+from pyflink.table.expressions import col
+
+t_env = TableEnvironment.create(EnvironmentSettings.in_streaming_mode())
+t_env.execute_sql(open("kafka_tables.sql").read().split(";")[0])   # CREATE TABLE orders
+result = (t_env.from_path("orders")
+          .filter(col("amount") &gt; 100)
+          .select(col("order_id"), col("store_id"), col("amount")))
+result.execute().print()</code></pre></div><h3 class="mt-16">Try it in your browser — Flink SQL Continuous Aggregation with Kafka Tables</h3><p>This console models Flink SQL's upsert/changelog pattern — a running GROUP BY that updates a result table each time a new event arrives. This console uses standard SQLite SQL to show the same idea; in real Flink the source and sink are live Kafka topics.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE orders (
+  order_id TEXT,
+  store_id TEXT,
+  amount   REAL,
+  event_ts TEXT
+);
+INSERT INTO orders VALUES
+  ('ORD-001','S1', 45.00,'2024-06-01 09:00:00'),
+  ('ORD-002','S2',120.50,'2024-06-01 09:00:15'),
+  ('ORD-003','S1', 88.75,'2024-06-01 09:00:30'),
+  ('ORD-004','S3', 30.00,'2024-06-01 09:00:45'),
+  ('ORD-005','S2', 55.20,'2024-06-01 09:01:00'),
+  ('ORD-006','S1',200.00,'2024-06-01 09:01:15'),
+  ('ORD-007','S3', 77.40,'2024-06-01 09:01:30'),
+  ('ORD-008','S2', 15.00,'2024-06-01 09:01:45'),
+  ('ORD-009','S1', 62.30,'2024-06-01 09:02:00'),
+  ('ORD-010','S3',140.00,'2024-06-01 09:02:15');
+
+CREATE TABLE store_revenue (
+  store_id TEXT PRIMARY KEY,
+  revenue  REAL
+);" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- Show every raw order event, like reading from a Kafka topic
+SELECT order_id, store_id, amount, event_ts
+FROM orders
+ORDER BY event_ts;
+
+-- Compute running total revenue per store (models Flink GROUP BY store_id)
+SELECT store_id,
+       SUM(amount)   AS total_revenue,
+       COUNT(*)      AS order_count,
+       MIN(event_ts) AS first_event,
+       MAX(event_ts) AS last_event
+FROM orders
+GROUP BY store_id
+ORDER BY total_revenue DESC;
+
+-- Upsert results into store_revenue (models writing to an upsert-kafka sink)
+INSERT OR REPLACE INTO store_revenue (store_id, revenue)
+SELECT store_id, SUM(amount)
+FROM orders
+GROUP BY store_id;
+
+-- Read the store_revenue table — this is what the downstream upsert-kafka topic holds
+SELECT store_id,
+       ROUND(revenue, 2) AS revenue
+FROM store_revenue
+ORDER BY store_id;
+
+-- Rank stores by revenue using a subquery (mirrors Flink ROW_NUMBER window ranking)
+SELECT rank_pos, store_id, revenue
+FROM (
+  SELECT store_id,
+         ROUND(revenue, 2) AS revenue,
+         ROW_NUMBER() OVER (ORDER BY revenue DESC) AS rank_pos
+  FROM store_revenue
+)
+WHERE rank_pos &lt;= 3;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a new order for store S2 with INSERT INTO orders and re-run the upsert to see the revenue update</li><li>Filter the GROUP BY query to only include orders where amount &gt; 50 and compare the totals</li><li>Create a VIEW called top_stores that always returns the top-ranked store by revenue, then SELECT from it</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: SQL client</div><p>Start ./bin/sql-client.sh, create the orders table and run SELECT * FROM orders.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Windowed revenue</div><p>Write a TUMBLE query for revenue per store per 5 minutes.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Upsert output</div><p>Write a non-windowed aggregate to an upsert-kafka topic and inspect the keyed messages.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Interval join</div><p>Join orders and payments within 30 minutes and list unpaid orders.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Temporal join</div><p>Enrich orders with the currency rate valid at event time using a versioned rates table.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: SQL vs DataStream</div><p>For three requirements (dedup, fraud rule with timers, windowed KPI), choose SQL or DataStream and justify.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Regular joins without state TTL</div><p>Unbounded joins keep all rows forever; set table.exec.state.ttl or use interval/temporal joins.</p></div><div class="card mb-12"><div class="card-title">Writing updates to an append-only sink</div><p>A plain kafka sink rejects update changelogs; use upsert-kafka or a windowed query.</p></div><div class="card mb-12"><div class="card-title">No watermark in DDL</div><p>Without a WATERMARK clause, event-time windows never fire.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">A non-windowed GROUP BY in streaming SQL produces:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Append-only results</div><div class="quiz-opt" data-correct="true">B) An updating changelog</div><div class="quiz-opt" data-correct="false">C) No output</div><div class="quiz-opt" data-correct="false">D) Batch output only</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Which connector writes changelogs keyed by primary key?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) kafka</div><div class="quiz-opt" data-correct="true">B) upsert-kafka</div><div class="quiz-opt" data-correct="false">C) filesystem</div><div class="quiz-opt" data-correct="false">D) print</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">How do you declare event time in DDL?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) PRIMARY KEY</div><div class="quiz-opt" data-correct="true">B) WATERMARK FOR ts AS ...</div><div class="quiz-opt" data-correct="false">C) PARTITIONED BY</div><div class="quiz-opt" data-correct="false">D) COMMENT</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">An interval join requires:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) No time condition</div><div class="quiz-opt" data-correct="true">B) A time-bounded condition between both sides</div><div class="quiz-opt" data-correct="false">C) A lookup database</div><div class="quiz-opt" data-correct="false">D) Batch mode</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">A temporal join uses:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) FOR SYSTEM_TIME AS OF</div><div class="quiz-opt" data-correct="false">B) LATERAL FLATTEN</div><div class="quiz-opt" data-correct="false">C) QUALIFY</div><div class="quiz-opt" data-correct="false">D) MERGE</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: A non-windowed GROUP BY in streaming SQL produces:</div><div class="answer-correct">B) An updating changelog</div><p>Each new row can update a previous result.</p><div class="answer-explain">A non-windowed GROUP BY must revise its output every time a new row changes a group's aggregate, so Flink emits update-before and update-after changelog messages — not a fixed append. Option A (append-only) would only be correct for windowed aggregations, where each window closes exactly once.</div></div><div class="answer-item"><div class="answer-q">Q2: Which connector writes changelogs keyed by primary key?</div><div class="answer-correct">B) upsert-kafka</div><p>upsert-kafka interprets updates as keyed upserts.</p><div class="answer-explain">The upsert-kafka connector is specifically designed to write changelog streams keyed by a declared PRIMARY KEY, so downstream consumers always see the latest value per key. The plain kafka connector (option A) only accepts append-only streams and will fail if the query produces updates.</div></div><div class="answer-item"><div class="answer-q">Q3: How do you declare event time in DDL?</div><div class="answer-correct">B) WATERMARK FOR ts AS ...</div><p>The WATERMARK clause defines the event-time attribute.</p><div class="answer-explain">The WATERMARK FOR ts AS ... clause in the CREATE TABLE DDL is how you designate an event-time column and set the lateness tolerance. PRIMARY KEY (option A) is for upsert sinks and has nothing to do with time; PARTITIONED BY is a storage concept, not a time concept.</div></div><div class="answer-item"><div class="answer-q">Q4: An interval join requires:</div><div class="answer-correct">B) A time-bounded condition between both sides</div><p>The bounded range lets Flink expire state.</p><div class="answer-explain">An interval join requires a time-bounded condition that constrains how far apart the timestamps of the two sides can be — for example, payment within one hour of the order. Without this condition (option A), Flink would have to keep both sides in state indefinitely, which is the behaviour of a regular join.</div></div><div class="answer-item"><div class="answer-q">Q5: A temporal join uses:</div><div class="answer-correct">A) FOR SYSTEM_TIME AS OF</div><p>It joins with the version valid at the event time.</p><div class="answer-explain">FOR SYSTEM_TIME AS OF is the SQL syntax that tells Flink to look up the version of a versioned table that was valid at the event's timestamp, which is the definition of a temporal join. LATERAL FLATTEN (option B) is a Snowflake/array-unnesting construct unrelated to Flink temporal joins.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is a dynamic table?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A table that changes over time as the stream arrives; continuous queries over it produce other dynamic tables.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Append vs changelog streams?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Append streams only insert rows; changelog streams include updates and deletes and need sinks that support them, such as upsert-kafka or JDBC upserts.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How do you keep SQL join state bounded?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Prefer interval, temporal or lookup joins, set state TTL for regular joins, and use windowed joins where business logic allows.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Streams are dynamic tables; queries run continuously</li><li class="obj-item">Kafka tables are declared with DDL and a watermark</li><li class="obj-item">Non-windowed aggregates emit updates</li><li class="obj-item">upsert-kafka writes keyed changelogs</li><li class="obj-item">Interval, temporal and lookup joins bound state</li><li class="obj-item">Table API and SQL share one engine</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>CREATE TABLE ... WITH ('connector'='kafka')</code></td><td>Kafka source/sink table</td></tr><tr><td><code>WATERMARK FOR ts AS ts - INTERVAL '5' SECOND</code></td><td>Event time</td></tr><tr><td><code>'connector'='upsert-kafka'</code></td><td>Changelog sink</td></tr><tr><td><code>TUMBLE/HOP/CUMULATE TVF</code></td><td>Windowing</td></tr><tr><td><code>FOR SYSTEM_TIME AS OF o.ts</code></td><td>Temporal join</td></tr><tr><td><code>SET 'table.exec.state.ttl'='1 h'</code></td><td>Bound state</td></tr><tr><td><code>./bin/sql-client.sh</code></td><td>Interactive SQL</td></tr><tr><td><code>EXPLAIN PLAN FOR ...</code></td><td>Inspect plan</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4</a><a class="btn btn-primary next-btn" href="day-06.html">Day 6 — Mini Project: Real-time Aggregation Kafka → Flink → Sink →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "What is a continuous query?", "a": "A query that runs forever and updates its result as input changes."}, {"q": "Changelog row kinds?", "a": "+I, -U, +U, -D."}, {"q": "Why PRIMARY KEY NOT ENFORCED?", "a": "Flink uses it for upserts but does not validate it."}, {"q": "How to start the SQL client?", "a": "./bin/sql-client.sh."}, {"q": "Window TVFs?", "a": "TUMBLE, HOP, CUMULATE and SESSION."}, {"q": "Lookup join use case?", "a": "Enrich events from an external database with caching."}, {"q": "Interval join example?", "a": "Payments within one hour of orders."}, {"q": "Mix SQL and DataStream?", "a": "Use from_data_stream / to_changelog_stream."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/sqlrunner.js?v=2"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-flink';</script>
+</body></html>

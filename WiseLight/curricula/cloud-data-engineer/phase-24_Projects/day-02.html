@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 24 Day 2 — Batch Pipeline — Implementation | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 24 — End-to-End Projects</a><span class="sep">›</span><span class="current">Day 2</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-02" data-phase="phase-24" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 2 of 18</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 2 — Batch Pipeline — Implementation</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Build ingestion, transformation (dbt/Spark), orchestration (Airflow), and storage layers</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 7 min</span></div><p class="wl-hook-text">Raw data sitting in Postgres and S3 is useless until it flows through a reliable pipeline that cleans, enriches, and aggregates it every night. This lesson shows you how to build that pipeline layer by layer.</p><p class="wl-bigidea"><strong>Big idea:</strong> Wire Bronze, Silver, and Gold layers together with Spark, dbt, and Airflow into one production-grade batch pipeline.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🥉</span><div class="obj-text"><strong>Ingest raw data into a Bronze Delta layer</strong>Capturing data exactly as it arrives, with metadata, protects you from upstream changes and lets you replay history.</div></div>
+<div class="obj-item"><span class="obj-icon">🥈</span><div class="obj-text"><strong>Clean and deduplicate data in Silver</strong>Removing duplicates and fixing types in a dedicated layer keeps business logic out of raw storage and makes downstream work reliable.</div></div>
+<div class="obj-item"><span class="obj-icon">🥇</span><div class="obj-text"><strong>Build Gold aggregations for business reporting</strong>Pre-computing daily revenue and customer metrics at the Gold layer means dashboards query fast, pre-built tables instead of raw rows.</div></div>
+<div class="obj-item"><span class="obj-icon">🔁</span><div class="obj-text"><strong>Orchestrate all layers with an Airflow DAG</strong>A DAG enforces task order, handles retries, and alerts your team when something breaks, turning manual steps into an automated schedule.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🥉 Bronze Layer: Raw Ingestion</div><p>Imagine a shop that keeps every delivery receipt in a box, exactly as it came in, before anyone tidies or corrects a thing. That box is your Bronze layer.</p><p>Bronze stores data exactly as it arrived from the source. No transformations and no business logic. A data engineer cares because when something goes wrong later, you can always go back to this untouched copy and start again.</p>
+<ul class="wl-points"><li><strong>Append-only tables</strong> only ever add new rows and never overwrite old ones. Every original record stays, so you can reprocess from scratch whenever you need to.</li><li><strong>CDC via Debezium</strong> watches Postgres and streams each insert, update and delete into Kafka. From Kafka the changes land in a Delta table.</li><li><strong>Auto Loader</strong> is for file-based sources like CSV or JSON sitting on S3. It detects new files automatically, so you don't have to list folders by hand.</li><li><strong>Required metadata columns</strong> are stamps on every row: <code>_ingested_at</code>, <code>_source_file</code> and <code>_batch_id</code>. They tell you when the row arrived, where it came from and which run produced it.</li><li><strong>Partition by ingestion date</strong> so each day lives in its own slice. Then you can reprocess one day without touching the others.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Metadata Column</th><th>What It Records</th></tr><tr><td><code>_ingested_at</code></td><td>Timestamp when the row arrived</td></tr><tr><td><code>_source_file</code></td><td>File path or Kafka topic name</td></tr><tr><td><code>_batch_id</code></td><td>Identifier for the pipeline run that produced the row</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of Bronze as security-camera footage. You keep the raw recording before anyone edits clips from it. The analogy stops working because Bronze data is queryable and versioned. With Delta Lake you can time-travel back to any earlier snapshot, which you can't do with a tape in a drawer.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🥈 Silver Layer: Cleaning and Enrichment</div><p>Raw data is like vegetables straight from the market: dirty, mismatched and sometimes duplicated. Before you cook, you wash and sort them.</p><p>The Silver layer does that washing with PySpark transformations. It makes the data trustworthy but keeps full row-level detail, so there is no aggregation yet.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>MERGE INTO silver.table_name AS target
+USING staging.table_name AS source
+  ON target.primary_key = source.primary_key  -- match existing rows
+WHEN MATCHED THEN UPDATE SET *               -- overwrite changed fields
+WHEN NOT MATCHED THEN INSERT *               -- add new rows</pre></div>
+<ul class="wl-points"><li><strong>Deduplication</strong> removes repeats. If two rows share the same primary key, such as <code>order_id</code>, only one survives.</li><li><strong>Type casting</strong> turns text into the proper types, such as decimals, timestamps or dates. Every later step then reads the values the same way.</li><li><strong>Null handling</strong> deals with missing required fields. You either filter those rows out or fill the gaps before the data moves on.</li><li><strong>Join enrichment</strong> adds context from dimension data. A bare product ID, for example, gains a product name, and a customer gains a region.</li><li><strong>SCD Type 2</strong> keeps history when a dimension changes slowly. You close the old row by setting its <code>end_date</code>, then insert a fresh row for the new version.</li><li><strong>MERGE (upsert)</strong> makes the job idempotent. Run it twice for the same date and it updates existing rows instead of creating duplicates.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Transformation</th><th>Purpose</th><th>Example</th></tr><tr><td>Deduplication</td><td>Remove repeated records</td><td>Drop second row with same <code>order_id</code></td></tr><tr><td>Type casting</td><td>Enforce correct data types</td><td>Cast <code>'9.99'</code> to <code>DECIMAL(10,2)</code></td></tr><tr><td>Null handling</td><td>Block incomplete records</td><td>Filter rows where <code>customer_id IS NULL</code></td></tr><tr><td>SCD Type 2</td><td>Preserve dimension history</td><td>Close old address row, insert new one with today's <code>start_date</code></td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Data quality checks run at this layer too. Great Expectations or dbt tests (<code>not_null</code>, <code>unique</code>, <code>accepted_values</code>) catch bad data before it reaches reporting.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🥇 Gold Layer: Business Aggregations</div><p>Think of a restaurant that preps sauces before the dinner rush. When an order arrives, the cook doesn't start from raw tomatoes.</p><p>The Gold layer works the same way. It pre-computes answers to business questions, so dashboards read small, fast tables instead of millions of raw rows.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Example Gold aggregation with Z-ORDER
+INSERT OVERWRITE gold.daily_revenue
+SELECT
+  order_date,
+  region,
+  SUM(amount) AS total_revenue
+FROM silver.orders
+GROUP BY order_date, region;
+
+OPTIMIZE gold.daily_revenue
+  ZORDER BY (order_date, region);  -- co-locate data for fast filtering</pre></div>
+<ul class="wl-points"><li><strong>Typical Gold tables</strong> include <code>daily_revenue</code>, <code>customer_lifetime_value</code> and <code>product_performance</code>. Each one answers a clear business question.</li><li><strong>Spark SQL or dbt</strong> models compile to SQL. They run on your warehouse or lakehouse and build the Gold tables.</li><li><strong>Overwrite the daily partition</strong> on each run to keep the table current without accumulating duplicates.</li><li><strong>Z-ORDER</strong> co-locates related data in the same files. Spark can then skip irrelevant files, which is called data skipping.</li><li><strong>Apply Z-ORDER</strong> to the columns analysts filter on most, such as <code>order_date</code> and <code>region</code>.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Gold Table</th><th>Business Question Answered</th></tr><tr><td><code>daily_revenue</code></td><td>Total sales grouped by date and region</td></tr><tr><td><code>customer_lifetime_value</code></td><td>Cumulative spend per customer</td></tr><tr><td><code>product_performance</code></td><td>Revenue and units sold per product</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Don't Z-ORDER every column, because it increases write time. Pick only the two or three columns you use most in <code>WHERE</code> or <code>JOIN</code> clauses.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔁 Orchestration with Airflow DAGs</div><p>Picture a kitchen with a head chef calling out, "Prep first, then cook, then plate." If a pan burns, the chef tries again and tells the manager when it keeps failing.</p><p>An Airflow DAG (Directed Acyclic Graph) is that head chef. It runs every pipeline task in the right order, retries failures and alerts your team.</p><ol class="wl-steps"><li>Extract</li><li>Bronze-to-Silver</li><li>Silver-to-Gold</li><li>Data quality checks</li><li>Slack notification</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from airflow import DAG
+from airflow.operators.bash import BashOperator
+from datetime import datetime, timedelta
+
+with DAG(
+    dag_id="ecommerce_daily_pipeline",
+    schedule_interval="0 2 * * *",   # 02:00 UTC every night
+    start_date=datetime(2024, 1, 1),
+    catchup=False,                   # do not replay missed runs on deploy
+    default_args={
+        "retries": 3,
+        "retry_delay": timedelta(minutes=5),
+    },
+) as dag:
+    extract = BashOperator(
+        task_id="extract",
+        bash_command="python extract.py --date {{ ds }}",  # ds = run date
+    )
+    bronze_to_silver = BashOperator(
+        task_id="bronze_to_silver",
+        bash_command="python silver.py --date {{ ds }}",
+    )
+    extract &gt;&gt; bronze_to_silver  # enforce order</pre></div>
+<ul class="wl-points"><li><strong>DAG sequence</strong> is a fixed order, from extract through to the Slack notification. The tasks run in the order listed in the steps.</li><li><strong>3 retries</strong> with a 5-minute delay are configured on every task to handle transient failures.</li><li><strong><code>{{ ds }}</code> template</strong> passes the run date to each task. That way every task processes exactly one day's data.</li><li><strong>Backfilling</strong> replays past dates safely. Every task accepts a <code>--date</code> argument, so you can point it at any day.</li><li><strong><code>catchup=False</code></strong> stops Airflow from running every missed interval the first time you deploy the DAG.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you set <code>catchup=True</code> on a first deploy, Airflow triggers a run for every missed interval back to <code>start_date</code>. Turn it on only when you really want to backfill historical data.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">✅ Data Quality Gates Between Layers</div><p>Airport security checks bags before you board, not after the plane lands. Data quality gates do the same job between pipeline layers.</p><p>They are assertions that halt the DAG and alert the team the moment bad data shows up. You'd rather stop one run than quietly ship broken numbers to a dashboard.</p>
+<ul class="wl-points"><li><strong>Bronze checks</strong> ask basic questions. Is the row count above zero, does the schema match what you expect, and are there any future timestamps?</li><li><strong>Silver checks</strong> look for no duplicate primary keys, a positive <code>amount</code> and a non-null <code>order_date</code>.</li><li><strong>Gold checks</strong> use anomaly detection. They confirm daily revenue sits within a reasonable range of yesterday's value.</li><li><strong>Great Expectations</strong> keeps your rules in a reusable expectation suite. It also generates an HTML report on every run.</li><li><strong>dbt tests</strong> are a simpler, SQL-based option. They come with built-in <code>not_null</code>, <code>unique</code> and <code>accepted_values</code> checks.</li><li><strong>A failed check must halt the DAG.</strong> Never let corrupt rows slip silently into the next layer.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Layer</th><th>Example Check</th><th>Tool</th></tr><tr><td>Bronze</td><td>Row count &gt; 0; no future timestamps</td><td>Great Expectations</td></tr><tr><td>Silver</td><td><code>order_id</code> is unique; <code>amount</code> &gt; 0</td><td>Great Expectations or dbt</td></tr><tr><td>Gold</td><td>Daily revenue within ±30% of prior day</td><td>Great Expectations</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Treat data quality like unit tests in software. Write the check first, then build the transformation until the check passes. The comparison is loose, though: unit tests run on code, while these checks run against each day's fresh data.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>CDC (Change Data Capture)</dt><dd>A technique that captures every insert, update, and delete from a database and streams those changes to a downstream system.</dd><dt>Idempotent</dt><dd>A task is idempotent when running it multiple times on the same input always produces the same result without creating duplicates.</dd><dt>SCD Type 2</dt><dd>A dimension-table pattern that preserves history by closing the old row with an end date and inserting a new row for each change.</dd><dt>MERGE (upsert)</dt><dd>A SQL operation that updates a row if it already exists or inserts it if it does not, making loads safe to re-run.</dd><dt>Z-ORDER</dt><dd>A Delta Lake file-layout optimization that co-locates related values so queries on filtered columns skip irrelevant files.</dd><dt>Backfill</dt><dd>Running a pipeline for past dates to populate historical data, possible when each task is idempotent and date-parameterized.</dd><dt>Data Skipping</dt><dd>Spark's ability to ignore entire files whose statistics show they contain no rows matching the query's filter conditions.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgc5a126t dgc5a126d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgc5a126t">Batch Pipeline Layer Flow</title><desc id="dgc5a126d">Data moves left to right through four layers; Airflow orchestrates every step and quality gates sit between each transition.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Sources</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Postgres, S3 CSV, S3</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">JSON</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Bronze</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Raw + metadata,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">append-only</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Silver</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Cleaned, deduped,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">MERGE</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Gold</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Aggregates, Z-ORDER,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">reports</text></g></svg><figcaption><strong>Batch Pipeline Layer Flow.</strong> Data moves left to right through four layers; Airflow orchestrates every step and quality gates sit between each transition.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────── Batch Pipeline — Implementation Flow ─────────────────┐
+│                                                                │
+│  Airflow DAG: ecommerce_daily                                  │
+│  Schedule: 0 2 * * * (daily 2 AM UTC)                          │
+│                                                                │
+│  Task 1          Task 2          Task 3          Task 4        │
+│  ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐  │
+│  │extract_  │   │transform_│   │transform_│   │aggregate_│  │
+│  │orders    │──▶│bronze_to │──▶│silver_to │──▶│gold      │  │
+│  │(Postgres)│   │silver    │   │gold      │   │metrics   │  │
+│  └──────────┘   └──────────┘   └──────────┘   └──────────┘  │
+│       │                                              │         │
+│       ▼                                              ▼         │
+│  ┌──────────┐                                  ┌──────────┐  │
+│  │extract_  │   Task 5: data_quality_checks    │notify_   │  │
+│  │products  │   ┌──────────────────────────┐   │success   │  │
+│  │(CSV/S3)  │   │Great Expectations suite  │   │(Slack)   │  │
+│  └──────────┘   │at bronze/silver/gold     │   └──────────┘  │
+│       │          └──────────────────────────┘                  │
+│       ▼                                                        │
+│  ┌──────────┐                                                  │
+│  │extract_  │   Error handling: retry 3x → alert → skip       │
+│  │sessions  │                                                  │
+│  │(S3 JSON) │                                                  │
+│  └──────────┘                                                  │
+└────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why must Silver layer loads use MERGE instead of a simple overwrite?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>MERGE (upsert) updates rows that already exist and inserts only new ones, so re-running the job on the same date does not create duplicate records. A plain overwrite would delete any rows added by a later correction run, and an append would create duplicates on every retry.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This Airflow DAG definition shows how to wire three Spark jobs into a dependency chain that runs nightly, retries on failure, and passes the execution date to each job. It is the skeleton every production batch pipeline needs.</p><ol class="wl-steps"><li>The &lt;code&gt;default_args&lt;/code&gt; dictionary sets pipeline-wide behaviour: 3 retries, 5-minute delay between retries, and email alerts on failure.</li><li>&lt;code&gt;SparkSubmitOperator&lt;/code&gt; submits each Python script to the Spark cluster; &lt;code&gt;application_args&lt;/code&gt; passes &lt;code&gt;--date {{ ds }}&lt;/code&gt; so each job processes only that day's partition.</li><li>The &lt;code&gt;&gt;&gt;&lt;/code&gt; operator sets task dependencies: &lt;code&gt;extract_orders&lt;/code&gt; must succeed before &lt;code&gt;transform_silver&lt;/code&gt; starts, and so on.</li><li>&lt;code&gt;catchup=False&lt;/code&gt; prevents Airflow from running every missed interval when the DAG is first deployed.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · Airflow DAG Definition</span><button class="code-copy">📋 Copy</button></div><pre><code>from airflow import DAG
+from airflow.operators.python import PythonOperator
+from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
+from datetime import datetime, timedelta
+
+default_args = {
+    "owner": "data-engineering",
+    "retries": 3,
+    "retry_delay": timedelta(minutes=5),
+    "email_on_failure": True,
+    "email": ["team@company.com"],
+}
+
+with DAG(
+    dag_id="ecommerce_daily_pipeline",
+    default_args=default_args,
+    schedule_interval="0 2 * * *",
+    start_date=datetime(2024, 1, 1),
+    catchup=False,
+    tags=["production", "ecommerce"],
+) as dag:
+
+    extract_orders = SparkSubmitOperator(
+        task_id="extract_orders",
+        application="/opt/spark_jobs/bronze_ingest.py",
+        conf={"spark.sql.sources.partitionOverwriteMode": "dynamic"},
+        application_args=["--source", "postgres", "--table", "orders",
+                         "--date", "{{ ds }}"],
+    )
+
+    transform_silver = SparkSubmitOperator(
+        task_id="transform_silver",
+        application="/opt/spark_jobs/silver_transform.py",
+        application_args=["--date", "{{ ds }}"],
+    )
+
+    aggregate_gold = SparkSubmitOperator(
+        task_id="aggregate_gold",
+        application="/opt/spark_jobs/gold_aggregate.py",
+        application_args=["--date", "{{ ds }}"],
+    )
+
+    extract_orders &gt;&gt; transform_silver &gt;&gt; aggregate_gold</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This PySpark script shows the full Silver transformation pattern: read a Bronze partition, clean it, then MERGE the result into the Silver Delta table so the job is safe to re-run without creating duplicates.</p><ol class="wl-steps"><li>The script reads only today's Bronze partition using &lt;code&gt;.filter(f"_ingested_date = '{execution_date}'")&lt;/code&gt;, avoiding a full table scan.</li><li>Chained DataFrame operations remove duplicates by &lt;code&gt;order_id&lt;/code&gt;, drop invalid rows, cast &lt;code&gt;amount&lt;/code&gt; to a fixed-precision decimal, and derive &lt;code&gt;order_date&lt;/code&gt; from the raw timestamp.</li><li>&lt;code&gt;DeltaTable.forPath&lt;/code&gt; opens the existing Silver table, and &lt;code&gt;.merge()&lt;/code&gt; with &lt;code&gt;whenMatchedUpdateAll&lt;/code&gt; and &lt;code&gt;whenNotMatchedInsertAll&lt;/code&gt; performs the idempotent upsert.</li><li>The final &lt;code&gt;print&lt;/code&gt; logs the row count, giving operators a quick sanity check in the Airflow task log.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · Spark Transform (Silver Layer)</span><button class="code-copy">📋 Copy</button></div><pre><code>from pyspark.sql import SparkSession
+from pyspark.sql.functions import *
+from delta.tables import DeltaTable
+
+spark = SparkSession.builder.appName("SilverTransform").getOrCreate()
+
+# Read bronze (today's partition)
+orders_raw = spark.read.format("delta")     .load("s3://datalake/bronze/orders/")     .filter(f"_ingested_date = '{execution_date}'")
+
+# Transform: clean, dedupe, validate, type
+orders_silver = orders_raw     .dropDuplicates(["order_id"])     .filter("order_id IS NOT NULL AND amount &gt; 0")     .withColumn("amount", col("amount").cast("decimal(12,2)"))     .withColumn("order_date", to_date("created_at"))     .select("order_id", "customer_id", "product_id",
+            "amount", "quantity", "order_date", "status")
+
+# MERGE into silver (idempotent upsert)
+target = DeltaTable.forPath(spark, "s3://datalake/silver/orders/")
+target.alias("t").merge(
+    orders_silver.alias("s"), "t.order_id = s.order_id"
+).whenMatchedUpdateAll()  .whenNotMatchedInsertAll()  .execute()
+
+print(f"Silver orders: {orders_silver.count()} rows processed")</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate a Three-Layer Batch Pipeline</h3><p>This simulation runs a miniature Bronze → Silver → Gold pipeline entirely in memory using sqlite3. It demonstrates idempotent MERGE logic, metadata columns, deduplication, and a simple aggregation. Change the ORDER_ROWS list to add duplicates or nulls and watch the quality gate catch them.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Three-layer batch pipeline (Bronze → Silver → Gold)
+# Uses sqlite3 in-memory to demonstrate the core ideas.
+# No PySpark or cloud services required.
+
+import sqlite3
+import datetime
+import hashlib
+
+EXECUTION_DATE = "2024-03-15"
+
+# --- Source data (simulates a Postgres extract) ---
+ORDER_ROWS = [
+    (1, 101, 49.99, "2024-03-15", "completed"),
+    (2, 102, 19.50, "2024-03-15", "completed"),
+    (3, 101, 49.99, "2024-03-15", "completed"),  # duplicate of order 1
+    (4, 103, None,  "2024-03-15", "pending"),     # null amount — bad row
+    (5, 104, 89.00, "2024-03-15", "completed"),
+]
+
+conn = sqlite3.connect(":memory:")
+cur = conn.cursor()
+
+# ── BRONZE ──────────────────────────────────────────────────────
+cur.execute("""
+    CREATE TABLE bronze_orders (
+        order_id INTEGER, customer_id INTEGER,
+        amount REAL, order_date TEXT, status TEXT,
+        _ingested_at TEXT, _batch_id TEXT
+    )
+""")
+batch_id = hashlib.md5(EXECUTION_DATE.encode()).hexdigest()[:8]
+ingested_at = datetime.datetime.utcnow().isoformat()
+for row in ORDER_ROWS:
+    cur.execute(
+        "INSERT INTO bronze_orders VALUES (?,?,?,?,?,?,?)",
+        row + (ingested_at, batch_id)
+    )
+conn.commit()
+bronze_count = cur.execute("SELECT COUNT(*) FROM bronze_orders").fetchone()[0]
+print(f"[Bronze] Rows ingested : {bronze_count}")
+
+# ── SILVER ──────────────────────────────────────────────────────
+cur.execute("""
+    CREATE TABLE silver_orders (
+        order_id INTEGER PRIMARY KEY,
+        customer_id INTEGER, amount REAL,
+        order_date TEXT, status TEXT
+    )
+""")
+# Dedup by order_id (keep first), drop nulls, filter invalid amounts
+cur.execute("""
+    INSERT OR REPLACE INTO silver_orders
+    SELECT order_id, customer_id,
+           ROUND(CAST(amount AS REAL), 2),
+           order_date, status
+    FROM (
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY _ingested_at) AS rn
+        FROM bronze_orders
+        WHERE amount IS NOT NULL AND amount &gt; 0
+    ) WHERE rn = 1
+""")
+conn.commit()
+silver_count = cur.execute("SELECT COUNT(*) FROM silver_orders").fetchone()[0]
+print(f"[Silver] Rows after dedup+clean: {silver_count}")
+
+# ── DATA QUALITY GATE ───────────────────────────────────────────
+null_check = cur.execute("SELECT COUNT(*) FROM silver_orders WHERE amount IS NULL").fetchone()[0]
+if null_check &gt; 0:
+    raise ValueError("Quality gate failed: null amounts in Silver")
+print(f"[Quality] Null amount check passed (0 nulls)")
+
+# ── GOLD ────────────────────────────────────────────────────────
+cur.execute("""
+    CREATE TABLE gold_daily_revenue AS
+    SELECT order_date,
+           COUNT(*) AS order_count,
+           ROUND(SUM(amount), 2) AS total_revenue
+    FROM silver_orders
+    GROUP BY order_date
+""")
+conn.commit()
+row = cur.execute("SELECT * FROM gold_daily_revenue").fetchone()
+print(f"[Gold]   Date={row[0]}  Orders={row[1]}  Revenue=${row[2]}")
+conn.close()
+print("Pipeline complete.")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a second duplicate row for order_id 2 and watch Silver still keep only one clean row.</li><li>Set all amounts to None and observe the quality gate raise a ValueError before Gold builds.</li><li>Add a new order_id with a negative amount and verify the WHERE amount &gt; 0 filter removes it.</li></ul><h3 class="mt-16">SQL console version of this simulation</h3><p>The Python program above stores its state in an in-memory SQLite database. Here is the same database in the SQL console, so you can query it directly.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE bronze_orders (
+        order_id INTEGER, customer_id INTEGER,
+        amount REAL, order_date TEXT, status TEXT,
+        _ingested_at TEXT, _batch_id TEXT
+    );
+INSERT INTO bronze_orders VALUES
+  (1,101,49.99,&#x27;2024-03-15&#x27;,&#x27;completed&#x27;,&#x27;2026-12-27T22:17:56.229831&#x27;,&#x27;038ad75c&#x27;),
+  (2,102,19.5,&#x27;2024-03-15&#x27;,&#x27;completed&#x27;,&#x27;2026-12-27T22:17:56.229831&#x27;,&#x27;038ad75c&#x27;),
+  (3,101,49.99,&#x27;2024-03-15&#x27;,&#x27;completed&#x27;,&#x27;2026-12-27T22:17:56.229831&#x27;,&#x27;038ad75c&#x27;),
+  (4,103,NULL,&#x27;2024-03-15&#x27;,&#x27;pending&#x27;,&#x27;2026-12-27T22:17:56.229831&#x27;,&#x27;038ad75c&#x27;),
+  (5,104,89.0,&#x27;2024-03-15&#x27;,&#x27;completed&#x27;,&#x27;2026-12-27T22:17:56.229831&#x27;,&#x27;038ad75c&#x27;);
+CREATE TABLE silver_orders (
+        order_id INTEGER PRIMARY KEY,
+        customer_id INTEGER, amount REAL,
+        order_date TEXT, status TEXT
+    );
+INSERT OR REPLACE INTO silver_orders
+    SELECT order_id, customer_id,
+           ROUND(CAST(amount AS REAL), 2),
+           order_date, status
+    FROM (
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY _ingested_at) AS rn
+        FROM bronze_orders
+        WHERE amount IS NOT NULL AND amount &gt; 0
+    ) WHERE rn = 1;
+CREATE TABLE gold_daily_revenue AS
+    SELECT order_date,
+           COUNT(*) AS order_count,
+           ROUND(SUM(amount), 2) AS total_revenue
+    FROM silver_orders
+    GROUP BY order_date;" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- The database the Python simulation above builds, after it finishes.
+-- These are the queries it ran; edit them or add your own.
+
+SELECT COUNT(*) FROM bronze_orders;
+
+SELECT COUNT(*) FROM silver_orders;
+
+SELECT COUNT(*) FROM silver_orders WHERE amount IS NULL;
+
+SELECT * FROM gold_daily_revenue;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Click <strong>Tables</strong> to see the 3 table(s) the simulation created (<code>bronze_orders</code>, <code>silver_orders</code>, <code>gold_daily_revenue</code>) and their row counts.</li><li>Add <code>SELECT COUNT(*) FROM bronze_orders;</code> at the end and run: one result table per statement.</li><li>Change a query and run again: every run starts from the same freshly built database, so nothing you do here is permanent.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Steps</div>
+<div class="card mb-12"><div class="card-title">Step 1: Implement Bronze Ingestion</div><p>Write spark_jobs/bronze_ingest.py: read from Postgres (JDBC), S3 (JSON/CSV). Add metadata columns: _ingested_at, _source_file, _batch_id. Write to Delta bronze zone. Test with sample data.</p></div>
+<div class="card mb-12"><div class="card-title">Step 2: Implement Silver Transforms</div><p>Write spark_jobs/silver_transform.py: deduplicate (by PK), validate (not-null, ranges), type-cast, join dimensions. Use MERGE for idempotent loads. Add data quality assertions inline.</p></div>
+<div class="card mb-12"><div class="card-title">Step 3: Implement Gold Aggregations</div><p>Write spark_jobs/gold_aggregate.py: daily_revenue (by date), customer_cohorts (first_order_month), product_performance (revenue/units). Partition gold tables by date. Overwrite daily partition.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Step 4: Wire Airflow DAG</div><p>Create dags/ecommerce_pipeline.py: define tasks (extract → silver → gold → quality → notify). Add error handling: on_failure_callback to Slack. Test locally with <code>airflow dags test</code>.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Stretch 1: SCD Type 2 for Customers</div><p>Implement slowly-changing dimension for customer profiles: track address/segment changes with valid_from/valid_to. Join facts to the correct dimension version based on order_date.</p></div><div class="card mb-12"><div class="card-title">Stretch 2: Dynamic DAG Generation</div><p>Generate DAG tasks dynamically from a config YAML (sources, transforms, outputs). Add a new source by editing config only — no Python changes. Test: add a new CSV source end-to-end.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Bronze layer should be:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Transformed</div><div class="quiz-opt" data-correct="true">B) Raw, append-only with metadata (no business logic applied)</div><div class="quiz-opt" data-correct="false">C) Aggregated</div><div class="quiz-opt" data-correct="false">D) Deleted daily</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">SCD Type 2 merge in Silver:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Overwrites all rows</div><div class="quiz-opt" data-correct="true">B) Closes old record (end_date) and inserts new record for changed attributes</div><div class="quiz-opt" data-correct="false">C) Deletes history</div><div class="quiz-opt" data-correct="false">D) Ignores changes</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Airflow DAG for this pipeline:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Single task</div><div class="quiz-opt" data-correct="true">B) Multi-task with dependencies: sense → ingest → transform → quality → notify</div><div class="quiz-opt" data-correct="false">C) No dependencies</div><div class="quiz-opt" data-correct="false">D) Manual triggers only</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Z-ORDER optimizes:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Storage cost</div><div class="quiz-opt" data-correct="true">B) Query performance on frequently filtered columns (data co-location)</div><div class="quiz-opt" data-correct="false">C) Write speed</div><div class="quiz-opt" data-correct="false">D) Replication</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Idempotent tasks ensure:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) One-time execution</div><div class="quiz-opt" data-correct="true">B) Safe retries — running again produces same result without duplicates</div><div class="quiz-opt" data-correct="false">C) Faster execution</div><div class="quiz-opt" data-correct="false">D) No monitoring</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: Bronze layer should be:</div><div class="answer-correct">✅ B) Raw, append-only with metadata (no business logic applied)</div><div class="answer-explain">The Bronze layer must stay raw and append-only so you can always replay or audit the original data. Transforming or aggregating at Bronze would destroy the source truth and make debugging upstream issues impossible.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: SCD Type 2 merge in Silver:</div><div class="answer-correct">✅ B) Closes old record (end_date) and inserts new record for changed attributes</div><div class="answer-explain">SCD Type 2 preserves the full history of a dimension by closing the old record (setting its end_date) and inserting a new record for the changed attributes. Option A (overwrite) would erase history, which breaks any historical analysis that depends on what the value was at a past point in time.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Airflow DAG for this pipeline:</div><div class="answer-correct">✅ B) Multi-task with dependencies: sense → ingest → transform → quality → notify</div><div class="answer-explain">A production DAG needs multiple tasks with explicit dependencies — sense the source, ingest, transform, check quality, then notify — so each step only runs when the previous one succeeds. A single task or no-dependency design makes it impossible to retry individual failures or enforce data quality gates.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Z-ORDER optimizes:</div><div class="answer-correct">✅ B) Query performance on frequently filtered columns (data co-location)</div><div class="answer-explain">Z-ORDER physically reorganises Delta Lake files so rows with similar values on the chosen column are stored together. This lets Spark's data-skipping skip entire files when filtering on that column, dramatically reducing query time. It does not reduce storage cost or improve write speed.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Idempotent tasks ensure:</div><div class="answer-correct">✅ B) Safe retries — running again produces same result without duplicates</div><div class="answer-explain">Idempotency means running the same task twice on the same input produces the same output — no extra rows, no missing rows. This is critical for safe retries: if a task fails halfway through and Airflow retries it, you get a correct result rather than duplicates or partial data.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain your design<span class="iq-arrow">▶</span></div><div class="iq-body">Walk through architecture decisions.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Trade-offs?<span class="iq-arrow">▶</span></div><div class="iq-body">Alternatives considered and why rejected.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Scale &amp; failure?<span class="iq-arrow">▶</span></div><div class="iq-body">How would you handle 10x load or region failure?</div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Mistake 1</div><p>Common pitfall.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 2</div><p>Anti-pattern.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 3</div><p>Oversight.</p></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Airflow DAG orchestrates: extract (3 sources) → bronze → silver (MERGE) → gold (aggregates) → quality → notify</li><li class="obj-item">MERGE (upsert) pattern in silver ensures idempotent loads — reruns produce same result without duplicates</li><li class="obj-item">Each Spark job is a standalone script with CLI args (--date, --source) for testability and reuse</li><li class="obj-item">Error handling: 3 retries with backoff, on_failure Slack alert, data quality gates between layers</li><li class="obj-item">Implementation follows TDD: write test with sample data first, then implement until test passes</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Command</th><th>Purpose</th></tr><tr><td>airflow dags test dag_id date</td><td>Test DAG locally for a date</td></tr><tr><td>spark-submit job.py --date 2024-01-01</td><td>Run Spark job standalone</td></tr><tr><td>delta.tables.DeltaTable.forPath()</td><td>Open Delta table for MERGE</td></tr><tr><td>.whenMatchedUpdateAll()</td><td>Update existing rows on match</td></tr><tr><td>.whenNotMatchedInsertAll()</td><td>Insert new rows</td></tr><tr><td>pytest tests/ -v</td><td>Run all tests verbose</td></tr><tr><td>docker-compose up -d</td><td>Start local infrastructure</td></tr><tr><td>make run-local</td><td>Execute full pipeline locally</td></tr><tr><td>airflow tasks test dag task date</td><td>Test single task</td></tr><tr><td>great_expectations checkpoint run</td><td>Validate data quality</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Idempotent tasks, short tasks (delegate to Spark), use execution_date (not now()), catchup=False for production, retries with backoff, on_failure_callback for alerts, tags for organization." data-front="Airflow DAG best practices?"></div>
+<div class="fc-item" data-back="MERGE handles: late-arriving updates (upsert), deduplication (same key = update), mixed inserts+updates in one operation. INSERT OVERWRITE only works for full-partition replacement. MERGE is safer for incremental." data-front="Why MERGE over INSERT OVERWRITE?"></div>
+<div class="fc-item" data-back="Accept CLI args (--date, --source). Separate transform logic into pure functions. Unit test transforms with small DataFrames. Integration test: run full job on test fixtures. Never hardcode paths or dates." data-front="How to make Spark jobs testable?"></div>
+<div class="fc-item" data-back="Bronze→Silver gate: not-null PKs, valid date ranges, schema match. Silver→Gold gate: referential integrity (FK exists in dim), business rules (amount &gt; 0), completeness (&gt;95% of expected rows). Fail pipeline on critical violations." data-front="Data quality between layers?"></div>
+<div class="fc-item" data-back="Retries (3x with exponential backoff). Dead-letter: quarantine bad records, process good ones. Alerts: Slack/PagerDuty on failure. Circuit breaker: skip source if repeatedly failing. Always log: what failed, why, how many rows affected." data-front="Error handling in batch pipelines?"></div>
+<div class="fc-item" data-back="Design: MERGE handles late updates naturally. Reprocessing: partition by date, rerun specific partitions. Watermark: track latest processed timestamp. Reconciliation: compare source count vs destination count daily." data-front="How to handle late-arriving data?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-01.html">← Day 1</a><a class="btn btn-primary next-btn" href="day-03.html">Day 3 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Bronze best practices?", "a": "Append-only, include _ingested_at, partition by date, no transforms, schema-on-read"}, {"q": "Silver transforms?", "a": "Dedup, cast types, handle nulls, enrich with joins, enforce schema, DQ checks"}, {"q": "Gold optimization?", "a": "Z-ORDER on filter cols, OPTIMIZE regularly, materialized views for dashboards"}, {"q": "Airflow idempotency?", "a": "Overwrite partitions (not append), use execution_date for determinism"}, {"q": "DQ at each layer?", "a": "Bronze: schema validation. Silver: business rules. Gold: reconciliation with source"}, {"q": "MERGE for SCD2?", "a": "WHEN MATCHED AND changed THEN UPDATE end_date; WHEN NOT MATCHED THEN INSERT"}, {"q": "Backfill pattern?", "a": "Parameterize by date, clear partition, reprocess — same code as production"}, {"q": "Error handling?", "a": "Retry 3x, dead-letter queue for bad records, alert on persistent failure"}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script src="../../../assets/js/sqlrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-24';</script>
+</body></html>

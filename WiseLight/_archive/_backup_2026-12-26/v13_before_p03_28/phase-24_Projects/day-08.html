@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 24 Day 8 — Data Lakehouse — Implementation | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 24 — End-to-End Projects</a><span class="sep">›</span><span class="current">Day 8</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-08" data-phase="phase-24" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 8 of 18</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 8 — Data Lakehouse — Implementation</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Bronze/Silver/Gold layers, Delta tables, Z-ordering, time travel, and views</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Raw files land in cloud storage every hour, but your analysts need clean, trusted, query-fast data. This lesson shows you how to wire together Auto Loader, Delta MERGE, and OPTIMIZE so every layer of your lakehouse does exactly one job.</p><p class="wl-bigidea"><strong>Big idea:</strong> Build a reliable Bronze → Silver → Gold pipeline on Delta Lake.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🥉</span><div class="obj-text"><strong>Ingest files incrementally with Auto Loader</strong>Auto Loader tracks which files are new so you never reprocess or miss a file.</div></div>
+<div class="obj-item"><span class="obj-icon">🥈</span><div class="obj-text"><strong>Apply SCD2 upserts and data-quality checks</strong>MERGE keeps a full history of dimension changes while deduplicating fact rows.</div></div>
+<div class="obj-item"><span class="obj-icon">🥇</span><div class="obj-text"><strong>Build Gold aggregations and materialized views</strong>Pre-computed rollups let dashboards query results in milliseconds instead of minutes.</div></div>
+<div class="obj-item"><span class="obj-icon">⚡</span><div class="obj-text"><strong>Optimize Delta tables with Z-ORDER and VACUUM</strong>Compacting small files and co-locating hot columns cuts query scan time dramatically.</div></div>
+</div></div>
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">🥉 Bronze Layer: Auto Loader Ingestion</div>
+<p><strong>Bronze</strong> is the raw-data landing zone. Nothing is changed; every source record is kept exactly as it arrived. The only additions are metadata columns such as <code>_ingested_at</code> (timestamp) and <code>_source_file</code> (file path).</p><p><strong>Auto Loader</strong> is a Databricks feature that reads new files from cloud storage incrementally. It uses the <code>cloudFiles</code> format in a Spark Structured Streaming query. Each time the job runs, Auto Loader checks a checkpoint directory to know which files it has already processed, so it never reads the same file twice and never skips one — this is called <strong>exactly-once</strong> delivery.</p><div class="callout tip"><span class="callout-icon">💡</span><div>Think of Auto Loader like a postal sorting machine that stamps each envelope when it enters the belt. If the machine restarts, it checks the stamp log and picks up exactly where it left off — not from the beginning, not from a random point.</div></div><p>Auto Loader also infers the schema automatically and stores it, so new columns in source files are captured in a special <code>_rescued_data</code> column rather than silently dropped.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">🥈 Silver Layer: MERGE, SCD2, and Quality</div>
+<p><strong>Silver</strong> is the cleaned, conformed layer. Two patterns dominate here.</p><p>First, <strong>deduplication of fact rows</strong>: a MERGE statement matches incoming rows to existing rows on a business key (for example <code>order_id</code>). If the row already exists, it is updated; if not, it is inserted. Because the same input always produces the same output, the operation is <strong>idempotent</strong> — safe to re-run after a failure.</p><p>Second, <strong>SCD Type 2 (Slowly Changing Dimension)</strong> for dimension tables such as customers or products. When a customer changes their address, you do not overwrite the old row. Instead:</p><ol><li>Match on the business key (e.g. <code>customer_id</code>).</li><li>Set <code>end_date</code> on the old row to mark it as historical.</li><li>Insert a new row with the updated values and a null <code>end_date</code> (meaning it is current).</li></ol><p>Data-quality checks (using tools like Great Expectations) run before the MERGE. Rows that fail checks are written to a separate <strong>quarantine table</strong> so bad data never reaches Silver.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">🥇 Gold Layer: Aggregations and Views</div>
+<p><strong>Gold</strong> holds business-ready data: daily sales rollups, running totals, machine-learning feature tables, and similar aggregations. Analysts and dashboards read from Gold; they never touch Bronze or Silver directly.</p><p>A <strong>materialized view</strong> is a query result that is stored on disk and refreshed on a schedule, rather than recomputed every time someone runs a query. This makes reads very fast. In Databricks, you can schedule Gold refreshes as Databricks Jobs that run after Silver finishes.</p><div class="callout info"><span class="callout-icon">ℹ️</span><div>Where the analogy breaks down: unlike a database view (which is just a saved query), a materialized view holds real data files. That means it uses storage and must be refreshed to stay current.</div></div><p>Gold tables often have <strong>Z-ORDER</strong> applied on the columns most used in WHERE clauses (for example <code>event_date</code> and <code>customer_id</code>), so queries skip as many files as possible.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Optimization: OPTIMIZE, Z-ORDER, VACUUM</div>
+<p>Delta Lake writes many small Parquet files during streaming ingestion. Small files slow down queries because Spark must open and read each one separately. <strong>OPTIMIZE</strong> compacts those small files into larger ones — this is called <strong>bin-packing</strong>.</p><p><strong>Z-ORDER</strong> goes further: it physically reorders rows within the compacted files so that rows sharing the same filter values (e.g. the same <code>customer_id</code>) are stored close together. When a query filters on that column, Delta's file statistics let Spark skip entire files that cannot contain matching rows.</p><p><strong>VACUUM</strong> deletes old data files that are no longer referenced by any table version. Running <code>VACUUM 168 HOURS</code> removes files older than seven days. This reclaims storage but also limits how far back you can time-travel, so choose the retention window carefully.</p><div class="callout warn"><span class="callout-icon">⚠️</span><div>Never run VACUUM with a retention period shorter than your longest-running query or your time-travel audit window, or you risk deleting files that are still needed.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🕰️ Time Travel, Auditing, and Unity Catalog</div>
+<p>Every write to a Delta table creates a new <strong>version</strong> recorded in the transaction log. You can query any past version with <code>SELECT * FROM orders VERSION AS OF 42</code> or by timestamp. This is called <strong>time travel</strong>. It is useful for auditing (what did the table look like before a bad load?), debugging, and rolling back accidental deletes.</p><p><strong>Unity Catalog</strong> is Databricks' centralised governance layer. It sits above all Delta tables and controls who can read, write, or manage each table. You grant access at the catalog, schema, or table level. This means a Gold table used by the finance team can be locked down so only approved service accounts and analysts can query it, while data engineers retain write access.</p><p>Together, time travel and Unity Catalog give you a full audit trail: you can see what the data contained at any point in time and who had permission to change it.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Auto Loader</dt><dd>A Databricks feature that reads only new files from cloud storage using a checkpoint, guaranteeing exactly-once ingestion.</dd><dt>Exactly-once delivery</dt><dd>A guarantee that each source record is processed precisely one time — never skipped, never duplicated.</dd><dt>MERGE (Delta)</dt><dd>A SQL statement that inserts new rows and updates existing ones in a single atomic operation, making upserts idempotent.</dd><dt>SCD Type 2</dt><dd>A dimension-table pattern that preserves history by closing old rows with an end_date and inserting a new current row.</dd><dt>Z-ORDER</dt><dd>A Delta Lake optimisation that co-locates rows sharing the same filter-column values so queries can skip more files.</dd><dt>VACUUM</dt><dd>A Delta Lake command that permanently deletes old data files no longer referenced by any table version, reclaiming storage.</dd><dt>Time travel</dt><dd>The ability to query a Delta table at a past version or timestamp using VERSION AS OF or TIMESTAMP AS OF.</dd></dl>
+</div></div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg5a74a9t dg5a74a9d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg5a74a9t">Bronze → Silver → Gold Flow</title><desc id="dg5a74a9d">Each layer has one responsibility: land, clean, and serve.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Raw Files</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">s3://raw/ (CSV/JSON)</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Bronze Delta</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Auto Loader,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">_ingested_at</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Silver Delta</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">MERGE, SCD2, DQ</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">checks</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Gold Delta</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">Rollups, mat. views</text></g></svg><figcaption><strong>Bronze → Silver → Gold Flow.</strong> Each layer has one responsibility: land, clean, and serve.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4">
+Lakehouse Implementation: Delta Lake + Spark
+• Ingest: Auto Loader (s3://raw/) → bronze
+• Transform: PySpark (MERGE) → silver/gold
+• Optimize: OPTIMIZE + Z-ORDER monthly
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does Auto Loader use a checkpoint directory, and what problem does it solve?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>The checkpoint records which files have already been processed. This means Auto Loader can resume after a failure without reprocessing old files or skipping new ones, achieving exactly-once ingestion.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example shows a Delta MERGE upsert on the Silver users table. It is the core pattern for idempotent deduplication and SCD2 updates — the same input always produces the same result, making it safe to re-run.</p><ol class="wl-steps"><li>Load the existing Silver Delta table as a DeltaTable object using its S3 path.</li><li>Alias the target table as 't' and the incoming updates DataFrame as 's'.</li><li>Define the match condition on the business key (t.id = s.id).</li><li>Execute: matched rows are updated with all new values; unmatched rows are inserted as new records.</li></ol></div><div class="code-block"><div class="code-header"><span>MERGE Upsert Pattern</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>from delta.tables import *
+tgt = DeltaTable.forPath(spark, "s3://silver/users")
+tgt.alias("t").merge(updates.alias("s"), "t.id = s.id") \
+  .whenMatchedUpdateAll().whenNotMatchedInsertAll().execute()</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Bronze/Silver/Gold with SQLite</h3><p>This simulation uses SQLite to model the three-layer pipeline: raw ingestion into Bronze, a MERGE-style upsert into Silver, and a daily rollup into Gold. Change the raw_rows list to add duplicate or updated records and observe how each layer responds.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Bronze/Silver/Gold lakehouse layers using sqlite3
+# (Replaces Databricks/Delta Lake, which cannot run in a browser)
+import sqlite3, datetime, random
+random.seed(42)
+
+conn = sqlite3.connect(":memory:")
+cur = conn.cursor()
+
+# --- Schema setup ---
+cur.executescript("""
+  CREATE TABLE bronze (
+    order_id TEXT, customer_id TEXT, amount REAL,
+    event_date TEXT, _ingested_at TEXT
+  );
+  CREATE TABLE silver (
+    order_id TEXT PRIMARY KEY, customer_id TEXT,
+    amount REAL, event_date TEXT, updated_at TEXT
+  );
+  CREATE TABLE gold_daily (
+    event_date TEXT PRIMARY KEY,
+    total_orders INTEGER, total_revenue REAL
+  );
+""")
+
+# --- Raw rows (simulates files landing in s3://raw/) ---
+now = datetime.datetime.utcnow().isoformat()
+raw_rows = [
+  ("ORD-1", "C-A", 120.0, "2024-06-01"),
+  ("ORD-2", "C-B",  85.5, "2024-06-01"),
+  ("ORD-3", "C-A", 200.0, "2024-06-02"),
+  ("ORD-2", "C-B",  85.5, "2024-06-01"),  # duplicate — should be deduped in Silver
+  ("ORD-4", "C-C",  50.0, "2024-06-02"),
+]
+
+# --- Step 1: Bronze ingestion (append everything, add metadata) ---
+for r in raw_rows:
+    cur.execute(
+        "INSERT INTO bronze VALUES (?,?,?,?,?)",
+        (*r, now)
+    )
+print("=== Bronze (raw, with duplicates) ===")
+for row in cur.execute("SELECT * FROM bronze"):
+    print(row)
+
+# --- Step 2: Silver MERGE (upsert = INSERT OR REPLACE deduplicates on PK) ---
+for r in raw_rows:
+    cur.execute(
+        "INSERT OR REPLACE INTO silver VALUES (?,?,?,?,?)",
+        (*r, now)
+    )
+print("\n=== Silver (deduped upsert) ===")
+for row in cur.execute("SELECT * FROM silver ORDER BY order_id"):
+    print(row)
+
+# --- Step 3: Gold daily rollup ---
+cur.execute("""
+  INSERT OR REPLACE INTO gold_daily
+  SELECT event_date, COUNT(*) AS total_orders, SUM(amount) AS total_revenue
+  FROM silver
+  GROUP BY event_date
+""")
+print("\n=== Gold (daily rollup) ===")
+for row in cur.execute("SELECT * FROM gold_daily ORDER BY event_date"):
+    print(f"Date: {row[0]}  Orders: {row[1]}  Revenue: ${row[2]:.2f}")
+
+conn.close()</pre></div></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Steps</div><div class="card mb-12"><div class="card-title">Implement Bronze Ingestion</div><p>Use Auto Loader for incremental reads. Write to Delta bronze with _ingested_at metadata.</p></div><div class="card mb-12"><div class="card-title">Implement Silver MERGE</div><p>Dedupe and validate. Use MERGE for upserts. Add quality checks.</p></div></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Liquid Clustering</div><p>Replace ZORDER with liquid clustering for dynamic layout optimization.</p></div></details></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Auto Loader advantage over COPY INTO:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) No difference</div><div class="quiz-opt" data-correct="true">B) Incremental file discovery (only processes new files) with exactly-once guarantees</div><div class="quiz-opt" data-correct="false">C) Slower</div><div class="quiz-opt" data-correct="false">D) Manual only</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">MERGE for SCD2:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Inserts all rows</div><div class="quiz-opt" data-correct="true">B) Matches on business key: updates end_date on changed rows, inserts new current row</div><div class="quiz-opt" data-correct="false">C) Deletes old rows</div><div class="quiz-opt" data-correct="false">D) Replaces table</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Z-ORDER on (date, customer_id):</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Sorts alphabetically</div><div class="quiz-opt" data-correct="true">B) Co-locates data by those columns for faster filtered queries (skip more files)</div><div class="quiz-opt" data-correct="false">C) Increases storage</div><div class="quiz-opt" data-correct="false">D) Slows writes</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">VACUUM 168 hours:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Deletes current data</div><div class="quiz-opt" data-correct="true">B) Removes files older than 7 days that are no longer referenced (reclaims storage)</div><div class="quiz-opt" data-correct="false">C) Keeps all history</div><div class="quiz-opt" data-correct="false">D) Corrupts table</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Materialized views:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Computed on every query</div><div class="quiz-opt" data-correct="true">B) Pre-computed and incrementally refreshed — fast reads without recomputation</div><div class="quiz-opt" data-correct="false">C) Are regular tables</div><div class="quiz-opt" data-correct="false">D) Cannot be refreshed</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: Auto Loader advantage over COPY INTO:</div><div class="answer-correct">✅ B) Incremental file discovery (only processes new files) with exactly-once guarantees</div><div class="answer-explain">Auto Loader maintains a checkpoint so it discovers and processes only files that have arrived since the last run, with exactly-once guarantees even after failures. COPY INTO, by contrast, requires you to track processed files manually and does not natively support continuous streaming ingestion.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: MERGE for SCD2:</div><div class="answer-correct">✅ B) Matches on business key: updates end_date on changed rows, inserts new current row</div><div class="answer-explain">SCD2 preserves history by matching on the business key: when a dimension value changes, the old row's end_date is set to today (closing it) and a new row with the updated values and a null end_date is inserted. Options like 'deletes old rows' or 'replaces table' would destroy historical data, which defeats the purpose of SCD2.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Z-ORDER on (date, customer_id):</div><div class="answer-correct">✅ B) Co-locates data by those columns for faster filtered queries (skip more files)</div><div class="answer-explain">Z-ORDER physically co-locates rows that share the same values for the specified columns within each compacted file. Delta's file-level statistics then allow Spark to skip entire files when a query filters on those columns, reducing the data scanned. It does not sort alphabetically and does not increase storage in a meaningful way.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: VACUUM 168 hours:</div><div class="answer-correct">✅ B) Removes files older than 7 days that are no longer referenced (reclaims storage)</div><div class="answer-explain">VACUUM with a 168-hour (7-day) threshold permanently removes Parquet files that are no longer referenced by any table version and are older than that window. It reclaims storage but does not touch current data. The tempting wrong answer 'keeps all history' describes the default behaviour before VACUUM is run.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Materialized views:</div><div class="answer-correct">✅ B) Pre-computed and incrementally refreshed — fast reads without recomputation</div><div class="answer-explain">Materialized views store the pre-computed query result on disk and are refreshed on a schedule or incrementally, so reads are fast without recomputation at query time. A regular view (the tempting wrong answer) recomputes its query every time it is accessed, which is slow for large aggregations.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain your design<span class="iq-arrow">▶</span></div><div class="iq-body">Walk through architecture decisions.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Trade-offs?<span class="iq-arrow">▶</span></div><div class="iq-body">Alternatives considered and why rejected.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Scale &amp; failure?<span class="iq-arrow">▶</span></div><div class="iq-body">How would you handle 10x load or region failure?</div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Mistake 1</div><p>Common pitfall.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 2</div><p>Anti-pattern.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 3</div><p>Oversight.</p></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Auto Loader ingests files incrementally without tracking state manually</li><li class="obj-item">MERGE implements idempotent upserts: same input produces same output</li><li class="obj-item">OPTIMIZE + Z-ORDER compact small files and improve query performance</li><li class="obj-item">Time-travel enables debugging: SELECT * FROM table VERSION AS OF 42</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Operation</th><th>Command</th></tr><tr><td>Create Delta</td><td>CREATE TABLE x USING DELTA</td></tr><tr><td>Upsert</td><td>MERGE INTO tgt USING src ON key</td></tr><tr><td>Time-travel</td><td>SELECT * VERSION AS OF 10</td></tr><tr><td>Optimize</td><td>OPTIMIZE table ZORDER BY (col)</td></tr><tr><td>Vacuum</td><td>VACUUM table RETAIN 168 HOURS</td></tr><tr><td>Schema evolution</td><td>mergeSchema option</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 5</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div><div class="fc-item" data-back="MERGE: upsert (update existing, insert new). INSERT OVERWRITE: replace entire partition. MERGE idempotent (reruns safe), OVERWRITE not (duplicate if rerun mid-write)." data-front="MERGE vs INSERT OVERWRITE?"></div><div class="fc-item" data-back="Incrementally ingests new files without manual state tracking. Internally uses file notification (S3 events) or directory listing. Scales to millions of files." data-front="Auto Loader benefit?"></div><div class="fc-item" data-back="Partition: physically separate folders. Z-ORDER: co-locate within files. Use partition for high-selectivity (date), Z-ORDER for secondary filters (user_id, region)." data-front="Z-ORDER vs partition?"></div><div class="fc-item" data-back="Deletes old versions to free space. RETAIN 168 HOURS = keep 7 days for time-travel. Warning: breaks time-travel beyond retention." data-front="VACUUM purpose?"></div><div class="fc-item" data-back="mergeSchema=true on read/write. Adds new columns, ignores missing. For breaking changes (drop column, type change), rewrite table or use separate version." data-front="Schema evolution handling?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-07.html">← Day 7</a><a class="btn btn-primary next-btn" href="day-09.html">Day 9 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Auto Loader?", "a": "cloudFiles source: incremental, exactly-once, schema evolution, rescued data column"}, {"q": "MERGE pattern?", "a": "WHEN MATCHED AND changed THEN UPDATE; WHEN NOT MATCHED THEN INSERT; (WHEN NOT MATCHED BY SOURCE THEN DELETE)"}, {"q": "Z-ORDER columns?", "a": "Choose columns frequently in WHERE/JOIN — high cardinality, commonly filtered together"}, {"q": "VACUUM safety?", "a": "Default 7-day retention — never vacuum below time-travel requirement. Irreversible"}, {"q": "Liquid clustering?", "a": "Auto-optimizes data layout based on actual query patterns — replaces manual Z-ORDER"}, {"q": "Small file problem?", "a": "Many tiny files = slow reads. OPTIMIZE consolidates into target file size (1GB default)"}, {"q": "Time travel?", "a": "SELECT * FROM table VERSION AS OF 5; RESTORE TABLE table TO VERSION AS OF 5"}, {"q": "Quarantine table?", "a": "Separate Delta table for records failing DQ checks — investigate without blocking pipeline"}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-24';</script>
+</body></html>

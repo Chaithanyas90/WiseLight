@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase 15 Day 3 — Consumers &amp; Consumer Groups | CDE</title>
+  <link rel="stylesheet" href="../assets/css/main.css?v=10">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 15 — Apache Kafka</a><span class="sep">›</span><span class="current">Day 3</span></div>
+    <div class="topbar-right"><button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-15" data-day="day-03">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+  </div>
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 3 of 6</span></div>
+      <div class="meta-item">⏱️ <span>~2 hours</span></div>
+      <div class="meta-item">🎯 <span>Intermediate</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 3 — Consumers &amp; Consumer Groups</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Consumer API, groups, offsets, rebalancing, commit strategies, and exactly-once</p>
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+    </div>
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Learning Objectives</h2><ul>
+        <li>Write a Kafka consumer in Python using confluent-kafka</li>
+        <li>Understand consumer groups and partition assignment</li>
+        <li>Manage offsets: auto-commit vs manual commit</li>
+        <li>Handle rebalancing: partition revocation and assignment</li>
+        <li>Implement at-least-once and exactly-once consumption</li>
+        <li>Configure consumer settings: max.poll.records, session.timeout</li>
+    </ul></div></div>
+    <div class="tab-pane" id="theory"><div class="section-block"><div class="section-heading">📚 Core Concepts</div>
+      <div class="card mb-12"><div class="card-title">Consumer Groups</div><p>Multiple consumers with the same <code>group.id</code> share topic partitions. Each partition is assigned to exactly one consumer in the group. Adding consumers = more parallelism (up to partition count). Removing triggers rebalancing.</p></div>
+      <div class="card mb-12"><div class="card-title">Offsets</div><p>Each consumer tracks its position (offset) per partition. <strong>Auto-commit</strong>: periodic background commit (simple but at-least-once). <strong>Manual commit</strong>: <code>consumer.commit()</code> after processing — full control over when to acknowledge.</p></div>
+      <div class="card mb-12"><div class="card-title">Rebalancing</div><p>When consumers join/leave a group, partitions are redistributed. <strong>Eager</strong>: revoke all, reassign (brief stop-the-world). <strong>Cooperative</strong>: incremental — only moves needed partitions (smoother). Set via <code>partition.assignment.strategy</code>.</p></div>
+      <div class="card mb-12"><div class="card-title">Exactly-Once Semantics</div><p><strong>At-most-once</strong>: commit before processing (may lose). <strong>At-least-once</strong>: commit after processing (may duplicate). <strong>Exactly-once</strong>: transactions (producer+consumer in same transaction) or idempotent downstream (UPSERT/dedup).</p></div>
+    </div></div>
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 Visual</div>
+      <div class="card"><div class="card-title">Consumer Group Partition Assignment</div>
+<pre class="ascii-art">
+┌──────────────────────────────────────────────────────────────────┐
+│              CONSUMER GROUP: "order-processing"                    │
+├──────────────────────────────────────────────────────────────────┤
+│                                                                    │
+│  Topic: orders (6 partitions)                                     │
+│  ┌────┐ ┌────┐ ┌────┐ ┌────┐ ┌────┐ ┌────┐                    │
+│  │ P0 │ │ P1 │ │ P2 │ │ P3 │ │ P4 │ │ P5 │                    │
+│  └──┬─┘ └──┬─┘ └──┬─┘ └──┬─┘ └──┬─┘ └──┬─┘                    │
+│     │      │      │      │      │      │                         │
+│     ▼      ▼      ▼      ▼      ▼      ▼                         │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐                       │
+│  │Consumer 1│  │Consumer 2│  │Consumer 3│                        │
+│  │ P0 + P1  │  │ P2 + P3  │  │ P4 + P5  │                       │
+│  └──────────┘  └──────────┘  └──────────┘                       │
+│                                                                    │
+│  REBALANCE (Consumer 3 crashes):                                  │
+│  ┌──────────┐  ┌──────────┐                                      │
+│  │Consumer 1│  │Consumer 2│                                       │
+│  │ P0+P1+P4 │  │ P2+P3+P5 │                                      │
+│  └──────────┘  └──────────┘                                      │
+│                                                                    │
+│  OFFSET TRACKING:                                                 │
+│  P0: [msg0][msg1][msg2][msg3][msg4] ← committed offset = 3      │
+│                         ▲                                         │
+│                    last committed                                  │
+└──────────────────────────────────────────────────────────────────┘
+</pre></div></div></div>
+    <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+      <div class="code-block"><div class="code-header"><span class="code-label">Python — Consumer with Auto-Commit</span><button class="code-copy">📋 Copy</button></div>
+<pre>from confluent_kafka import Consumer, KafkaError
+import json
+
+config = {
+    'bootstrap.servers': 'localhost:9092',
+    'group.id': 'order-processing',
+    'auto.offset.reset': 'earliest',  # Start from beginning if no committed offset
+    'enable.auto.commit': True,        # Auto-commit every 5s (default)
+    'session.timeout.ms': 30000,       # Heartbeat timeout
+    'max.poll.interval.ms': 300000,    # Max time between polls
+}
+
+consumer = Consumer(config)
+consumer.subscribe(['orders'])
+
+try:
+    while True:
+        msg = consumer.poll(timeout=1.0)  # Wait up to 1s for a message
+        if msg is None:
+            continue
+        if msg.error():
+            if msg.error().code() == KafkaError._PARTITION_EOF:
+                continue  # End of partition — normal
+            raise Exception(msg.error())
+        
+        # Process the message
+        order = json.loads(msg.value().decode('utf-8'))
+        print(f"[{msg.topic()}][P{msg.partition()}][O{msg.offset()}] {order}")
+finally:
+    consumer.close()  # Commits offsets and leaves group cleanly
+</pre></div>
+      <div class="code-block"><div class="code-header"><span class="code-label">Python — Manual Offset Commit (At-Least-Once)</span><button class="code-copy">📋 Copy</button></div>
+<pre>consumer = Consumer({
+    'bootstrap.servers': 'localhost:9092',
+    'group.id': 'payment-processor',
+    'auto.offset.reset': 'earliest',
+    'enable.auto.commit': False,   # We control when to commit
+})
+consumer.subscribe(['payments'])
+
+batch = []
+BATCH_SIZE = 100
+
+try:
+    while True:
+        msg = consumer.poll(1.0)
+        if msg is None:
+            continue
+        if msg.error():
+            continue
+
+        batch.append(json.loads(msg.value()))
+
+        if len(batch) >= BATCH_SIZE:
+            # Process the batch (e.g., write to DB)
+            process_batch(batch)
+            # Commit AFTER successful processing
+            consumer.commit(asynchronous=False)
+            print(f"Committed offset after processing {len(batch)} records")
+            batch = []
+finally:
+    if batch:
+        process_batch(batch)
+        consumer.commit()
+    consumer.close()
+</pre></div></div></div>
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+      <div class="card"><div class="card-title">Exercise 1: Single Consumer</div>
+        <p>1. Write a consumer that subscribes to "orders" and prints each message</p>
+        <p>2. Produce 20 messages while the consumer is running — observe real-time delivery</p>
+        <p>3. Stop the consumer, produce 10 more, restart — observe it resumes from committed offset</p>
+        <p>4. Change <code>auto.offset.reset</code> to 'latest' — observe behavior difference</p>
+      </div>
+      <div class="card"><div class="card-title">Exercise 2: Consumer Group Scaling</div>
+        <p>1. Create a topic with 4 partitions</p>
+        <p>2. Start 1 consumer in group "workers" — it gets all 4 partitions</p>
+        <p>3. Start a 2nd consumer in the same group — observe rebalance (2 partitions each)</p>
+        <p>4. Start a 3rd and 4th — each gets 1 partition</p>
+        <p>5. Start a 5th — observe it gets NO partitions (idle consumer)</p>
+      </div>
+      <div class="card"><div class="card-title">Exercise 3: Manual Commit</div>
+        <p>1. Disable auto-commit and implement manual commit after every 10 messages</p>
+        <p>2. Process messages then kill the consumer mid-batch (before commit)</p>
+        <p>3. Restart — observe messages are redelivered (at-least-once semantics)</p>
+        <p>4. Compare with auto-commit: kill during processing — are messages lost?</p>
+      </div></div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Assignments</div>
+      <div class="card"><div class="card-title">Assignment 1: Delivery Semantics Guide (Mini)</div>
+        <p>Document the three delivery guarantees: at-most-once (commit before process), at-least-once (process then commit), exactly-once (transactions). For each: explain the config, diagram the failure scenario, and recommend use cases.</p>
+      </div>
+      <div class="card"><div class="card-title">Assignment 2: Multi-Topic Consumer (Medium)</div>
+        <p>Build a consumer that subscribes to 3 topics (orders, payments, shipments) using pattern subscription. Route messages to different handlers based on topic. Implement graceful shutdown with signal handling and offset commit on exit.</p>
+      </div>
+      <div class="card"><div class="card-title">Assignment 3: Consumer Lag Monitor (Advanced)</div>
+        <p>Write a script that uses <code>kafka-consumer-groups.sh --describe</code> (or the AdminClient API) to monitor consumer lag. Alert when lag exceeds a threshold. Track lag over time and visualize with a simple chart or log file.</p>
+      </div></div></div>
+    <div class="tab-pane" id="quiz">
+      <div class="section-heading"><span class="icon">📊</span>Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">In a consumer group, how are partitions assigned?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) All consumers read all partitions</div><div class="quiz-opt" data-correct="true">B) Each partition is assigned to exactly one consumer in the group</div><div class="quiz-opt" data-correct="false">C) Partitions are shared randomly</div><div class="quiz-opt" data-correct="false">D) Consumers negotiate</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What happens if you have more consumers than partitions?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Error</div><div class="quiz-opt" data-correct="true">B) Extra consumers sit idle</div><div class="quiz-opt" data-correct="false">C) Partitions are split</div><div class="quiz-opt" data-correct="false">D) Messages are duplicated</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What is the risk of auto-commit?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Too slow</div><div class="quiz-opt" data-correct="true">B) Messages may be committed before processing completes (at-least-once)</div><div class="quiz-opt" data-correct="false">C) Data loss</div><div class="quiz-opt" data-correct="false">D) Schema errors</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What is cooperative rebalancing?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) All partitions revoked at once</div><div class="quiz-opt" data-correct="true">B) Only necessary partitions move — minimizes disruption</div><div class="quiz-opt" data-correct="false">C) No rebalancing occurs</div><div class="quiz-opt" data-correct="false">D) Manual partition assignment</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Exactly-once in Kafka requires:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) acks=0</div><div class="quiz-opt" data-correct="true">B) Transactions or idempotent downstream processing</div><div class="quiz-opt" data-correct="false">C) Multiple consumer groups</div><div class="quiz-opt" data-correct="false">D) ZooKeeper</div></div></div>
+      <div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+    <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+      <div class="answer-item"><div class="answer-q">Q1: In a consumer group, how are partitions assigned?</div><div class="answer-correct">✅ B) Each partition is assigned to exactly one consumer in the group</div></div>
+      <div class="answer-item"><div class="answer-q">Q2: What happens if you have more consumers than partitions?</div><div class="answer-correct">✅ B) Extra consumers sit idle</div></div>
+      <div class="answer-item"><div class="answer-q">Q3: What is the risk of auto-commit?</div><div class="answer-correct">✅ B) Messages may be committed before processing completes (at-least-once)</div></div>
+      <div class="answer-item"><div class="answer-q">Q4: What is cooperative rebalancing?</div><div class="answer-correct">✅ B) Only necessary partitions move — minimizes disruption</div></div>
+      <div class="answer-item"><div class="answer-q">Q5: Exactly-once in Kafka requires:</div><div class="answer-correct">✅ B) Transactions or idempotent downstream processing</div></div>
+    </div>
+    <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Production application?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failures?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance and mitigation strategies.</div></div>
+    </div>
+    <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
+      <div class="card mb-12"><div class="card-title">🚫 Auto-Commit Before Processing</div><p>With auto-commit, offsets may be committed before processing finishes. If the consumer crashes mid-processing, those messages are lost (at-most-once). Disable auto-commit and commit manually after successful processing for at-least-once.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 More Consumers Than Partitions</div><p>Kafka assigns at most one consumer per partition within a group. If you have 6 partitions and 8 consumers, 2 sit idle. Scale partitions BEFORE adding consumers.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Not Handling Rebalances</div><p>When a consumer joins/leaves the group, partitions are reassigned. Without a rebalance callback, in-flight processing may produce duplicates or miss commits. Use on_revoke to commit offsets before losing partitions.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Blocking Too Long in poll() Loop</div><p>If processing takes longer than max.poll.interval.ms, the consumer is considered dead and gets kicked from the group. Keep processing fast or increase the interval for batch workloads.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>Third common error.</p></div>
+    </div>
+    <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
+      <li class="obj-item">Consumers read messages from topic partitions and track progress via committed offsets</li>
+      <li class="obj-item">Consumer groups enable parallel processing — Kafka assigns partitions to group members</li>
+      <li class="obj-item">At most one consumer per partition within a group — more consumers than partitions means idle instances</li>
+      <li class="obj-item">auto.offset.reset controls behavior when no committed offset exists (earliest vs latest)</li>
+      <li class="obj-item">Manual commit (enable.auto.commit=False) gives at-least-once delivery guarantees</li>
+      <li class="obj-item">Rebalance happens when consumers join/leave — use callbacks to handle in-flight work</li>
+    </ul></div></div>
+    <div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Config / Concept</th><th>Description</th></tr>
+      <tr><td>group.id</td><td>Consumer group name — partitions shared within group</td></tr>
+      <tr><td>auto.offset.reset</td><td>earliest (replay all) or latest (new messages only)</td></tr>
+      <tr><td>enable.auto.commit</td><td>True: auto-commit every 5s; False: manual commit</td></tr>
+      <tr><td>consumer.poll(timeout)</td><td>Fetch next message, blocking up to timeout seconds</td></tr>
+      <tr><td>consumer.commit()</td><td>Commit current offsets to Kafka (sync or async)</td></tr>
+      <tr><td>consumer.close()</td><td>Commit offsets, leave group, release partitions</td></tr>
+      <tr><td>session.timeout.ms</td><td>Heartbeat timeout — consumer considered dead if exceeded</td></tr>
+      <tr><td>max.poll.interval.ms</td><td>Max time between poll() calls before consumer is evicted</td></tr>
+      <tr><td>Consumer lag</td><td>Difference between latest offset and committed offset</td></tr>
+      <tr><td>kafka-consumer-groups.sh --describe</td><td>Show offsets, lag, and partition assignment per group</td></tr>
+    </table></div></div>
+    <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button></div></div></div>
+    
+
+    <div class="day-nav"><a href="day-02.html" class="btn btn-ghost prev-btn">← Day 2</a><a href="day-04.html" class="btn btn-primary next-btn">Day 4 →</a></div>
+  </div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "What is a consumer group?", "a": "Set of consumers sharing the same group.id — partitions distributed among them"}, {"q": "Max parallelism for a consumer group?", "a": "Equal to the number of partitions — extra consumers beyond that sit idle"}, {"q": "Auto-commit vs manual?", "a": "Auto: periodic background commit (simple). Manual: commit after processing (safer, more control)"}, {"q": "What triggers rebalancing?", "a": "Consumer joining, leaving, crashing, or new partitions added"}, {"q": "Eager vs cooperative rebalance?", "a": "Eager: revoke all, reassign (stop-the-world). Cooperative: incremental moves only"}, {"q": "3 delivery semantics?", "a": "At-most-once (may lose), at-least-once (may duplicate), exactly-once (transactions/idempotent)"}, {"q": "What is consumer lag?", "a": "Difference between latest offset (log-end) and consumer's committed offset — measures how far behind"}, {"q": "What does session.timeout.ms control?", "a": "Time before broker considers consumer dead if no heartbeat received"}];
+</script>
+<script src="../assets/js/curricula.js?v=10"></script>
+<script src="../assets/js/app.js?v=10"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-15';</script>
+</body>
+</html>

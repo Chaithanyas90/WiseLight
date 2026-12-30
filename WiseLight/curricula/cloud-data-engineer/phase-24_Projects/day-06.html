@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 24 Day 6 — Streaming Platform — Deploy &amp; Test | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 24 — End-to-End Projects</a><span class="sep">›</span><span class="current">Day 6</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-06" data-phase="phase-24" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 6 of 18</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 6 — Streaming Platform — Deploy &amp; Test</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">K8s deployment, load testing, failure recovery, and monitoring dashboards</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 7 min</span></div><p class="wl-hook-text">You have built a streaming pipeline that works on your laptop. Now you need to deploy it to Kubernetes, prove it handles 500 000 events per second, and show it recovers cleanly when things break.</p><p class="wl-bigidea"><strong>Big idea:</strong> A streaming system is only production-ready when it survives real load and real failures.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🚀</span><div class="obj-text"><strong>Deploy Flink on Kubernetes with auto-scaling</strong>Running your job on Kubernetes lets it scale automatically and restart itself without manual intervention.</div></div>
+<div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Build Grafana dashboards for streaming metrics</strong>Visible metrics let you spot problems before users notice them.</div></div>
+<div class="obj-item"><span class="obj-icon">🔥</span><div class="obj-text"><strong>Load test at 500K events per second</strong>Synthetic load reveals the true bottleneck before real traffic does.</div></div>
+<div class="obj-item"><span class="obj-icon">💥</span><div class="obj-text"><strong>Verify recovery after broker and consumer failures</strong>Chaos testing proves your data guarantees hold even when components crash.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🚀 Deploying Flink on Kubernetes</div><p>Picture a busy restaurant kitchen. You don't tell every cook where to stand. You hand over a written plan, and a head chef sets up the stations. Kubernetes works like that head chef for containers: it runs them and keeps them managed.</p><p>On its own, though, Kubernetes doesn't know what a Flink job or a checkpoint is. The Flink Kubernetes Operator teaches it those ideas. As a data engineer, you describe the cluster you want once, and the operator builds and looks after it.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre>apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+spec:
+  jobManager:    # one pod, coordinates job and tracks checkpoints
+    replicas: 1
+  taskManager:   # worker pods that process data
+    replicas: 3
+  job:
+    checkpointingInterval: 30000
+  flinkConfiguration:
+    state.checkpoints.dir: s3://bucket_name/checkpoints  # survives pod restarts
+    restart-strategy: fixed-delay
+    restart-strategy.fixed-delay.attempts: "3"           # retry up to 3 times</pre></div>
+<ul class="wl-points"><li><strong>FlinkDeployment YAML</strong> is the single written plan for your whole cluster. You submit it, and the operator creates the pods for you without manual setup.</li><li><strong>JobManager</strong> is the one pod that acts like the shift supervisor. It coordinates the job and keeps track of how far checkpoints have progressed.</li><li><strong>TaskManagers</strong> are the worker pods that do the real data processing. You begin with three of them.</li><li><strong>Checkpoint directory</strong> points to S3. Because the saved state lives outside the pods, it is still there when a pod restarts.</li><li><strong>Restart strategy</strong> says what Flink does after a failure. It retries up to three times before giving up.</li><li><strong>Horizontal Pod Autoscaler (HPA)</strong> watches consumer lag and adds or removes TaskManagers automatically.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of Kubernetes as an air-traffic controller. It decides where each plane (container) lands, restarts crashed planes, and opens more runways when traffic grows. The analogy stops working because Kubernetes does not care about physical distance the way airports do.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📊 Three Layers of Observability</div><p>Imagine running a shop with no window, no till receipts and no doorbell. You would only learn about problems when customers complained. A production streaming system needs the same kind of awareness, so you can see trouble before users do.</p><p>Data engineers use three layers for this: metrics, logs and alerts. Each answers a different question, and together they give you the full picture.</p>
+<ul class="wl-points"><li><strong>Metrics</strong> are numbers tracked over time. Flink exposes them through a Prometheus reporter set with <code>metrics.reporter.prom.port: 9249</code>. Prometheus scrapes them every 30 seconds, and Grafana turns them into charts.</li><li><strong>Logs</strong> are the diary entries of your system, written as structured JSON records. They flow into Elasticsearch, and you search them in Kibana.</li><li><strong>Alerts</strong> are the doorbell. They ring when a metric crosses a threshold, and you label each one with a severity, <em>critical</em> or <em>warning</em>.</li><li><strong>Critical alerts</strong>, such as a checkpoint failure or a job going down, go to PagerDuty. They are loud enough to wake someone up.</li><li><strong>Warning alerts</strong> are for things like lag above 100 000 records for five minutes. They go to Slack, where the team can look at them without panic.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Metric</th><th>What it measures</th><th>Example threshold</th></tr><tr><td><code>consumer_lag</code></td><td>Records waiting to be processed</td><td>Warning &gt; 100 000 for 5 min</td></tr><tr><td><code>checkpoint_duration</code></td><td>Time to complete one checkpoint</td><td>Critical if consistently rising</td></tr><tr><td><code>end_to_end_latency</code></td><td>p50, p95, p99 event delay</td><td>p99 per your SLA</td></tr><tr><td><code>throughput</code></td><td>Events processed per second</td><td>Baseline vs. peak comparison</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of consumer lag like a queue at a coffee shop. If the queue grows faster than the barista serves it, you need more baristas, and that is auto-scaling. Unlike a coffee shop, Kubernetes can add baristas in under a minute.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔥 Load Testing: Find the Bottleneck</div><p>Before a bridge opens, engineers drive heavy trucks over it to see where it bends first. Load testing does the same for your pipeline. You push far more traffic than usual and watch which part gives way first.</p><p>The aim is to learn this on your own schedule, before real users find out for you.</p><ol class="wl-steps"><li>Start a synthetic producer at 10_000 events/sec, which is roughly normal load.</li><li>Double the rate every 2 minutes.</li><li>Stop when you reach 500_000 events/sec.</li><li>Watch the 4 key metrics. The first one to degrade points to your bottleneck.</li><li>Tune that bottleneck, then repeat the whole run.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">text · syntax</span><button class="code-copy">📋 Copy</button></div><pre>Step 1: start synthetic producer at 10_000 events/sec   # roughly normal load
+Step 2: double the rate every 2 minutes
+Step 3: stop when you reach 500_000 events/sec
+Step 4: watch the 4 key metrics — first to degrade = bottleneck
+Step 5: tune that bottleneck, then repeat</pre></div>
+<ul class="wl-points"><li><strong>Goal</strong> is to find the weakest link, not to wreck the system. You want to leave it standing, just better understood.</li><li><strong>CPU bottleneck</strong> looks like TaskManagers stuck at 100%. The fix is to increase parallelism.</li><li><strong>Memory bottleneck</strong> looks like garbage-collection (GC) pauses that make latency spike. The fix is to raise the memory limits.</li><li><strong>Network bottleneck</strong> looks like the broker's bandwidth being saturated. The fix is to adjust batch size.</li><li><strong>Disk bottleneck</strong> looks like slow checkpoint writes. The fix is to tune RocksDB compaction.</li><li><strong>p99 latency</strong> is the delay that the slowest 1 in 100 events experiences. It is the number that matters most when you promise an SLA.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Bottleneck type</th><th>Symptom</th><th>Tuning lever</th></tr><tr><td>CPU</td><td>TaskManagers at 100%</td><td>Increase parallelism</td></tr><tr><td>Memory</td><td>GC pauses spike latency</td><td>Raise memory limits</td></tr><tr><td>Network</td><td>Broker bandwidth saturated</td><td>Adjust batch size</td></tr><tr><td>Disk</td><td>Checkpoint writes slow</td><td>Tune RocksDB compaction</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Write down p50, p95 and p99 latency at every load level. If you skip the in-between measurements, you can't tell exactly when the system started to degrade.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💥 Chaos Testing: Prove Fault Tolerance</div><p>A fire drill feels disruptive, but it is the only way to know the exits really work. Chaos testing is a fire drill for your pipeline. You break things on purpose and check that the system recovers and loses no records.</p><p>Each experiment has an expected outcome and a key check. If the check fails, you have found a gap while it is still cheap to fix.</p>
+<ul class="wl-points"><li><strong>Kill a TaskManager pod</strong> and Flink restarts the task from the last checkpoint. Then confirm that no records were lost or double-counted.</li><li><strong>Kill the JobManager</strong> and a standby JobManager takes over. Confirm that recovery takes under two minutes.</li><li><strong>Network partition</strong> means isolating a broker. Confirm that exactly-once semantics still hold and that no duplicates show up in the output table.</li><li><strong>Corrupt message</strong> means injecting a malformed event. The job should send it to the dead-letter topic and keep running instead of crashing.</li><li><strong>Dead-letter topic</strong> is a separate Kafka topic, like a lost-and-found box, where bad records wait so you can inspect them later.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Scenario</th><th>Expected outcome</th><th>Key check</th></tr><tr><td>Kill TaskManager</td><td>Restart from last checkpoint</td><td>No lost or duplicate records</td></tr><tr><td>Kill JobManager</td><td>Standby takes over</td><td>Recovery under 2 minutes</td></tr><tr><td>Network partition</td><td>Exactly-once semantics hold</td><td>No duplicates in output table</td></tr><tr><td>Corrupt message</td><td>Routed to dead-letter topic</td><td>Job keeps running</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Run chaos tests in a staging environment first. In production, with no rollback plan, they can cause real data loss.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Production Tuning Levers</div><p>Think of a mixing desk in a studio. After your load and chaos tests, you know which sliders matter. Now you nudge them until the sound, or in this case the system, meets your SLA.</p><p>There are four main levers to adjust. Each one trades something for something else, so change them with the test results in front of you.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre>flinkConfiguration:
+  parallelism.default: "8"                  # higher = more CPU, less lag
+  execution.checkpointing.interval: "30000" # 30 s = less reprocess, more overhead
+  state.backend: rocksdb
+  state.backend.rocksdb.compaction.style: level  # tune if checkpoint writes are slow
+  taskmanager.memory.process.size: 4096m    # larger = better throughput, lower latency (less GC pressure)</pre></div>
+<ul class="wl-points"><li><strong>Parallelism</strong> sets how many parallel tasks run for each operator. Higher values use more CPU but cut down lag.</li><li><strong>Checkpoint interval</strong> of 30 s means little data to replay after a crash, at the cost of extra overhead.</li><li><strong>Checkpoint interval</strong> of 5 min keeps overhead low, but recovery takes longer after a failure because more data must be replayed.</li><li><strong>Batch size and memory</strong> trade throughput against latency. Tune them until they match what your SLA asks for.</li><li><strong>RocksDB compaction</strong> tidies state in the background. If checkpoint writes are slow, its compaction settings are the place to look.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Log every tuning change in your performance report. Next to it, record baseline throughput, peak throughput, p99 latency at peak, and the recovery time for each chaos scenario.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📋 Runbooks: Calm On-Call Response</div><p>It is 3 a.m. and your phone buzzes. You are half asleep and an alert is firing. Would you rather improvise or follow a clear checklist? A runbook is that checklist: a written guide telling the on-call engineer exactly what to do for one specific alert.</p><p>It is the same idea as the card in a cockpit. The steps are written down in advance so nobody has to think from scratch under stress.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">text · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Runbook template for each alert
+alert_name: alert_name
+
+what_it_means: &gt;
+  one sentence describing the condition
+
+how_to_confirm:
+  - step to verify the alert is real
+  - command or dashboard link
+
+resolution_steps:
+  1. first action
+  2. second action
+  3. escalate to team_name if unresolved after time_limit</pre></div>
+<ul class="wl-points"><li><strong>Purpose</strong> is to turn 3 a.m. panic into a calm, numbered checklist you can simply follow.</li><li><strong>Each runbook</strong> covers a single alert. It says what the alert means, how to confirm it is real, and the numbered steps to resolve it.</li><li><strong>Critical runbooks</strong> handle checkpoint failure and job-down situations, tied to the PagerDuty alerts.</li><li><strong>Warning runbooks</strong> handle high consumer lag, tied to the Slack alerts.</li><li><strong>Write runbooks</strong> right after load and chaos testing, while you still remember exactly how things failed.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>A runbook with missing steps is worse than none, because engineers follow it with confidence and can make things worse. After every incident, review each runbook and fix any step that did not work.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Flink Kubernetes Operator</dt><dd>A Kubernetes extension that manages Flink cluster lifecycle — creating, scaling, and upgrading Flink jobs automatically.</dd><dt>Horizontal Pod Autoscaler (HPA)</dt><dd>A Kubernetes feature that adds or removes pods automatically based on a metric, such as Kafka consumer lag.</dd><dt>Consumer lag</dt><dd>The gap between the latest message offset in a Kafka topic and the offset the consumer has processed so far.</dd><dt>p99 latency</dt><dd>The processing time that 99% of events fall below; the slowest 1 in 100 events, used as a worst-case SLA measure.</dd><dt>Dead-letter topic</dt><dd>A separate Kafka topic where malformed or unprocessable messages are sent instead of crashing the pipeline.</dd><dt>Checkpoint</dt><dd>A consistent snapshot of Flink job state saved to durable storage (S3) so the job can resume from that point after a failure.</dd><dt>Runbook</dt><dd>A written step-by-step guide telling an engineer exactly how to respond when a specific alert fires.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgf21855t dgf21855d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgf21855t">Streaming Deploy and Monitor Flow</title><desc id="dgf21855d">Events flow from Kafka through Flink on Kubernetes into the Delta Lake, while Prometheus and Grafana watch every step.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Kafka Broker</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Source topic, 500K</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">ev/s</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Flink on K8s</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">JobMgr +</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">TaskManagers</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Delta Lake/S3</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">Output + checkpoints</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Prometheus+Grafa</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Metrics, alerts,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">dashboards</text></g></svg><figcaption><strong>Streaming Deploy and Monitor Flow.</strong> Events flow from Kafka through Flink on Kubernetes into the Delta Lake, while Prometheus and Grafana watch every step.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────── Streaming Platform — Deploy &amp; Monitor ────────────────┐
+│                                                                │
+│  Deployment (Kubernetes + Flink Operator)                     │
+│  ┌────────────────────────────────────────────────────────┐   │
+│  │  Flink Cluster (Kubernetes)                            │   │
+│  │  ├── JobManager (1 pod) — coordinates                  │   │
+│  │  ├── TaskManager (3 pods) — process data               │   │
+│  │  └── Checkpoints → S3 (every 60s)                      │   │
+│  │                                                         │   │
+│  │  Auto-scaling: TaskManagers scale 1-10 based on lag    │   │
+│  └────────────────────────────────────────────────────────┘   │
+│                                                                │
+│  Monitoring Stack:                                             │
+│  ┌─────────────────────────────────────────────────────────┐  │
+│  │ Metrics:                                                │  │
+│  │ • Kafka consumer lag (alert if &gt;100K records)          │  │
+│  │ • Checkpoint duration (alert if &gt;5 min)                 │  │
+│  │ • Event processing latency (p99 &lt; 5s)                   │  │
+│  │ • Throughput (events/sec by partition)                  │  │
+│  │                                                         │  │
+│  │ Logs: JSON-formatted → Elasticsearch → Kibana          │  │
+│  │ Alerts: PagerDuty for job failures, Slack for warnings │  │
+│  └─────────────────────────────────────────────────────────┘  │
+└────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does the Horizontal Pod Autoscaler use consumer lag rather than CPU to scale Flink TaskManagers?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Consumer lag directly measures whether the pipeline is keeping up with incoming data. CPU can be low even when lag is growing (for example, if the bottleneck is network I/O), so lag is a more reliable signal that more processing capacity is needed.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This FlinkDeployment YAML shows how to declare a complete Flink cluster on Kubernetes using the Flink Operator. It matters because a single file replaces dozens of manual kubectl commands and makes your deployment reproducible.</p><ol class="wl-steps"><li>The top section sets the Flink image version and enables RocksDB as the state backend, which handles large state efficiently on disk.</li><li>The checkpoints directory points to S3 so state survives pod restarts; the 60-second interval balances recovery speed against overhead.</li><li>JobManager gets 1 CPU and 2 GB RAM (coordination only); each of the three TaskManagers gets 2 CPU and 4 GB RAM for actual data processing.</li><li>The job section references the compiled JAR on S3, sets parallelism to 10, and uses savepoint upgrade mode so deployments do not lose state.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">yaml · Flink Kubernetes Deployment (YAML)</span><button class="code-copy">📋 Copy</button></div><pre><code>apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+metadata:
+  name: clickstream-analytics
+spec:
+  image: flink:1.18
+  flinkVersion: v1_18
+  flinkConfiguration:
+    taskmanager.numberOfTaskSlots: "4"
+    state.backend: rocksdb
+    state.checkpoints.dir: s3://checkpoints/clickstream
+    execution.checkpointing.interval: 60s
+    restart-strategy: fixed-delay
+    restart-strategy.fixed-delay.attempts: "3"
+  jobManager:
+    resource:
+      memory: "2048m"
+      cpu: 1
+  taskManager:
+    replicas: 3
+    resource:
+      memory: "4096m"
+      cpu: 2
+  job:
+    jarURI: s3://flink-jobs/clickstream-analytics.jar
+    parallelism: 10
+    upgradeMode: savepoint
+    savepointTriggerNonce: 0</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This Prometheus configuration and alert rule set shows how to scrape Flink metrics and fire alerts when the pipeline falls behind or checkpoints fail. It matters because silent failures are the most dangerous kind in production.</p><ol class="wl-steps"><li>The scrape config tells Prometheus to pull metrics from the Flink JobManager on port 9249 every 30 seconds.</li><li>The HighKafkaLag alert fires a warning to Slack if consumer lag on the clickstream topic stays above 100 000 records for five consecutive minutes.</li><li>The CheckpointFailure alert fires immediately as critical (PagerDuty) the moment any checkpoint fails, because a failed checkpoint means the job cannot recover cleanly.</li><li>The Python freshness check is a custom metric: it reads the last-modified timestamp of the Delta table on S3 and sends an alert if the table has not been updated in ten minutes.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">yaml · Monitoring (Prometheus + Grafana)</span><button class="code-copy">📋 Copy</button></div><pre><code># prometheus.yml — scrape Flink metrics
+scrape_configs:
+  - job_name: flink
+    static_configs:
+      - targets: ["flink-jobmanager:9249"]
+
+# Alert rule: high consumer lag
+groups:
+  - name: streaming_alerts
+    interval: 30s
+    rules:
+      - alert: HighKafkaLag
+        expr: kafka_consumer_lag{topic="clickstream"} &gt; 100000
+        for: 5m
+        annotations:
+          summary: "Kafka consumer lag &gt;100K for 5 min"
+        labels:
+          severity: warning
+          
+      - alert: CheckpointFailure
+        expr: flink_checkpoint_failures_total &gt; 0
+        annotations:
+          summary: "Flink checkpoint failed"
+        labels:
+          severity: critical
+
+# Python: check Delta freshness (custom metric)
+from datetime import datetime, timedelta
+import boto3
+
+def check_delta_freshness():
+    """Alert if Delta table not updated in 10 min"""
+    last_mod = get_last_modified("s3://lake/streaming/active_users")
+    age = datetime.now() - last_mod
+    if age &gt; timedelta(minutes=10):
+        send_alert(f"Delta table stale: {age.seconds}s old")</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Flink Auto-scaling and Lag</h3><p>This simulation models a Flink-like consumer that auto-scales TaskManagers based on consumer lag, just as HPA does in Kubernetes. Change PRODUCER_RATE or LAG_THRESHOLD to see how the system responds.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Flink auto-scaling based on consumer lag (Kubernetes HPA concept)
+# Standard library only — no real Kafka or Kubernetes involved.
+
+import random
+import statistics
+
+random.seed(42)
+
+# --- Configuration (change these to experiment) ---
+PRODUCER_RATE = 12000   # events per second arriving
+LAG_THRESHOLD = 5000    # HPA adds a worker when lag exceeds this
+SIMULATION_TICKS = 20   # each tick = 1 second
+EVENTS_PER_WORKER = 4000  # each TaskManager processes this many events/sec
+
+# --- State ---
+lag = 0           # current consumer lag (unprocessed events)
+workers = 2       # starting TaskManagers
+latencies = []    # p99 tracking
+
+print(f"{'Tick':&gt;4} {'Produced':&gt;9} {'Consumed':&gt;9} {'Lag':&gt;8} {'Workers':&gt;8} {'p99 lat(ms)':&gt;12}")
+print("-" * 60)
+
+for tick in range(1, SIMULATION_TICKS + 1):
+    # Produce events with small random variation
+    produced = int(PRODUCER_RATE * random.uniform(0.9, 1.1))
+
+    # HPA decision: scale up if lag is high, scale down if lag is low
+    if lag &gt; LAG_THRESHOLD and workers &lt; 10:
+        workers += 1
+    elif lag &lt; LAG_THRESHOLD // 2 and workers &gt; 1:
+        workers -= 1
+
+    # Consume events
+    capacity = workers * EVENTS_PER_WORKER
+    consumed = min(capacity, produced + lag)
+    lag = max(0, lag + produced - consumed)
+
+    # Simulate p99 latency: grows with lag
+    base_latency_ms = 50
+    lag_penalty_ms = lag / 1000  # 1ms per 1000 events of lag
+    p99 = base_latency_ms + lag_penalty_ms + random.uniform(0, 10)
+    latencies.append(p99)
+
+    print(f"{tick:&gt;4} {produced:&gt;9} {consumed:&gt;9} {lag:&gt;8} {workers:&gt;8} {p99:&gt;12.1f}")
+
+print("-" * 60)
+print(f"\nSummary over {SIMULATION_TICKS} seconds:")
+print(f"  Final lag       : {lag:,} events")
+print(f"  Final workers   : {workers}")
+print(f"  Median p99 lat  : {statistics.median(latencies):.1f} ms")
+print(f"  Max p99 lat     : {max(latencies):.1f} ms")
+if lag == 0:
+    print("  Result: pipeline kept up with load.")
+else:
+    print(f"  Result: pipeline fell behind — consider raising EVENTS_PER_WORKER or lowering PRODUCER_RATE.")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Raise PRODUCER_RATE to 20000 and watch lag climb until more workers are added.</li><li>Lower LAG_THRESHOLD to 2000 to trigger faster scale-up and observe smoother lag control.</li><li>Set EVENTS_PER_WORKER to 2000 to simulate slower workers and see if the pipeline falls behind.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Steps</div>
+<div class="card mb-12"><div class="card-title">Step 1: Deploy to Kubernetes</div><p>Package Flink job as Docker image. Create FlinkDeployment YAML: JobManager (1), TaskManager (3), checkpoints to S3. Deploy with kubectl apply. Verify: job running, checkpoints succeeding, consuming from Kafka.</p></div>
+<div class="card mb-12"><div class="card-title">Step 2: Set Up Monitoring</div><p>Expose Flink metrics to Prometheus (port 9249). Create Grafana dashboard: Kafka lag, checkpoint duration, event processing latency (p50/p99), throughput. Add alerts: lag &gt;100K for 5 min, checkpoint failure.</p></div>
+<div class="card mb-12"><div class="card-title">Step 3: Load Test</div><p>Increase producer rate to 50K events/sec (5x normal). Observe: does lag grow? Do TaskManagers auto-scale? What is p99 latency under load? Identify bottleneck (CPU/memory/network). Tune parallelism.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Step 4: Chaos Testing</div><p>Kill a TaskManager pod. Verify: job restarts from checkpoint, no data loss, lag recovers within 2 min. Kill JobManager. Verify: failover to standby (if HA configured). Document recovery time.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Stretch 1: Blue-Green Deployment</div><p>Run two Flink jobs in parallel (blue=current, green=new). Compare outputs for 1 hour. If green matches blue, switch traffic (update Kafka consumer group). Zero-downtime upgrade. Automate with Argo Rollouts.</p></div><div class="card mb-12"><div class="card-title">Stretch 2: Cost Optimization</div><p>Track: compute cost per million events processed. Optimize: use spot instances for TaskManagers (60% savings), tune checkpoint interval vs recovery time, reduce state size (compact data). Target: &lt;$0.10 per million events.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">HPA scales consumers based on:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Time of day</div><div class="quiz-opt" data-correct="true">B) Consumer lag (difference between latest offset and committed offset)</div><div class="quiz-opt" data-correct="false">C) CPU only</div><div class="quiz-opt" data-correct="false">D) Manual trigger</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">End-to-end latency measures:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Network ping</div><div class="quiz-opt" data-correct="true">B) Time from event production to dashboard visibility (full pipeline)</div><div class="quiz-opt" data-correct="false">C) Kafka only</div><div class="quiz-opt" data-correct="false">D) Just processing</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Failure testing should verify:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) No failures occur</div><div class="quiz-opt" data-correct="true">B) System recovers correctly and maintains data guarantees after component failures</div><div class="quiz-opt" data-correct="false">C) Manual intervention</div><div class="quiz-opt" data-correct="false">D) Perfect uptime</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Checkpoint interval trade-off:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) No trade-off</div><div class="quiz-opt" data-correct="true">B) Shorter: less data loss on crash but more overhead. Longer: less overhead but more reprocessing</div><div class="quiz-opt" data-correct="false">C) Always 1 second</div><div class="quiz-opt" data-correct="false">D) Always 1 hour</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Strimzi operator manages:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Redis</div><div class="quiz-opt" data-correct="true">B) Kafka cluster lifecycle on Kubernetes (provisioning, scaling, upgrades)</div><div class="quiz-opt" data-correct="false">C) Spark</div><div class="quiz-opt" data-correct="false">D) Airflow</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: HPA scales consumers based on:</div><div class="answer-correct">✅ B) Consumer lag (difference between latest offset and committed offset)</div><div class="answer-explain">Consumer lag — the gap between the latest Kafka offset and the committed offset — is the correct scaling signal because it directly measures whether the pipeline is falling behind. CPU alone is wrong because a pipeline can have low CPU but still accumulate lag if the bottleneck is network or disk I/O.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: End-to-end latency measures:</div><div class="answer-correct">✅ B) Time from event production to dashboard visibility (full pipeline)</div><div class="answer-explain">End-to-end latency covers the full journey from when an event is produced to when it appears on the dashboard, including Kafka ingestion, Flink processing, storage writes, and dashboard refresh. Measuring only Kafka or only processing hides delays in other stages.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: Failure testing should verify:</div><div class="answer-correct">✅ B) System recovers correctly and maintains data guarantees after component failures</div><div class="answer-explain">The purpose of failure testing is to confirm that the system recovers correctly and maintains its data guarantees (no loss, no duplicates) after a component fails. Expecting no failures at all is unrealistic; the goal is resilience, not perfection.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Checkpoint interval trade-off:</div><div class="answer-correct">✅ B) Shorter: less data loss on crash but more overhead. Longer: less overhead but more reprocessing</div><div class="answer-explain">A shorter checkpoint interval reduces the amount of data that must be reprocessed after a crash (less data loss) but adds CPU and I/O overhead during normal operation. A longer interval reduces that overhead but means more reprocessing on recovery — this is a genuine trade-off with no universally correct answer.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Strimzi operator manages:</div><div class="answer-correct">✅ B) Kafka cluster lifecycle on Kubernetes (provisioning, scaling, upgrades)</div><div class="answer-explain">The Strimzi operator manages the full Kafka cluster lifecycle on Kubernetes — provisioning brokers, handling rolling upgrades, and scaling the cluster. It does not manage Redis, Spark, or Airflow; those require their own operators or Helm charts.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain your design<span class="iq-arrow">▶</span></div><div class="iq-body">Walk through architecture decisions.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Trade-offs?<span class="iq-arrow">▶</span></div><div class="iq-body">Alternatives considered and why rejected.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Scale &amp; failure?<span class="iq-arrow">▶</span></div><div class="iq-body">How would you handle 10x load or region failure?</div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Mistake 1</div><p>Common pitfall.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 2</div><p>Anti-pattern.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 3</div><p>Oversight.</p></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Kubernetes deployment: JobManager (coordinator) + TaskManagers (workers), checkpoints to S3, auto-scaling based on lag</li><li class="obj-item">Monitoring: Kafka lag, checkpoint duration, processing latency (p99), throughput — all exposed to Prometheus + Grafana</li><li class="obj-item">Alerting: critical (checkpoint failure, job down) → PagerDuty; warning (high lag, slow processing) → Slack</li><li class="obj-item">Chaos testing validates: job recovery from checkpoint, no duplicate counts, lag recovery &lt;2 min after failure</li><li class="obj-item">Streaming project complete: real-time processing, fault-tolerant, monitored, production-ready for portfolio</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Action</th><th>Command / Tool</th></tr><tr><td>Deploy Flink</td><td>kubectl apply -f flink-deployment.yaml</td></tr><tr><td>Check job status</td><td>kubectl get flinkdeployment</td></tr><tr><td>View logs</td><td>kubectl logs flink-taskmanager-0</td></tr><tr><td>Trigger savepoint</td><td>kubectl patch ... savepointTriggerNonce</td></tr><tr><td>Kafka lag</td><td>kafka-consumer-groups --describe --group flink-consumer</td></tr><tr><td>Scale TaskManagers</td><td>kubectl scale ... --replicas=5</td></tr><tr><td>Prometheus metrics</td><td>curl flink-jobmanager:9249/metrics</td></tr><tr><td>Grafana dashboard</td><td>Import Flink dashboard ID 10369</td></tr><tr><td>Chaos test</td><td>kubectl delete pod flink-taskmanager-1</td></tr><tr><td>Cost tracking</td><td>Cloud billing API + tags</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="JobManager: 1 pod (coordinator, checkpoint triggering, scheduling). TaskManagers: N pods (actual data processing, state storage). Checkpoints: stored on S3/HDFS. Flink Operator: manages lifecycle (deploy, scale, upgrade, savepoint)." data-front="Flink on Kubernetes architecture?"></div>
+<div class="fc-item" data-back="Kafka lag (backlog size), checkpoint duration (state size growth), event processing latency (p50/p99), throughput (events/sec), task backpressure (% time waiting), job uptime, error rate." data-front="Key metrics to monitor in streaming?"></div>
+<div class="fc-item" data-back="Critical (PagerDuty): job down, checkpoint failure, data loss risk. Warning (Slack): high lag (&gt;5 min of data), slow checkpoints (&gt;5 min), elevated latency (p99 &gt;10s). Info: deployments, scaling events." data-front="Alerting strategy for streaming?"></div>
+<div class="fc-item" data-back="Increase producer rate (2x, 5x, 10x normal). Measure: does lag grow linearly? When does backpressure start? What is max sustainable throughput? Identify bottleneck: CPU-bound (add TaskManagers) vs I/O-bound (optimize sink)." data-front="Load testing streaming pipelines?"></div>
+<div class="fc-item" data-back="Kill TaskManager: verify job restarts from checkpoint, no data loss. Kill JobManager: verify HA failover (if configured). Network partition: verify timeout + recovery. Chaos Mesh: automate fault injection on schedule." data-front="Chaos testing for fault tolerance?"></div>
+<div class="fc-item" data-back="Spot instances for TaskManagers (60% cheaper, acceptable for stateless or frequent checkpoints). Tune checkpoint interval (longer = less overhead). Reduce state size (compact, TTL). Right-size: scale down during off-peak. Monitor cost per event." data-front="Cost optimization for streaming?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-05.html">← Day 5</a><a class="btn btn-primary next-btn" href="day-07.html">Day 7 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "HPA for streaming?", "a": "Scale consumer pods based on Kafka consumer lag metric — keeps up with load"}, {"q": "Latency percentiles?", "a": "p50: median. p95: 95th percentile (important for SLA). p99: tail latency"}, {"q": "Failure recovery test?", "a": "Kill component → measure recovery time → verify no data loss → document"}, {"q": "Checkpoint interval?", "a": "Trade-off: 30s typical. Shorter = less data at risk. Longer = less IO overhead"}, {"q": "Strimzi?", "a": "K8s operator for Kafka — manages brokers, topics, users as Custom Resources"}, {"q": "Consumer lag?", "a": "Messages produced but not yet consumed — primary health metric for streaming"}, {"q": "Dead-letter queue?", "a": "Route unparseable/failed messages to separate topic for investigation"}, {"q": "Runbook content?", "a": "Symptom → diagnosis steps → resolution → escalation path → prevention"}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-24';</script>
+</body></html>

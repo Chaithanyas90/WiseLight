@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 26 Day 6 — Dataflow (Apache Beam): Batch &amp; Streaming | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 26 — GCP for Data Engineers</a><span class="sep">›</span><span class="current">Day 6</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-06" data-phase="cde-gcp" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 6 of 11</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Advanced</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 6 — Dataflow (Apache Beam): Batch &amp; Streaming</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Beam model, PCollections and transforms, windows and triggers, templates, autoscaling and Streaming Engine</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your orders pipeline breaks on one malformed JSON record, or you need to aggregate live Pub/Sub events into one-minute revenue windows — Dataflow and Apache Beam solve both problems with the same portable code.</p><p class="wl-bigidea"><strong>Big idea:</strong> Apache Beam gives you one model for batch and streaming; Dataflow runs it at scale.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🧩</span><div class="obj-text"><strong>Explain pipelines, PCollections, and PTransforms</strong>Understanding the Beam model lets you read any Beam pipeline and reason about its data flow.</div></div>
+<div class="obj-item"><span class="obj-icon">📦</span><div class="obj-text"><strong>Write a batch pipeline from GCS to BigQuery</strong>Batch pipelines are the most common starting point for moving historical data into a warehouse.</div></div>
+<div class="obj-item"><span class="obj-icon">🌊</span><div class="obj-text"><strong>Build a streaming pipeline with windows and triggers</strong>Windows and triggers let you turn a continuous stream of events into timed aggregations.</div></div>
+<div class="obj-item"><span class="obj-icon">🛡️</span><div class="obj-text"><strong>Route bad records to a dead-letter output</strong>Dead-letter outputs prevent one bad record from crashing or stalling your entire pipeline.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🧩 Pipelines, PCollections, and PTransforms</div><p>Picture a sandwich shop at lunchtime. Orders arrive, one person slices, another adds fillings, a third wraps. Nobody carries one sandwich through every step alone. The work flows through stations.</p><p>Apache Beam is an open-source programming model built around that idea. Your data flows through a directed graph of transformations called a <strong>pipeline</strong>. As a data engineer, you care because you describe the stations once and Beam spreads the work across many machines.</p>
+
+<ul class="wl-points"><li><strong>Pipeline</strong> is the whole map of the journey. Data comes in, passes through transforms, and ends up in a sink, such as a file or a table.</li><li><strong>PCollection</strong> (parallel collection) is the pile of data moving through the map. Beam splits it across many workers at the same time, so no single machine holds the whole pile.</li><li><strong>PTransform</strong> is any operation you apply to a PCollection. It takes one PCollection in and gives a new PCollection out.</li><li><strong>Parallel processing</strong> means the records are handled across workers at once. Think of ten cooks each taking a share of the orders, instead of one cook working through the queue.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Imagine a PCollection as a conveyor belt of boxes, with each PTransform as a station that weighs, labels, or sorts every box. Here is where the picture fails: a real belt moves boxes one after another, while a PCollection is processed in parallel by many workers at once.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Core Transforms and Runners</div><p>Say you want to tidy a huge guest list: fix each name, drop the invalid entries, then save the result. You do not want to invent new tools for each of those jobs.</p><p>Beam ships built-in transforms for these common jobs. A <strong>runner</strong> is the engine that actually executes your pipeline on a specific platform. You write the recipe once, and the runner is the kitchen that cooks it.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>import apache_beam as beam
+
+with beam.Pipeline(runner='DirectRunner') as p:   # or 'DataflowRunner'
+    result = (
+        p
+        | 'Read'   &gt;&gt; beam.io.ReadFromText(file_path)
+        | 'Map'    &gt;&gt; beam.Map(transform_fn)          # one-in one-out
+        | 'Filter' &gt;&gt; beam.Filter(condition_fn)       # keep matching elements
+        | 'Write'  &gt;&gt; beam.io.WriteToText(output_path)
+    )</pre></div>
+<ul class="wl-points"><li><strong>Map</strong> transforms each element and always returns exactly one result per input. One box in, one box out.</li><li><strong>FlatMap</strong> is like Map but looser. Your function may return zero, one, or many elements for each input, such as splitting a sentence into words.</li><li><strong>Filter</strong> is a bouncer. Only elements that pass your condition get through.</li><li><strong>ParDo</strong> is the general-purpose tool. You write a <code>DoFn</code> class with a <code>process</code> method, and Beam calls it for each element.</li><li><strong>GroupByKey</strong> gathers every value that shares a key into one iterable, like putting all receipts for one customer into one folder.</li><li><strong>CombinePerKey</strong> totals things up per key, for example a sum or a count. It is usually more efficient than <code>GroupByKey</code> because it can combine partial results before gathering everything.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Runner</th><th>Where it runs</th><th>Typical use</th></tr><tr><td><code>DirectRunner</code></td><td>Local laptop or CI</td><td>Unit testing and development</td></tr><tr><td><code>DataflowRunner</code></td><td>Google Cloud Dataflow</td><td>Production batch and streaming jobs</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>The pipeline code stays the same on both runners. You change just one pipeline option to move from testing on your laptop to running in the cloud.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🌊 Streaming: Windows, Watermarks, Triggers</div><p>A file has an end. A live feed of clicks never does. So how do you report "clicks per minute" when the data keeps arriving forever?</p><p>Streaming pipelines slice time into <strong>windows</strong>. They use <strong>watermarks</strong> to decide when each window is complete. It is like closing the tally for each minute once you are fairly sure the stragglers have shown up.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>import apache_beam as beam
+from apache_beam.transforms.window import FixedWindows, SlidingWindows, Sessions
+from apache_beam import Duration
+
+# events is a PCollection of timestamped records
+
+# Fixed window — 60-second non-overlapping buckets
+fixed = events | beam.WindowInto(FixedWindows(60))
+
+# Sliding window — 5-minute window advancing every 1 minute
+sliding = events | beam.WindowInto(SlidingWindows(5 * 60, 1 * 60))
+
+# Session window — closes after gap_size seconds of inactivity per key
+sessions = events | beam.WindowInto(Sessions(gap_size=300))
+
+# Allowed lateness — accept late records up to 120 seconds after window closes
+late_ok = events | beam.WindowInto(
+    FixedWindows(60),
+    allowed_lateness=Duration(seconds=120)
+)</pre></div>
+<ul class="wl-points"><li><strong>Bounded dataset</strong> has a known end, such as a file. An <strong>unbounded dataset</strong> never ends, such as a live Pub/Sub topic.</li><li><strong>Fixed windows</strong> are equal-length buckets that never overlap, for example one bucket every 60 seconds.</li><li><strong>Sliding windows</strong> overlap. A 5-minute window that advances every 1 minute means each event lands in several windows.</li><li><strong>Session windows</strong> are built per key. They close once a configurable gap of inactivity passes, like a visit that ends when the shopper goes quiet.</li><li><strong>Watermark</strong> is Beam's best guess of how far event time has progressed in the input. Once it passes a window's end boundary, Beam treats that window as complete.</li><li><strong>Triggers</strong> decide when results are emitted. You can send early speculative results, or late results that catch delayed records.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>If you set <code>allowed_lateness=120</code>, Beam keeps accepting records that arrive up to 2 minutes after their window closed. Without it, those late records would be dropped silently.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">☁️ Dataflow: Autoscaling and Templates</div><p>Running your own cluster is like owning a restaurant and hiring cooks by hand every time the crowd changes. Dataflow offers the opposite: you hand over the recipe and it handles the kitchen.</p><p>When you use the DataflowRunner, Google Cloud Dataflow fully manages the infrastructure. It scales workers automatically based on pipeline throughput.</p><ol class="wl-steps"><li>You submit your pipeline with the DataflowRunner.</li><li>Dataflow compiles it into an optimised execution graph.</li><li>It provisions workers and starts processing.</li><li>While the job runs, it adds or removes workers and rebalances work as needed.</li></ol>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre>python pipeline.py \
+  --runner=DataflowRunner \
+  --project=gcp_project_id \
+  --region=region_name \
+  --temp_location=gs://bucket_name/tmp \
+  --template_location=gs://bucket_name/templates/template_name  # for Flex Templates</pre></div>
+<ul class="wl-points"><li><strong>Execution graph</strong> is the optimised plan Dataflow builds from your pipeline before it provisions any workers.</li><li><strong>Autoscaling</strong> adds workers when throughput is high and removes them when it drops. You do not intervene.</li><li><strong>Dynamic rebalancing</strong> moves work between workers at runtime, so one slow worker does not become the bottleneck.</li><li><strong>Streaming Engine</strong> moves window state and timers off the workers onto a managed service. That means less worker memory use and faster autoscaling.</li><li><strong>Dataflow Shuffle</strong> does the same kind of offloading for batch jobs. The shuffle phase moves to a managed service, which lightens the workers.</li><li><strong>Flex Templates</strong> package your pipeline as a container image. Teammates can launch it from the console or API and pass parameters without touching the code.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Feature</th><th>Job type</th><th>What it offloads</th></tr><tr><td><code>Streaming Engine</code></td><td>Streaming</td><td>Window state and timers off worker VMs</td></tr><tr><td><code>Dataflow Shuffle</code></td><td>Batch</td><td>Shuffle phase off worker VMs</td></tr><tr><td><code>Flex Templates</code></td><td>Both</td><td>Pipeline launch config into a container image</td></tr></table></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🛡️ Reliability: Dead-Letter Outputs and Drain</div><p>Imagine one malformed order jamming a whole assembly line. Everything behind it waits. Streaming pipelines face exactly this, so you plan for bad records and for shutting down safely.</p><p>This section covers explicit error routing and a clean stop strategy. Together they prevent data loss and stalled jobs.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>import apache_beam as beam
+
+BAD_RECORDS = 'bad_records'  # tag name for the dead-letter output
+
+class SafeDoFn(beam.DoFn):
+    def process(self, element):
+        try:
+            yield transform_fn(element)          # main output
+        except Exception as e:
+            yield beam.pvalue.TaggedOutput(       # route to dead-letter
+                BAD_RECORDS, {'record': element, 'error': str(e)}
+            )
+
+results, bad = (
+    pcollection
+    | beam.ParDo(SafeDoFn()).with_outputs(BAD_RECORDS, main='good')
+)
+
+bad | 'WriteDeadLetter' &gt;&gt; beam.io.WriteToBigQuery(dead_letter_table)</pre></div>
+<ul class="wl-points"><li><strong>Unhandled exception</strong> inside a <code>DoFn</code> makes Beam retry that element over and over. The whole pipeline stalls.</li><li><strong>Dead-letter pattern</strong> means you catch exceptions inside <code>process</code>. Bad records go to a tagged secondary PCollection instead of crashing the flow.</li><li><strong>Dead-letter table</strong> in BigQuery holds those bad records. You can inspect them later while the main pipeline keeps running.</li><li><strong>Drain</strong> stops reading new data and finishes everything already buffered. Then it shuts down cleanly. Use it for normal production shutdowns.</li><li><strong>Cancel</strong> throws away all in-flight data immediately. Never use it on a production streaming job.</li><li><strong>Update</strong> swaps in new pipeline code while keeping the existing window state, so you can deploy with zero downtime.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Stop method</th><th>In-flight data</th><th>When to use</th></tr><tr><td><code>Drain</code></td><td>Preserved and flushed</td><td>Normal production shutdown</td></tr><tr><td><code>Cancel</code></td><td>Dropped immediately</td><td>Emergency only, never production</td></tr><tr><td><code>Update</code></td><td>State kept across versions</td><td>Deploying new pipeline code live</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not use <code>Cancel</code> to stop a streaming job in production. It drops all in-flight data at once, and you cannot recover it. Reach for <code>Drain</code> to get a clean shutdown.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>PCollection</dt><dd>A distributed, parallel dataset in a Beam pipeline; the data that flows between transforms.</dd><dt>PTransform</dt><dd>Any operation applied to a PCollection — reading, mapping, filtering, grouping, or writing.</dd><dt>DoFn</dt><dd>A user-defined function class used inside ParDo; its process method handles one element at a time.</dd><dt>Window</dt><dd>A time-based bucket that groups streaming events so they can be aggregated together.</dd><dt>Watermark</dt><dd>Beam's estimate of event-time progress; when it passes a window's end, that window is considered complete.</dd><dt>Flex Template</dt><dd>A Dataflow pipeline packaged as a container image so others can launch it with custom parameters.</dd><dt>Dead-letter output</dt><dd>A secondary tagged output that captures bad records so they do not crash or stall the pipeline.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgc78f7at dgc78f7ad" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgc78f7at">Streaming Pipeline Data Flow</title><desc id="dgc78f7ad">Events from Pub/Sub are parsed, windowed, and aggregated into BigQuery; bad records are routed to a separate error table.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Pub/Sub</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Unbounded orders</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">stream</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Parse + Window</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">ParDo →</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">FixedWindows(60s)</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Revenue table</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78"></text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">marts.store_revenue_1m</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-bad"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Dead-letter</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">ops.dead_letter</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">(errors)</text></g></svg><figcaption><strong>Streaming Pipeline Data Flow.</strong> Events from Pub/Sub are parsed, windowed, and aggregated into BigQuery; bad records are routed to a separate error table.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Streaming pipeline</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">Pub/Sub orders ─► ReadFromPubSub ─► ParDo(parse) ──┬─► valid
+                                                   └─► dead_letter ─► BigQuery errors
+ valid ─► WindowInto(FixedWindows(60)) ─► CombinePerKey(sum by store)
+       ─► WriteToBigQuery(marts.store_revenue_1m)
+
+ Dataflow: workers autoscale 1..N · Streaming Engine holds state</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">What is the difference between a PCollection and a PTransform?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>A PCollection is the data — a distributed dataset flowing through the pipeline. A PTransform is an operation that takes one PCollection and produces another, such as filtering records or computing a sum per key.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This batch pipeline shows the complete path from raw JSON files in GCS to a BigQuery staging table, demonstrating how to chain Beam transforms and configure the DataflowRunner with minimal options.</p><ol class="wl-steps"><li>PipelineOptions sets the runner to DataflowRunner and provides the GCP project, region, and a temporary GCS location Dataflow needs for staging files.</li><li>ReadFromText reads every JSON file matching the glob pattern and emits one string element per line.</li><li>Map(json.loads) parses each string into a Python dict; Filter drops records with a zero or missing amount; a second Map reshapes each dict to match the BigQuery schema.</li><li>WriteToBigQuery appends the shaped rows to the staging table, specifying column names and types in the schema string.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · batch_pipeline.py</span></div><pre><code>import json, apache_beam as beam
+from apache_beam.options.pipeline_options import PipelineOptions
+
+opts = PipelineOptions(runner="DataflowRunner", project="acme-data-dev",
+                       region="europe-west2", temp_location="gs://acme-tmp/beam")
+with beam.Pipeline(options=opts) as p:
+    (p
+     | "Read" &gt;&gt; beam.io.ReadFromText("gs://acme-lake-raw/orders/dt=2026-12-27/*.json")
+     | "Parse" &gt;&gt; beam.Map(json.loads)
+     | "Valid" &gt;&gt; beam.Filter(lambda o: o.get("amount", 0) &gt; 0)
+     | "Shape" &gt;&gt; beam.Map(lambda o: {"order_id": o["order_id"], "store_id": o["store_id"],
+                                      "amount": float(o["amount"])})
+     | "Write" &gt;&gt; beam.io.WriteToBigQuery("acme-data-dev:staging.orders",
+            schema="order_id:STRING,store_id:STRING,amount:FLOAT",
+            write_disposition=beam.io.BigQueryDisposition.WRITE_APPEND))</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This streaming pipeline shows how to read live events from Pub/Sub, safely parse them with a dead-letter output, aggregate revenue per store in one-minute fixed windows, and write both good and bad results to BigQuery.</p><ol class="wl-steps"><li>The Parse DoFn decodes each Pub/Sub message bytes, parses JSON, and yields a (store_id, amount) tuple on success; on any exception it yields a TaggedOutput named 'bad' with the raw text and error message.</li><li>with_outputs splits the ParDo result into two PCollections: parsed.ok for valid records and parsed.bad for errors.</li><li>WindowInto(FixedWindows(60)) groups valid records into 60-second buckets; allowed_lateness=120 accepts records up to 2 minutes late; CombinePerKey(sum) totals revenue per store within each window.</li><li>A final Map adds the window start timestamp to each row before writing to the revenue table; the bad branch writes directly to the dead-letter table.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · streaming_pipeline.py</span></div><pre><code>import json, apache_beam as beam
+from apache_beam import window
+from apache_beam.options.pipeline_options import PipelineOptions, StandardOptions
+
+class Parse(beam.DoFn):
+    def process(self, msg):
+        try:
+            o = json.loads(msg.decode())
+            yield (o["store_id"], float(o["amount"]))
+        except Exception as e:
+            yield beam.pvalue.TaggedOutput("bad", {"raw": msg.decode(errors="ignore"), "error": str(e)})
+
+opts = PipelineOptions(streaming=True, runner="DataflowRunner", project="acme-data-dev",
+                       region="europe-west2", temp_location="gs://acme-tmp/beam",
+                       enable_streaming_engine=True)
+with beam.Pipeline(options=opts) as p:
+    parsed = (p | beam.io.ReadFromPubSub(subscription="projects/acme-data-dev/subscriptions/orders-dataflow")
+                | beam.ParDo(Parse()).with_outputs("bad", main="ok"))
+    (parsed.ok
+     | beam.WindowInto(window.FixedWindows(60), allowed_lateness=120)
+     | beam.CombinePerKey(sum)
+     | beam.Map(lambda kv, w=beam.DoFn.WindowParam: {"store_id": kv[0], "revenue": kv[1],
+                                                     "window_start": w.start.to_utc_datetime().isoformat()})
+     | beam.io.WriteToBigQuery("acme-data-dev:marts.store_revenue_1m",
+            schema="store_id:STRING,revenue:FLOAT,window_start:TIMESTAMP"))
+    parsed.bad | beam.io.WriteToBigQuery("acme-data-dev:ops.dead_letter",
+            schema="raw:STRING,error:STRING")</code></pre></div><p>Tagged outputs keep bad records out of the main path without failing the job.</p><h3 class="mt-16">Try it in your browser — Simulate Beam Windows and Dead-Letter</h3><p>This simulation models how a Beam streaming pipeline assigns events to fixed time windows, aggregates revenue per store, and routes malformed records to a dead-letter list. Change WINDOW_SECONDS or add more events to see how the bucketing and error routing behave.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Apache Beam fixed-window aggregation and dead-letter routing.
+# Runs in-browser with the standard library only — no real Beam or Dataflow.
+
+import json, random, collections
+from datetime import datetime, timezone
+
+random.seed(42)
+
+WINDOW_SECONDS = 60  # change this to experiment
+
+# --- Simulate raw Pub/Sub messages (bytes) ---
+raw_messages = [
+    b'{"store_id": "A", "amount": 12.5, "ts": 0}',
+    b'{"store_id": "B", "amount": 7.0,  "ts": 10}',
+    b'{"store_id": "A", "amount": 3.0,  "ts": 55}',
+    b'NOT JSON AT ALL',                              # bad record
+    b'{"store_id": "B", "amount": 20.0, "ts": 61}',
+    b'{"store_id": "A", "amount": 5.0,  "ts": 119}',
+    b'{"store_id": "A", "amount": -1.0, "ts": 5}',  # invalid amount
+    b'{"store_id": "B", "amount": 9.0,  "ts": 62}',
+]
+
+# --- Step 1: Parse (mirrors the Parse DoFn) ---
+valid = []   # list of (window_bucket, store_id, amount)
+dead_letter = []  # list of {raw, error}
+
+for msg in raw_messages:
+    try:
+        o = json.loads(msg.decode())
+        amount = float(o["amount"])
+        if amount &lt;= 0:
+            raise ValueError(f"Non-positive amount: {amount}")
+        ts = int(o["ts"])
+        bucket = (ts // WINDOW_SECONDS) * WINDOW_SECONDS  # fixed window start
+        valid.append((bucket, o["store_id"], amount))
+    except Exception as e:
+        dead_letter.append({"raw": msg.decode(errors="ignore"), "error": str(e)})
+
+# --- Step 2: CombinePerKey(sum) within each window ---
+revenue = collections.defaultdict(float)  # (bucket, store_id) -&gt; total
+for bucket, store_id, amount in valid:
+    revenue[(bucket, store_id)] += amount
+
+# --- Step 3: Print results (mirrors WriteToBigQuery) ---
+print("=== marts.store_revenue (window aggregation) ===")
+for (bucket, store_id), total in sorted(revenue.items()):
+    window_start = datetime.fromtimestamp(bucket, tz=timezone.utc).isoformat()
+    print(f"  window_start={window_start}  store={store_id}  revenue={total:.2f}")
+
+print("\n=== ops.dead_letter ===")
+for rec in dead_letter:
+    print(f"  error='{rec['error']}'  raw='{rec['raw'][:40]}'")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change WINDOW_SECONDS to 120 and observe how events merge into fewer, larger revenue buckets.</li><li>Add a new message with amount 0 and watch it appear in the dead-letter list.</li><li>Add a duplicate store_id event in an existing window and see its amount added to that store's total.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: DirectRunner</div><p>Run the batch pipeline locally with runner=DirectRunner on a small file.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Dataflow batch</div><p>Run it on Dataflow and inspect the job graph, autoscaling and worker logs.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Streaming</div><p>Publish orders to Pub/Sub and run the streaming pipeline; query the 1-minute revenue table.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Template</div><p>Launch a Google-provided template (Pub/Sub to BigQuery) from the console with parameters.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Flex Template</div><p>Package the streaming pipeline as a Flex Template with parameters for subscription and output table.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Late data policy</div><p>Design windowing, triggers and accumulation for a KPI that must be shown early and corrected later.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Failing on bad records</div><p>An exception in a DoFn retries forever in streaming. Use tagged dead-letter outputs.</p></div><div class="card mb-12"><div class="card-title">GroupByKey on hot keys</div><p>Skewed keys overload one worker. Use CombinePerKey (with combiner lifting) or key salting.</p></div><div class="card mb-12"><div class="card-title">Cancel instead of drain</div><p>Cancelling a streaming job drops in-flight data; drain finishes buffered work first.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">A PCollection is:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A Dataflow worker</div><div class="quiz-opt" data-correct="true">B) A distributed dataset in a Beam pipeline</div><div class="quiz-opt" data-correct="false">C) A BigQuery table</div><div class="quiz-opt" data-correct="false">D) A Pub/Sub topic</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Which runner executes Beam on Google Cloud?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) DirectRunner</div><div class="quiz-opt" data-correct="true">B) DataflowRunner</div><div class="quiz-opt" data-correct="false">C) SparkRunner</div><div class="quiz-opt" data-correct="false">D) FlinkRunner</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Triggers control:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Worker count</div><div class="quiz-opt" data-correct="true">B) When window results are emitted</div><div class="quiz-opt" data-correct="false">C) IAM</div><div class="quiz-opt" data-correct="false">D) File formats</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">To stop a streaming job without losing buffered data, use:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Cancel</div><div class="quiz-opt" data-correct="true">B) Drain</div><div class="quiz-opt" data-correct="false">C) Delete</div><div class="quiz-opt" data-correct="false">D) Snapshot only</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Flex Templates package a pipeline as:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A JAR in BigQuery</div><div class="quiz-opt" data-correct="true">B) A container image with parameters</div><div class="quiz-opt" data-correct="false">C) A Composer DAG</div><div class="quiz-opt" data-correct="false">D) A Cloud Function</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: A PCollection is:</div><div class="answer-correct">B) A distributed dataset in a Beam pipeline</div><p>PCollections are the data flowing between transforms.</p><div class="answer-explain">A PCollection is the distributed dataset that flows between transforms in a Beam pipeline — it is not a worker, a table, or a topic, but the in-flight data itself. Option A (a Dataflow worker) is a common confusion because workers process PCollections, but they are not the same thing.</div></div><div class="answer-item"><div class="answer-q">Q2: Which runner executes Beam on Google Cloud?</div><div class="answer-correct">B) DataflowRunner</div><p>DataflowRunner submits to the managed service.</p><div class="answer-explain">The DataflowRunner is the Beam runner that submits and manages pipeline execution on Google Cloud Dataflow. The DirectRunner (option A) also runs Beam pipelines but only locally on your machine, not on Google Cloud.</div></div><div class="answer-item"><div class="answer-q">Q3: Triggers control:</div><div class="answer-correct">B) When window results are emitted</div><p>Triggers decide when panes fire.</p><div class="answer-explain">Triggers control when Beam emits the result of a window — for example, early speculative results before the watermark, or late results after it. They do not control worker count (that is autoscaling) or IAM or file formats.</div></div><div class="answer-item"><div class="answer-q">Q4: To stop a streaming job without losing buffered data, use:</div><div class="answer-correct">B) Drain</div><p>Drain processes buffered data before stopping.</p><div class="answer-explain">Drain stops a streaming job gracefully: it stops reading new messages but finishes processing everything already buffered before shutting down. Cancel (option A) drops in-flight data immediately, which can cause data loss in production.</div></div><div class="answer-item"><div class="answer-q">Q5: Flex Templates package a pipeline as:</div><div class="answer-correct">B) A container image with parameters</div><p>Flex Templates use container images.</p><div class="answer-explain">Flex Templates package a pipeline as a container image along with metadata that describes its parameters, so anyone can launch it from the console or API without modifying code. A JAR in BigQuery (option A) is not a real Dataflow concept, and a Composer DAG (option C) is a different orchestration tool.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is Apache Beam?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A unified programming model for batch and streaming pipelines that runs on several runners, including Dataflow, Flink and Spark.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How does Dataflow autoscale?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>It adds or removes workers based on backlog and CPU, with dynamic work rebalancing for batch and Streaming Engine for streaming state.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How do you update a running streaming pipeline?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Launch with --update and the same job name (with transform name mapping if renamed) to keep state, or drain and restart if the graph is incompatible.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Beam pipelines apply PTransforms to PCollections</li><li class="obj-item">Same code runs locally or on Dataflow</li><li class="obj-item">Windows, watermarks and triggers handle streaming</li><li class="obj-item">Dataflow autoscales and offers Streaming Engine</li><li class="obj-item">Flex Templates make pipelines reusable</li><li class="obj-item">Dead-letter outputs and drain keep pipelines safe</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>beam.Map / FlatMap / Filter</code></td><td>Element transforms</td></tr><tr><td><code>beam.ParDo(DoFn())</code></td><td>General processing</td></tr><tr><td><code>CombinePerKey(sum)</code></td><td>Efficient aggregation</td></tr><tr><td><code>WindowInto(FixedWindows(60))</code></td><td>1-minute windows</td></tr><tr><td><code>.with_outputs("bad", main="ok")</code></td><td>Tagged outputs</td></tr><tr><td><code>--runner=DataflowRunner</code></td><td>Run on Dataflow</td></tr><tr><td><code>--enable_streaming_engine</code></td><td>Offload streaming state</td></tr><tr><td><code>gcloud dataflow jobs drain id</code></td><td>Graceful stop</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-05.html">← Day 5</a><a class="btn btn-primary next-btn" href="day-07.html">Day 7 — Dataproc: Managed Spark &amp; Hadoop →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Beam core abstractions?", "a": "Pipeline, PCollection, PTransform, runner."}, {"q": "GroupByKey vs CombinePerKey?", "a": "CombinePerKey pre-aggregates on workers, reducing shuffle."}, {"q": "Accumulation modes?", "a": "Discarding or accumulating panes."}, {"q": "What is Streaming Engine?", "a": "Dataflow backend that holds streaming state and shuffle off workers."}, {"q": "How to run locally?", "a": "DirectRunner."}, {"q": "What is a Flex Template?", "a": "A containerised, parameterised pipeline launcher."}, {"q": "Drain vs cancel?", "a": "Drain finishes buffered work; cancel stops immediately."}, {"q": "Dead-letter pattern?", "a": "Tagged output to an error table or topic."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=13"></script>
+<script src="../assets/js/pyrunner.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-gcp';</script>
+</body></html>

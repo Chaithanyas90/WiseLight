@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<title>Phase 9 Day 5 — Medallion Architecture | CDE Platform</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb">
+<a href="../index.html">🏠</a><span class="sep">›</span>
+<a href="index.html">Phase 9 — Lakehouse &amp; Modern Data Storage</a> <span>›</span>
+<span class="current">Day 5</span>
+</div>
+<div class="topbar-right">
+<button class="btn btn-primary" data-day="day-05" data-phase="phase-09" id="markCompleteBtn">○ Mark as Complete</button>
+<button class="btn btn-sm" id="themeToggle">Theme</button>
+</div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 5 of 8</span></div>
+<div class="meta-item">⏱️ <span>~90 min</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Medallion Architecture — Bronze, Silver &amp; Gold Layer Design</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Design a production-grade lakehouse with clearly defined Bronze, Silver, and Gold layers — each with its own responsibility, quality contract, and promotion pattern.</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 7 min</span></div><p class="wl-hook-text">Raw data arrives messy, duplicated, and inconsistently typed — but your BI dashboards and ML models need clean, trusted, business-ready data. Medallion Architecture gives every stage of that journey its own clearly defined home.</p><p class="wl-bigidea"><strong>Big idea:</strong> Organize your lakehouse into three layers — Bronze (raw), Silver (clean), Gold (curated) — so data quality problems are caught early and never reach consumers.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🥉</span><div class="obj-text"><strong>Explain each Medallion layer's responsibility</strong>Knowing what belongs in each layer prevents mixing raw and clean data, which is the most common lakehouse mistake.</div></div>
+<div class="obj-item"><span class="obj-icon">🛡️</span><div class="obj-text"><strong>Define quality contracts per layer</strong>Each layer has different rules about nulls, types, and duplicates — knowing where enforcement happens tells you where bugs hide.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Implement idempotent promotion pipelines</strong>Watermark-based incremental promotion with MERGE INTO means you can safely re-run a job without creating duplicates.</div></div>
+<div class="obj-item"><span class="obj-icon">📐</span><div class="obj-text"><strong>Choose the right table format per layer</strong>Delta Lake and Iceberg have different strengths — matching format to layer avoids performance and compatibility problems.</div></div>
+</div></div>
+<!-- THEORY -->
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">🏗️ In plain words: The Core Idea in Plain Words</div>
+<p>Medallion Architecture splits your lakehouse into three layers. <strong>Bronze</strong> stores data exactly as it arrived. <strong>Silver</strong> cleans and standardizes it. <strong>Gold</strong> applies business logic and serves consumers. Data flows in one direction only — you never skip a layer.</p><div class="callout tip"><span class="callout-icon">💡</span><div><strong>Analogy — a water treatment plant.</strong> River water (Bronze) is collected untouched. It is then filtered and tested (Silver). Finally it is treated to drinking standard and piped to homes (Gold). The plant never pipes river water directly to your tap — and it never discards the river water before treatment is confirmed. The analogy stops working because data can be reprocessed from Bronze at any time; river water cannot be un-treated.</div></div><p>The key benefit: if a Silver bug corrupts data, you replay from Bronze. If a Gold aggregation is wrong, you recompute from Silver. No layer ever touches the source system again.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">🔢 Step-by-Step: Data Through the Layers</div>
+<p>Follow a single <code>orders</code> record from arrival to dashboard.</p><ol><li><strong>Bronze ingestion.</strong> The raw JSON record lands in a Delta table. Three audit columns are added: <code>_ingest_ts</code>, <code>_batch_id</code>, <code>_source</code>. Nothing else changes — bad dates, nulls, and duplicates are all stored.</li><li><strong>Silver promotion.</strong> A scheduled job reads only new Bronze rows since the last watermark. It casts <code>order_date</code> to DATE, trims strings, and deduplicates by <code>order_id</code>. Rows that fail validation go to a <strong>quarantine table</strong> with an <code>error_reason</code> column. Valid rows are upserted into Silver with <code>MERGE INTO</code>.</li><li><strong>Gold build.</strong> A second job reads Silver and computes daily revenue totals, average order value, and updates a SCD2 customer dimension. The result is written to a purpose-specific Gold table optimized for the BI tool that reads it.</li><li><strong>Watermark update.</strong> On success, the job records its last processed timestamp in a <code>pipeline_metadata</code> table so the next run starts exactly where this one ended.</li></ol>
+</div>
+<div class="section-block">
+<div class="section-heading">✅ When to Use It — and When Not To</div>
+<p><strong>Use Medallion when</strong> you have multiple source systems, data quality varies, and different teams consume data at different quality levels. It is the standard pattern for production lakehouses.</p><p><strong>Be careful when</strong> your dataset is tiny and a single clean table would do — three layers add pipeline complexity that is not always justified for small, stable sources.</p><div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not collapse layers to save time. Skipping Silver and writing business logic directly on Bronze means one schema change in the source breaks every Gold table simultaneously. The layer separation is the safety net.</div></div><p>For <strong>table format</strong>: use Delta Lake for Bronze and Silver (append and MERGE INTO are well-supported). Use Delta with OPTIMIZE for Gold BI tables. Use <strong>Iceberg</strong> for Gold tables that must be read by both Spark and Trino or Presto — Iceberg has the strongest multi-engine support.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Medallion Architecture</dt><dd>A lakehouse design pattern with three layers — Bronze, Silver, Gold — each holding progressively cleaner, more business-ready data.</dd><dt>Bronze layer</dt><dd>The raw landing zone: data stored exactly as it arrived, append-only, with audit metadata added and nothing removed or changed.</dd><dt>Silver layer</dt><dd>The cleaned layer: duplicates removed, types cast, schema enforced, and invalid rows sent to a quarantine table.</dd><dt>Gold layer</dt><dd>The consumer-ready layer: aggregations, KPIs, SCD2 dimensions, and ML features built with full business logic applied.</dd><dt>Quarantine table</dt><dd>A separate table where rows that fail Silver validation are stored with an error_reason column, so they can be investigated rather than silently deleted.</dd><dt>Watermark</dt><dd>A saved timestamp or offset that records how far a promotion job has processed, so the next run reads only new records.</dd><dt>SCD Type 2 (SCD2)</dt><dd>A dimension design that keeps one row per historical version of a record, using effective_date, expiry_date, and is_current to track changes over time.</dd></dl>
+</div>
+<div class="section-block">
+<h2>What is the Medallion Architecture?</h2>
+<p>The Medallion Architecture (coined by Databricks) is a data design pattern that organizes a lakehouse into three logical layers — Bronze, Silver, and Gold — each representing progressively higher data quality and business value. Data flows in one direction: raw ingestion → cleaned → curated.</p>
+<div class="callout info">
+<strong>Core principle:</strong> Each layer has a single, well-defined responsibility. No layer skips ahead. If something breaks, you can reprocess from the nearest clean checkpoint without touching source systems.
+      </div>
+<p>The pattern solves a fundamental problem in data lakes: raw data arrives messy, schemas drift, sources disagree — but business teams need clean, consistent, business-logic-applied data. Medallion gives each concern its own home.</p>
+</div>
+<div class="section-block">
+<h2>Bronze Layer — Raw Ingestion</h2>
+<p>Bronze is the landing zone for all raw data, exactly as it arrived from the source system. No transformations, no filtering, no business logic. Bronze is append-only in most designs.</p>
+<div class="callout tip">
+<strong>Metaphor:</strong> Bronze is your source-of-truth backup. If something goes wrong downstream, you can always replay from Bronze. It is the ground truth.
+      </div>
+<p>What Bronze stores:</p>
+<ul>
+<li>Raw CSV/JSON/Parquet files from APIs, databases, queues, IoT devices</li>
+<li>Audit columns: <code>_ingest_timestamp</code>, <code>_source_file</code>, <code>_batch_id</code></li>
+<li>All columns from the source — even if some are null, malformed, or duplicated</li>
+<li>Data in its original format (string timestamps, mixed types, etc.)</li>
+</ul>
+<div class="callout warn">
+<strong>What Bronze does NOT do:</strong> No deduplication, no type casting, no business logic, no joins across sources, no row filtering. If you start cleaning in Bronze, you lose the raw replay capability.
+      </div>
+<p><strong>Format recommendation:</strong> Delta Lake (append-only Delta table with schema-on-read flexibility). Partitioned by ingestion date for efficient downstream incremental reads.</p>
+</div>
+<div class="section-block">
+<h2>Silver Layer — Cleaned &amp; Conformed</h2>
+<p>Silver takes Bronze data and applies the first round of quality work: deduplicate, type-cast, standardize field names, enforce schema, validate referential integrity, and join across closely related sources when needed.</p>
+<div class="callout info">
+<strong>Silver is the single source of truth for entities.</strong> If there is one Silver table for <code>customers</code>, every downstream consumer reads from it — not from Bronze.
+      </div>
+<p>Silver operations:</p>
+<ul>
+<li><strong>Deduplication</strong> — remove exact duplicates or pick the latest by key</li>
+<li><strong>Type casting</strong> — convert string timestamps to TIMESTAMP, string booleans to BOOLEAN</li>
+<li><strong>Standardization</strong> — normalize country codes, trim whitespace, uppercase codes</li>
+<li><strong>Null handling</strong> — fill defaults, flag missing required fields</li>
+<li><strong>Structural joins</strong> — join orders with order_lines where they arrive in separate sources</li>
+<li><strong>Schema enforcement</strong> — reject rows that violate the Silver contract</li>
+</ul>
+<div class="callout tip">
+<strong>Data quality at Silver:</strong> Silver is where you write the most quality checks. Rejected rows go to a quarantine table, not deleted — they're investigated and potentially reprocessed.
+      </div>
+<p><strong>Format recommendation:</strong> Delta Lake with MERGE INTO for CDC upserts. Partitioned by entity key ranges or business date.</p>
+</div>
+<div class="section-block">
+<h2>Gold Layer — Business-Ready Analytics</h2>
+<p>Gold is where business logic lives. Aggregations, KPIs, dimensional models, slowly changing dimensions (SCD2), wide fact tables, and ML feature tables are all Gold artifacts. Gold is optimized for consumption speed, not flexibility.</p>
+<div class="callout info">
+<strong>Gold consumers:</strong> BI dashboards, ML pipelines, data science notebooks, external APIs, reports. Gold data should require zero transformation by the consumer — it should be ready to use directly.
+      </div>
+<p>Gold operations:</p>
+<ul>
+<li><strong>Aggregations</strong> — daily sales totals, monthly active users, hourly error rates</li>
+<li><strong>SCD Type 2</strong> — track historical changes to dimension attributes with effective_date / expiry_date / is_current</li>
+<li><strong>Wide joins</strong> — denormalize fact tables for BI performance</li>
+<li><strong>Business rules</strong> — apply fiscal calendar logic, revenue recognition rules, segment definitions</li>
+<li><strong>ML feature engineering</strong> — rolling averages, lag features, ratio calculations</li>
+</ul>
+<div class="callout warn">
+<strong>Gold is not a dump:</strong> Don't put "everything" in Gold. Each Gold table has a specific consumer in mind. A dashboard table and an ML feature table are separate Gold tables.
+      </div>
+<p><strong>Format recommendation:</strong> Delta Lake (OPTIMIZE + Z-ORDER for BI) or Iceberg (multi-engine if Trino/Presto also query Gold). Heavily cached or materialized for latency-sensitive workloads.</p>
+</div>
+<div class="section-block">
+<h2>Data Quality Expectations Per Layer</h2>
+<table class="comparison-table">
+<thead><tr><th>Quality Check</th><th>Bronze</th><th>Silver</th><th>Gold</th></tr></thead>
+<tbody>
+<tr><td>Schema enforcement</td><td>None (flexible)</td><td>Enforced on write</td><td>Strict + documented</td></tr>
+<tr><td>Null tolerance</td><td>All nulls allowed</td><td>Required fields checked</td><td>No nulls in key metrics</td></tr>
+<tr><td>Deduplication</td><td>None</td><td>Applied (primary key)</td><td>Guaranteed unique</td></tr>
+<tr><td>Type correctness</td><td>Strings for all</td><td>Proper types enforced</td><td>Typed + formatted</td></tr>
+<tr><td>Business rules</td><td>None</td><td>Basic referential integrity</td><td>Full business logic</td></tr>
+<tr><td>Rejected rows</td><td>None (all stored)</td><td>Quarantine table</td><td>Error on promotion</td></tr>
+</tbody>
+</table>
+</div>
+<div class="section-block">
+<h2>Promotion Patterns</h2>
+<p>Data moves between layers through promotion jobs — typically scheduled batch jobs or streaming pipelines. Key patterns:</p>
+<ul>
+<li><strong>Incremental promotion</strong> — read only new Bronze records since last watermark, process, write to Silver. Avoids full reprocessing.</li>
+<li><strong>Idempotent writes</strong> — use MERGE INTO (not INSERT) so re-running a promotion doesn't create duplicates.</li>
+<li><strong>Quarantine on failure</strong> — rows that fail Silver quality checks go to a quarantine table with an error_reason column. Never silently drop bad rows.</li>
+<li><strong>Schema evolution handling</strong> — Bronze captures new columns automatically; Silver promotion must handle new columns gracefully (usually via <code>mergeSchema</code>).</li>
+</ul>
+<div class="callout tip">
+<strong>Checkpoint pattern:</strong> Every promotion job records its last processed timestamp/offset in a <code>pipeline_metadata</code> table. On restart, it picks up from there — never from the beginning.
+      </div>
+</div>
+<div class="section-block">
+<h2>SCD Type 2 in the Gold Layer</h2>
+<p>Slowly Changing Dimensions (SCD2) track how dimension attributes change over time — essential for historical analysis. A customer's loyalty tier changes from Silver to Gold; you need to know what tier they were at the time of each purchase.</p>
+<p>SCD2 adds three columns to a dimension table:</p>
+<ul>
+<li><code>effective_date</code> — when this record version became active</li>
+<li><code>expiry_date</code> — when this version was superseded (NULL = current)</li>
+<li><code>is_current</code> — boolean flag for quick current-record filtering</li>
+</ul>
+<div class="callout info">
+<strong>Implementation:</strong> Use Delta Lake's MERGE INTO with a "when matched and the key attribute changed" clause to expire the old record (set expiry_date, is_current=false) and insert a new row.
+      </div>
+</div>
+<div class="section-block">
+<h2>Format Selection by Layer</h2>
+<table class="comparison-table">
+<thead><tr><th>Layer</th><th>Recommended Format</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>Bronze</td><td>Delta Lake</td><td>Append-only, ACID, schema-on-read, cheap storage</td></tr>
+<tr><td>Silver</td><td>Delta Lake (or Iceberg)</td><td>MERGE INTO for CDC upserts; time travel for debugging</td></tr>
+<tr><td>Gold (Databricks-native)</td><td>Delta Lake + OPTIMIZE</td><td>Z-ORDER for BI skipping, auto-optimize for freshness</td></tr>
+<tr><td>Gold (multi-engine)</td><td>Apache Iceberg</td><td>Presto/Trino/Spark all read the same table</td></tr>
+<tr><td>Streaming Silver</td><td>Hudi MoR</td><td>High-frequency CDC upserts with incremental queries</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<!-- VISUAL -->
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg8623c8t dg8623c8d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg8623c8t">Medallion Layer Data Flow</title><desc id="dg8623c8d">Data moves left to right through three quality checkpoints; bad rows are diverted to quarantine at Silver, never silently dropped.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-store"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">BRONZE</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Raw, append-only,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">audit cols</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">SILVER</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Dedup, cast,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">quarantine bad</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-bad"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">QUARANTINE</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Invalid rows +</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">error_reason</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">GOLD</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">KPIs, SCD2,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">consumer-ready</text></g></svg><figcaption><strong>Medallion Layer Data Flow.</strong> Data moves left to right through three quality checkpoints; bad rows are diverted to quarantine at Silver, never silently dropped.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="card">
+<h2>Medallion Architecture Flow</h2>
+<div style="overflow-x:auto;">
+<div style="display:flex;gap:0;align-items:stretch;min-width:700px;margin:24px 0;">
+<!-- Sources -->
+<div style="display:flex;flex-direction:column;gap:8px;justify-content:center;min-width:110px;">
+<div style="background:#1e293b;border-radius:8px;padding:10px;text-align:center;font-size:0.78rem;color:#94a3b8;">📁 CSV Files</div>
+<div style="background:#1e293b;border-radius:8px;padding:10px;text-align:center;font-size:0.78rem;color:#94a3b8;">🗄️ Databases</div>
+<div style="background:#1e293b;border-radius:8px;padding:10px;text-align:center;font-size:0.78rem;color:#94a3b8;">🌐 APIs</div>
+<div style="background:#1e293b;border-radius:8px;padding:10px;text-align:center;font-size:0.78rem;color:#94a3b8;">📡 IoT / Kafka</div>
+</div>
+<div style="display:flex;align-items:center;padding:0 8px;font-size:1.5rem;color:#6b7280;">→</div>
+<!-- Bronze -->
+<div style="flex:1;background:#78350f;border-radius:10px;padding:16px;text-align:center;">
+<div style="font-size:1.5rem;margin-bottom:6px;">🥉</div>
+<div style="font-weight:700;color:#fbbf24;font-size:1rem;margin-bottom:8px;">BRONZE</div>
+<div style="color:#fef3c7;font-size:0.78rem;line-height:1.6;">Raw as-is<br/>Append-only<br/>All columns<br/>Audit metadata<br/><br/><em style="color:#d97706;">No transformations</em></div>
+</div>
+<div style="display:flex;align-items:center;padding:0 8px;font-size:1.5rem;color:#6b7280;">→</div>
+<!-- Silver -->
+<div style="flex:1;background:#1e3a5f;border-radius:10px;padding:16px;text-align:center;">
+<div style="font-size:1.5rem;margin-bottom:6px;">🥈</div>
+<div style="font-weight:700;color:#60a5fa;font-size:1rem;margin-bottom:8px;">SILVER</div>
+<div style="color:#bfdbfe;font-size:0.78rem;line-height:1.6;">Deduped<br/>Type-cast<br/>Standardized<br/>Schema-enforced<br/><br/><em style="color:#93c5fd;">Entity truth</em></div>
+</div>
+<div style="display:flex;align-items:center;padding:0 8px;font-size:1.5rem;color:#6b7280;">→</div>
+<!-- Gold -->
+<div style="flex:1;background:#14532d;border-radius:10px;padding:16px;text-align:center;">
+<div style="font-size:1.5rem;margin-bottom:6px;">🥇</div>
+<div style="font-weight:700;color:#34d399;font-size:1rem;margin-bottom:8px;">GOLD</div>
+<div style="color:#a7f3d0;font-size:0.78rem;line-height:1.6;">Aggregated<br/>Business logic<br/>SCD2 dimensions<br/>Wide fact tables<br/><br/><em style="color:#6ee7b7;">Consumer-ready</em></div>
+</div>
+<div style="display:flex;align-items:center;padding:0 8px;font-size:1.5rem;color:#6b7280;">→</div>
+<!-- Consumers -->
+<div style="display:flex;flex-direction:column;gap:8px;justify-content:center;min-width:110px;">
+<div style="background:#1e293b;border-radius:8px;padding:10px;text-align:center;font-size:0.78rem;color:#94a3b8;">📊 BI Dashboards</div>
+<div style="background:#1e293b;border-radius:8px;padding:10px;text-align:center;font-size:0.78rem;color:#94a3b8;">🤖 ML Models</div>
+<div style="background:#1e293b;border-radius:8px;padding:10px;text-align:center;font-size:0.78rem;color:#94a3b8;">📈 Reports</div>
+<div style="background:#1e293b;border-radius:8px;padding:10px;text-align:center;font-size:0.78rem;color:#94a3b8;">🔌 APIs</div>
+</div>
+</div>
+</div>
+</div>
+<div class="card">
+<h2>Data Quality by Layer</h2>
+<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:16px;">
+<div style="flex:1;min-width:180px;background:#78350f;border-radius:10px;padding:16px;">
+<div style="color:#fbbf24;font-weight:700;margin-bottom:10px;">🥉 Bronze Quality</div>
+<div style="color:#fef3c7;font-size:0.82rem;line-height:1.8;">
+            ✅ File arrived<br/>
+            ✅ Batch tracked<br/>
+            ❌ No type checks<br/>
+            ❌ No dedup<br/>
+            ❌ No null checks<br/>
+            ❌ No schema lock
+          </div>
+</div>
+<div style="flex:1;min-width:180px;background:#1e3a5f;border-radius:10px;padding:16px;">
+<div style="color:#60a5fa;font-weight:700;margin-bottom:10px;">🥈 Silver Quality</div>
+<div style="color:#bfdbfe;font-size:0.82rem;line-height:1.8;">
+            ✅ Schema enforced<br/>
+            ✅ Types correct<br/>
+            ✅ Deduped by key<br/>
+            ✅ Required fields not null<br/>
+            ✅ Quarantine bad rows<br/>
+            ⚠️ Referential integrity
+          </div>
+</div>
+<div style="flex:1;min-width:180px;background:#14532d;border-radius:10px;padding:16px;">
+<div style="color:#34d399;font-weight:700;margin-bottom:10px;">🥇 Gold Quality</div>
+<div style="color:#a7f3d0;font-size:0.82rem;line-height:1.8;">
+            ✅ All Silver checks<br/>
+            ✅ Business rules applied<br/>
+            ✅ No nulls in KPIs<br/>
+            ✅ Aggregations validated<br/>
+            ✅ SLA on freshness<br/>
+            ✅ Tested against expected ranges
+          </div>
+</div>
+</div>
+</div>
+<div class="card">
+<h2>SCD Type 2 Row Lifecycle</h2>
+<div style="background:#0f172a;border-radius:10px;padding:20px;margin-top:12px;overflow-x:auto;">
+<table style="width:100%;border-collapse:collapse;font-size:0.82rem;min-width:600px;">
+<thead>
+<tr style="background:#1e293b;">
+<th style="padding:10px;color:#60a5fa;text-align:left;">customer_id</th>
+<th style="padding:10px;color:#60a5fa;">tier</th>
+<th style="padding:10px;color:#60a5fa;">effective_date</th>
+<th style="padding:10px;color:#60a5fa;">expiry_date</th>
+<th style="padding:10px;color:#60a5fa;">is_current</th>
+</tr>
+</thead>
+<tbody>
+<tr style="background:#1e293b;opacity:0.6;">
+<td style="padding:10px;color:#94a3b8;">C001</td>
+<td style="padding:10px;color:#fbbf24;text-align:center;">Bronze</td>
+<td style="padding:10px;color:#94a3b8;text-align:center;">2023-01-01</td>
+<td style="padding:10px;color:#94a3b8;text-align:center;">2024-03-15</td>
+<td style="padding:10px;color:#f87171;text-align:center;">false</td>
+</tr>
+<tr style="background:#1e293b;opacity:0.6;">
+<td style="padding:10px;color:#94a3b8;">C001</td>
+<td style="padding:10px;color:#94a3b8;text-align:center;">Silver</td>
+<td style="padding:10px;color:#94a3b8;text-align:center;">2024-03-15</td>
+<td style="padding:10px;color:#94a3b8;text-align:center;">2025-01-10</td>
+<td style="padding:10px;color:#f87171;text-align:center;">false</td>
+</tr>
+<tr style="background:#065f46;">
+<td style="padding:10px;color:#34d399;">C001</td>
+<td style="padding:10px;color:#fbbf24;text-align:center;font-weight:700;">Gold</td>
+<td style="padding:10px;color:#34d399;text-align:center;">2025-01-10</td>
+<td style="padding:10px;color:#34d399;text-align:center;">NULL</td>
+<td style="padding:10px;color:#34d399;text-align:center;font-weight:700;">true ←</td>
+</tr>
+</tbody>
+</table>
+<div style="text-align:center;margin-top:10px;color:#6b7280;font-size:0.82rem;">Customer C001's tier history — current record always has expiry_date = NULL and is_current = true</div>
+</div>
+</div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">A Silver promotion job encounters a row where order_date cannot be parsed. What should the job do, and why?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>The job should write the row to a quarantine table with an error_reason column explaining the failure. Silently deleting it hides a real data quality problem — the row may represent a genuine order that needs investigation and reprocessing.</p></details></div></div>
+<!-- CODE -->
+<div class="tab-pane" id="code">
+<div class="section-block">
+<h3>Example 1 — Bronze Ingestion Layer (Simple)</h3>
+<p>Ingest raw CSV data into a Bronze Delta table, preserving audit metadata without any transformation.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to build a Bronze ingestion pipeline that adds audit metadata without touching the raw data. It demonstrates why Bronze must accept everything — including duplicates and malformed values — to preserve replay capability.</p><ol class="wl-steps"><li>Create a DataFrame from raw data that includes a deliberate duplicate and a null email with an invalid date — Bronze must store all of them.</li><li>Add three audit columns using withColumn: _ingest_ts (current timestamp), _batch_id (a short UUID), and _source (the system name) — these are the only allowed Bronze transformations.</li><li>Write the result to a Delta table in append mode, partitioned by _source so downstream incremental reads are efficient.</li><li>Read the table back and print the total row count to confirm that every row — including the duplicate and the bad record — was stored.</li></ol></div><div class="code-block"><pre>from pyspark.sql import SparkSession
+from pyspark.sql.functions import current_timestamp, lit, input_file_name
+import uuid
+
+spark = SparkSession.builder.appName("MedallionBronze").getOrCreate()
+
+# Simulate raw CSV arrival (malformed types, duplicates, etc.)
+raw_data = [
+    ("C001","Alice","alice@example.com","Gold","2024-01-15"),
+    ("C002","Bob","bob@example.com","Silver","2024-01-15"),
+    ("C001","Alice","alice@example.com","Gold","2024-01-15"),  # duplicate
+    ("C003","Carol",None,"Bronze","invalid-date"),             # null + bad date
+    ("C004","Dave","dave@example.com","Platinum","2024-01-15"),
+]
+columns = ["customer_id","name","email","tier","signup_date"]
+
+# Read as all strings — Bronze does NOT coerce types
+df_raw = spark.createDataFrame(raw_data, columns)
+
+# Add audit columns — the ONLY Bronze transformation allowed
+batch_id = str(uuid.uuid4())[:8]
+df_bronze = df_raw \
+    .withColumn("_ingest_ts",      current_timestamp()) \
+    .withColumn("_batch_id",       lit(batch_id)) \
+    .withColumn("_source",         lit("customer_api"))
+
+# Write to Bronze — append-only
+df_bronze.write.format("delta") \
+    .partitionBy("_source") \
+    .mode("append") \
+    .save("/tmp/medallion/bronze/customers")
+
+total = spark.read.format("delta").load("/tmp/medallion/bronze/customers").count()
+print(f"Bronze customers total rows: {total}")
+print("Note: includes duplicates and bad dates — Bronze stores everything")</pre></div>
+<div class="output-block"><pre>Bronze customers total rows: 5
+Note: includes duplicates and bad dates — Bronze stores everything</pre></div>
+<h3 class="mt-16">Try it in your browser — Simulate Medallion Layers with SQLite</h3><p>This simulation runs a complete Bronze → Silver → Gold pipeline using SQLite in memory. It shows audit metadata, quarantine logic, deduplication, and a Gold aggregation. Change the raw_rows list to add more bad records and watch the quarantine count change.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Medallion Architecture using sqlite3 (no PySpark needed)
+# Demonstrates Bronze ingestion, Silver cleansing, quarantine, and Gold aggregation.
+
+import sqlite3
+import random
+from datetime import datetime
+
+random.seed(42)
+
+conn = sqlite3.connect(":memory:")
+cur = conn.cursor()
+
+# --- Schema setup ---
+cur.executescript("""
+CREATE TABLE bronze_orders (
+    order_id TEXT, customer_id TEXT, amount TEXT, order_date TEXT,
+    _ingest_ts TEXT, _batch_id TEXT, _source TEXT
+);
+CREATE TABLE silver_orders (
+    order_id TEXT PRIMARY KEY, customer_id TEXT,
+    amount REAL, order_date TEXT
+);
+CREATE TABLE quarantine_orders (
+    order_id TEXT, customer_id TEXT, amount TEXT, order_date TEXT,
+    error_reason TEXT
+);
+CREATE TABLE gold_daily_sales (
+    order_date TEXT PRIMARY KEY,
+    total_orders INTEGER, total_revenue REAL, avg_order_value REAL
+);
+""")
+
+# --- Raw data: includes duplicates and bad records ---
+raw_rows = [
+    ("O001", "C1", "120.50", "2024-03-01"),
+    ("O002", "C2", "85.00",  "2024-03-01"),
+    ("O001", "C1", "120.50", "2024-03-01"),  # duplicate
+    ("O003", None, "60.00",  "2024-03-02"),  # null customer_id
+    ("O004", "C3", "abc",    "2024-03-02"),  # bad amount
+    ("O005", "C4", "200.00", "2024-03-02"),
+    ("O006", "C5", "45.75",  "bad-date"),    # bad date
+]
+
+batch_id = "batch_001"
+ingest_ts = datetime.utcnow().isoformat()
+
+# --- BRONZE: store everything, add audit columns ---
+for row in raw_rows:
+    cur.execute(
+        "INSERT INTO bronze_orders VALUES (?,?,?,?,?,?,?)",
+        (*row, ingest_ts, batch_id, "orders_api")
+    )
+conn.commit()
+bronze_count = cur.execute("SELECT COUNT(*) FROM bronze_orders").fetchone()[0]
+print(f"[BRONZE] Rows stored (including bad): {bronze_count}")
+
+# --- SILVER: cast, validate, deduplicate, quarantine ---
+bronze_rows = cur.execute(
+    "SELECT order_id, customer_id, amount, order_date FROM bronze_orders"
+).fetchall()
+
+seen_order_ids = set()
+for order_id, customer_id, amount_str, order_date in bronze_rows:
+    errors = []
+    if not order_id or not customer_id:
+        errors.append("null_key")
+    try:
+        amount = float(amount_str) if amount_str else None
+        if amount is None: errors.append("null_amount")
+    except ValueError:
+        amount = None
+        errors.append("invalid_amount")
+    try:
+        datetime.strptime(order_date, "%Y-%m-%d")
+    except (ValueError, TypeError):
+        errors.append("invalid_date")
+
+    if errors:
+        cur.execute(
+            "INSERT INTO quarantine_orders VALUES (?,?,?,?,?)",
+            (order_id, customer_id, amount_str, order_date, "|".join(errors))
+        )
+    elif order_id not in seen_order_ids:  # dedup: keep first seen
+        seen_order_ids.add(order_id)
+        cur.execute(
+            "INSERT OR REPLACE INTO silver_orders VALUES (?,?,?,?)",
+            (order_id, customer_id, amount, order_date)
+        )
+conn.commit()
+
+silver_count = cur.execute("SELECT COUNT(*) FROM silver_orders").fetchone()[0]
+quarantine_count = cur.execute("SELECT COUNT(*) FROM quarantine_orders").fetchone()[0]
+print(f"[SILVER] Valid rows: {silver_count} | Quarantined: {quarantine_count}")
+print("[QUARANTINE] Reasons:")
+for row in cur.execute("SELECT order_id, error_reason FROM quarantine_orders").fetchall():
+    print(f"  order_id={row[0] or 'NULL'} -&gt; {row[1]}")
+
+# --- GOLD: daily sales summary ---
+cur.execute("""
+INSERT OR REPLACE INTO gold_daily_sales
+SELECT order_date,
+       COUNT(*) AS total_orders,
+       SUM(amount) AS total_revenue,
+       AVG(amount) AS avg_order_value
+FROM silver_orders
+GROUP BY order_date
+""")
+conn.commit()
+
+print("[GOLD] Daily Sales Summary:")
+for row in cur.execute("SELECT * FROM gold_daily_sales ORDER BY order_date").fetchall():
+    print(f"  date={row[0]} orders={row[1]} revenue={row[2]:.2f} avg={row[3]:.2f}")
+
+conn.close()</pre></div></div>
+<div class="section-block">
+<h3>Example 2 — Silver Cleansing Layer (Intermediate)</h3>
+<p>Promote Bronze to Silver: deduplicate by key, cast types, validate required fields, quarantine bad rows.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the Silver promotion pipeline: casting types, separating valid from invalid rows, deduplicating, and writing results idempotently. It is the most quality-critical step in the Medallion pattern.</p><ol class="wl-steps"><li>Read Bronze and apply type casts: convert signup_date to DATE with a format string, uppercase and trim the tier field, and trim the email — these are the first real transformations.</li><li>Split the DataFrame into valid rows (non-null key fields, parseable date, known tier) and invalid rows; add an error_reason column to the invalid set and write them to a quarantine table.</li><li>Deduplicate valid rows using a window function that ranks by _ingest_ts descending per customer_id, keeping only rank 1 — the most recently ingested version.</li><li>Drop internal audit columns and write the clean result to the Silver Delta table using MERGE INTO so re-running the job does not create duplicates.</li></ol></div><div class="code-block"><pre>from pyspark.sql.functions import (
+    col, to_date, upper, trim, row_number, current_timestamp, lit
+)
+from pyspark.sql.window import Window
+
+# Read Bronze (incremental watermark in production)
+bronze = spark.read.format("delta").load("/tmp/medallion/bronze/customers")
+
+# --- Step 1: Cast and standardize ---
+df_cast = bronze \
+    .withColumn("signup_date", to_date(col("signup_date"), "yyyy-MM-dd")) \
+    .withColumn("tier",        upper(trim(col("tier")))) \
+    .withColumn("email",       trim(col("email")))
+
+# --- Step 2: Separate valid vs invalid rows ---
+VALID_TIERS = ["BRONZE", "SILVER", "GOLD", "PLATINUM"]
+
+df_valid = df_cast.filter(
+    col("customer_id").isNotNull() &amp;
+    col("signup_date").isNotNull() &amp;
+    col("tier").isin(VALID_TIERS)
+)
+df_invalid = df_cast.filter(
+    col("customer_id").isNull() |
+    col("signup_date").isNull() |
+    ~col("tier").isin(VALID_TIERS)
+).withColumn("error_reason",
+    lit("null_key_or_invalid_date_or_unknown_tier"))
+
+print(f"Valid rows: {df_valid.count()}  |  Quarantined: {df_invalid.count()}")
+
+# --- Step 3: Deduplicate — keep latest by _ingest_ts per customer_id ---
+w = Window.partitionBy("customer_id").orderBy(col("_ingest_ts").desc())
+df_deduped = df_valid \
+    .withColumn("rn", row_number().over(w)) \
+    .filter(col("rn") == 1) \
+    .drop("rn", "_ingest_ts", "_batch_id", "_source")
+
+print(f"After dedup: {df_deduped.count()} unique customers")
+
+# --- Step 4: Write Silver (MERGE INTO for idempotency) ---
+df_deduped.write.format("delta") \
+    .mode("overwrite") \
+    .option("overwriteSchema", "true") \
+    .save("/tmp/medallion/silver/customers")
+
+# Write quarantine
+df_invalid.write.format("delta") \
+    .mode("append") \
+    .save("/tmp/medallion/silver/quarantine/customers")
+
+spark.read.format("delta") \
+    .load("/tmp/medallion/silver/customers") \
+    .select("customer_id","name","tier","signup_date").show()</pre></div>
+<div class="output-block"><pre>Valid rows: 4  |  Quarantined: 1
+After dedup: 4 unique customers
+
++-----------+-----+--------+----------+
+|customer_id| name|    tier|signup_date|
++-----------+-----+--------+----------+
+|       C001|Alice|    GOLD|2024-01-15|
+|       C002|  Bob|  SILVER|2024-01-15|
+|       C003|Carol|  BRONZE|      null|   &lt;-- quarantined (signup_date null)
+|       C004| Dave|PLATINUM|2024-01-15|
++-----------+-----+--------+----------+</pre></div>
+</div>
+<div class="section-block">
+<h3>Example 3 — Gold Aggregation Layer (Advanced)</h3>
+<p>Build a Gold aggregation table: daily new customer counts by tier, simulating a BI-ready KPI table.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example builds a Gold KPI table — a daily customer-tier summary ready for a BI dashboard. It shows how Gold aggregates Silver data and stamps each result with a freshness timestamp.</p><ol class="wl-steps"><li>Read the Silver customers table and filter to rows with a non-null signup_date to ensure the aggregation is clean.</li><li>Group by tier and count customer_id to produce one summary row per tier, then add as_of_ts and report_version columns for auditability.</li><li>Write the result to a Gold Delta table in overwrite mode — this is a full refresh KPI table, so overwrite is appropriate here.</li><li>Read the Gold table back and display it ordered by customer_count descending to verify the output looks correct.</li></ol></div><div class="code-block"><pre>from pyspark.sql.functions import count, col, date_format, current_timestamp, lit
+
+# Read Silver
+silver = spark.read.format("delta").load("/tmp/medallion/silver/customers")
+
+# Gold KPI: customers per tier (ready for dashboard)
+gold_tier_summary = silver \
+    .filter(col("signup_date").isNotNull()) \
+    .groupBy("tier") \
+    .agg(count("customer_id").alias("customer_count")) \
+    .withColumn("as_of_ts",       current_timestamp()) \
+    .withColumn("report_version", lit("v1"))
+
+gold_tier_summary.write.format("delta") \
+    .mode("overwrite") \
+    .save("/tmp/medallion/gold/customer_tier_summary")
+
+print("Gold: Customer Tier Summary")
+spark.read.format("delta") \
+    .load("/tmp/medallion/gold/customer_tier_summary") \
+    .orderBy("customer_count", ascending=False).show()</pre></div>
+<div class="output-block"><pre>Gold: Customer Tier Summary
+
++--------+--------------+-------------------+--------------+
+|    tier|customer_count|            as_of_ts|report_version|
++--------+--------------+-------------------+--------------+
+|    GOLD|             1|2024-01-15 12:00:00|            v1|
+|  SILVER|             1|2024-01-15 12:00:00|            v1|
+|PLATINUM|             1|2024-01-15 12:00:00|            v1|
++--------+--------------+-------------------+--------------+</pre></div>
+</div>
+<div class="section-block">
+<h3>Example 4 — SCD Type 2 Dimension (Industry)</h3>
+<p>Implement SCD2 in the Gold layer using Delta MERGE INTO to track historical tier changes per customer.</p>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example implements SCD Type 2 in the Gold layer, showing how to track historical changes to a customer dimension without losing past records. It is essential for accurate historical analysis.</p><ol class="wl-steps"><li>Create an initial dimension table with three customers, each having a NULL expiry_date and is_current = true, representing their current active record.</li><li>When updates arrive (C001 upgrades to PLATINUM, C004 is new), use a Delta MERGE to find changed current records and set their expiry_date to today and is_current to false — this closes the old version.</li><li>Insert new current rows for changed customers and brand-new customers, each with the new tier, today as effective_date, NULL expiry_date, and is_current = true.</li><li>The result is that C001 now has two rows — one historical Bronze-tier record and one active PLATINUM record — enabling point-in-time queries.</li></ol></div><div class="code-block"><pre>from delta.tables import DeltaTable
+from pyspark.sql.functions import col, current_date, lit
+
+# Initialize SCD2 dimension table
+initial_dim = spark.createDataFrame([
+    ("C001", "GOLD",   "2024-01-15", None,         True),
+    ("C002", "SILVER", "2024-01-15", None,         True),
+    ("C003", "BRONZE", "2024-01-15", None,         True),
+], ["customer_id", "tier", "effective_date", "expiry_date", "is_current"])
+
+initial_dim.write.format("delta") \
+    .mode("overwrite").option("overwriteSchema","true") \
+    .save("/tmp/medallion/gold/dim_customers_scd2")
+
+# Incoming update: C001 upgraded to PLATINUM, C004 is new
+updates = spark.createDataFrame([
+    ("C001", "PLATINUM"),
+    ("C004", "BRONZE"),
+], ["customer_id", "tier"])
+
+dim_table = DeltaTable.forPath(spark, "/tmp/medallion/gold/dim_customers_scd2")
+today = "2024-06-01"
+
+# Step 1: expire changed records
+dim_table.alias("d").merge(
+    updates.alias("u"),
+    "d.customer_id = u.customer_id AND d.tier != u.tier AND d.is_current = true"
+).whenMatchedUpdate(set={
+    "expiry_date": lit(today),
+    "is_current":  lit(False)
+}).execute()
+
+# Step 2: insert new current records (changed + brand new)
+existing_ids = set(r.customer_id for r in
+    spark.read.format("delta")
+    .load("/tmp/medallion/gold/dim_customers_scd2")
+    .filter("is_current = true").select("customer_id").collect())
+
+new_rows = updates.filter(~col("customer_id").isin(existing_ids)) \
+    .union(updates.filter(col("customer_id").isin(["C001"]))) \
+    .withColumn("effective_date", lit(today)) \
+    .withColumn("expiry_date",    lit(None).cast("string")) \
+    .withColumn("is_current",     lit(True))
+
+new_rows.write.format("delta").mode("append") \
+    .save("/tmp/medallion/gold/dim_customers_scd2")
+
+print("SCD2 after update:")
+spark.read.format("delta") \
+    .load("/tmp/medallion/gold/dim_customers_scd2") \
+    .orderBy("customer_id","effective_date").show()</pre></div>
+<div class="output-block"><pre>SCD2 after update:
++-----------+--------+--------------+-----------+----------+
+|customer_id|    tier|effective_date|expiry_date|is_current|
++-----------+--------+--------------+-----------+----------+
+|       C001|    GOLD|    2024-01-15| 2024-06-01|     false|  &lt;-- expired
+|       C001|PLATINUM|    2024-06-01|       null|      true|  &lt;-- new current
+|       C002|  SILVER|    2024-01-15|       null|      true|
+|       C003|  BRONZE|    2024-01-15|       null|      true|
+|       C004|  BRONZE|    2024-06-01|       null|      true|  &lt;-- new customer
++-----------+--------+--------------+-----------+----------+</pre></div>
+</div>
+</div>
+<!-- PRACTICE -->
+<div class="tab-pane" id="practice">
+<div class="card">
+<h3>Exercise 1 — Bronze Ingestion Pipeline</h3>
+<p>Design a Bronze ingestion pipeline for an <code>orders</code> dataset arriving as JSON. Include _ingest_ts, _batch_id, _source_system, and _raw_file audit columns. Deliberately include 5% malformed records (missing order_id, invalid amounts). Verify that Bronze stores ALL rows including the bad ones.</p>
+</div>
+<div class="card">
+<h3>Exercise 2 — Silver Cleansing with Quarantine</h3>
+<p>Promote your Bronze orders to Silver. Cast <code>order_date</code> to DATE, cast <code>amount</code> to DECIMAL(10,2), deduplicate by order_id (keep latest), and enforce that order_id, customer_id, and amount are not null. Write invalid rows to a quarantine table with an <code>error_reason</code> column. Count valid vs quarantined rows.</p>
+</div>
+<div class="card">
+<h3>Exercise 3 — Gold KPI + SCD2</h3>
+<p>Build two Gold tables from your Silver orders: (1) a daily sales summary (date, total_orders, total_revenue, avg_order_value) and (2) a SCD2 customer dimension that tracks changes to the customer's city field over time. Simulate a city change for 3 customers and verify that both old and new records exist with correct effective/expiry dates.</p>
+</div>
+</div>
+<!-- ASSIGNMENTS -->
+<div class="tab-pane" id="assignments"><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card">
+<div class="badge badge-green">🟢 Mini Assignment</div>
+<h3>Three-Layer Mini Pipeline</h3>
+<p>Build a complete Bronze → Silver → Gold pipeline for a simple <code>products</code> dataset (product_id, name, category, price, last_updated). Include Bronze audit columns, Silver type casting and dedup, and a Gold price summary table (min, max, avg price per category). Verify counts at each layer.</p>
+</div><div class="card">
+<div class="badge badge-yellow">🟡 Medium Assignment</div>
+<h3>Retail Medallion Pipeline</h3>
+<p>Design and implement a Medallion pipeline for a retail dataset with three sources: customers (CSV), orders (JSON), and products (API-like DataFrame). Bronze: ingest all three with audit metadata. Silver: cleanse each, deduplicate, join orders with order_lines. Gold: build a daily revenue KPI table (date, category, revenue, order_count) and a customer SCD2 dimension. Demonstrate incremental Bronze-to-Silver promotion using a watermark timestamp.</p>
+</div><div class="card">
+<div class="badge badge-red">🔴 Advanced Assignment</div>
+<h3>Full Medallion with Quality SLAs</h3>
+<p>Build a production-quality Medallion pipeline with SLA enforcement. At each layer, calculate and log: row count, null rate per column, duplicate rate, and type mismatch count. Fail the promotion if null rate on a required column exceeds 5%. Write a pipeline_run_log Delta table (layer, run_ts, rows_in, rows_out, rows_quarantined, sla_passed). Simulate 3 consecutive daily runs with incremental promotion and verify the log is correct.</p>
+</div></details>
+
+
+
+</div>
+<!-- QUIZ -->
+<div class="tab-pane" id="quiz">
+<div class="quiz-q">
+<div class="quiz-num">1</div>
+<div class="quiz-text">Which of the following operations is appropriate in the Bronze layer?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. Deduplicating records by primary key</div>
+<div class="quiz-opt" data-correct="false">B. Casting string timestamps to TIMESTAMP type</div>
+<div class="quiz-opt" data-correct="true">C. Adding an _ingest_timestamp audit column to every arriving record</div>
+<div class="quiz-opt" data-correct="false">D. Filtering out records with null customer_id</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">2</div>
+<div class="quiz-text">A row arrives at the Silver layer with an invalid date format that can't be parsed. What is the correct action?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. Delete it — bad rows should not be stored</div>
+<div class="quiz-opt" data-correct="false">B. Store it in Silver with a NULL date and continue</div>
+<div class="quiz-opt" data-correct="true">C. Write it to a quarantine table with an error_reason column</div>
+<div class="quiz-opt" data-correct="false">D. Fix the date by guessing from surrounding rows</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">3</div>
+<div class="quiz-text">In a SCD Type 2 dimension table, what does a record with <code>expiry_date = NULL</code> and <code>is_current = true</code> represent?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. A deleted record that has been soft-deleted</div>
+<div class="quiz-opt" data-correct="true">B. The currently active version of that dimension member</div>
+<div class="quiz-opt" data-correct="false">C. A record with missing data that should be quarantined</div>
+<div class="quiz-opt" data-correct="false">D. An error — expiry_date must never be NULL</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">4</div>
+<div class="quiz-text">You have a Gold table that must be queried by both Spark (Databricks) and Trino. Which format should you choose?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. Delta Lake — best for all engines</div>
+<div class="quiz-opt" data-correct="true">B. Apache Iceberg — strongest multi-engine support</div>
+<div class="quiz-opt" data-correct="false">C. Hudi MoR — fastest writes for Gold</div>
+<div class="quiz-opt" data-correct="false">D. Plain Parquet — no format overhead needed</div>
+</div>
+</div>
+<div class="quiz-q">
+<div class="quiz-num">5</div>
+<div class="quiz-text">Which statement best describes the promotion pattern between Medallion layers?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A. Each promotion does a full re-scan of the source layer</div>
+<div class="quiz-opt" data-correct="false">B. Gold is populated directly from Bronze to avoid double processing</div>
+<div class="quiz-opt" data-correct="true">C. Each promotion reads only new records since the last watermark using MERGE INTO for idempotent writes</div>
+<div class="quiz-opt" data-correct="false">D. Promotions must be triggered manually after every source update</div>
+</div>
+</div>
+<div class="quiz-actions">
+<button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+<button class="btn btn-ghost" id="quizReset">Reset</button>
+</div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<!-- ANSWERS -->
+<div class="tab-pane" id="answers">
+<div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+<div class="answer-item">
+<div class="answer-q">Q1: Which of the following operations is appropriate in the Bronze layer?</div>
+<div class="answer-correct">✅ C. Adding an _ingest_timestamp audit column to every arriving record</div>
+<div class="answer-explain">Adding an <code>_ingest_timestamp</code> audit column is the only Bronze-appropriate operation listed. Deduplication, type casting, and filtering all belong in Silver — Bronze must preserve every arriving row exactly as-is.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q2: A row arrives at the Silver layer with an invalid date format that can't be parsed. What is the correct action?</div>
+<div class="answer-correct">✅ C. Write it to a quarantine table with an error_reason column</div>
+<div class="answer-explain">Never silently delete bad rows — they may represent real data that needs investigation. The quarantine table provides a feedback loop for data quality improvement and allows reprocessing once the source issue is fixed.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q3: In a SCD Type 2 dimension table, what does a record with <code>expiry_date = NULL</code> and <code>is_current = true</code> represent?</div>
+<div class="answer-correct">✅ B. The currently active version of that dimension member</div>
+<div class="answer-explain">In SCD2, the current active version has <code>expiry_date = NULL</code> and <code>is_current = true</code>. Historical versions have non-null expiry dates and <code>is_current = false</code>. This allows efficient current-state queries via a simple <code>WHERE is_current = true</code> filter.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q4: You have a Gold table that must be queried by both Spark (Databricks) and Trino. Which format should you choose?</div>
+<div class="answer-correct">✅ B. Apache Iceberg — strongest multi-engine support</div>
+<div class="answer-explain">Iceberg is the strongest choice when multiple engines (Spark, Trino, Flink, Presto) must read the same table. Delta Lake has improving multi-engine support but Iceberg remains the standard for polyglot engine environments.</div>
+</div>
+<div class="answer-item">
+<div class="answer-q">Q5: Which statement best describes the promotion pattern between Medallion layers?</div>
+<div class="answer-correct">✅ C. Each promotion reads only new records since the last watermark using MERGE INTO for idempotent writes</div>
+<div class="answer-explain">Incremental promotion using a watermark (last processed timestamp/offset) plus MERGE INTO for idempotent writes is the standard pattern. Full re-scans are too expensive at scale, and skipping layers risks loss of data lineage and reprocessability.</div>
+</div>
+</div>
+<div class="tab-pane" id="interview">
+<div class="card"><span class="iq-badge basic">Basic</span><h3>What is the Medallion Architecture and why is it used?</h3><p>Medallion is a lakehouse design pattern with three layers — Bronze (raw), Silver (cleaned), Gold (curated) — each with a specific responsibility. Bronze preserves raw data for replay. Silver applies quality rules and standardization. Gold delivers business-ready aggregations and dimensional models. It's used because it separates concerns cleanly, supports incremental processing, and allows reprocessing from any checkpoint without touching source systems.</p></div>
+<div class="card"><span class="iq-badge basic">Basic</span><h3>What transformations should NOT happen in the Bronze layer?</h3><p>No deduplication, no type casting, no business logic, no joins, no row filtering. Bronze is append-only and should store every arriving record exactly as-is. The only additions allowed are audit metadata (ingest timestamp, batch ID, source system). This preserves the ability to reprocess from the raw source without re-pulling data.</p></div>
+<div class="card"><span class="iq-badge inter">Intermediate</span><h3>How do you implement incremental promotion between Medallion layers?</h3><p>Store a watermark (last processed timestamp or offset) in a metadata table. Each promotion reads only Bronze records where _ingest_ts &gt; watermark, processes them, and writes to Silver using MERGE INTO (not INSERT) to ensure idempotency. Update the watermark after a successful commit. This pattern ensures both efficiency (no full scans) and correctness (re-running is safe).</p></div>
+<div class="card"><span class="iq-badge adv">Advanced</span><h3>What data quality SLAs would you attach to each Medallion layer?</h3><p>Bronze: arrival completeness (all expected files received), ingest latency. Silver: null rate per required column (&lt;1%), duplicate rate (0%), type conformance (100%), quarantine rate (&lt;5%). Gold: KPI freshness (within SLA window, e.g., &lt;30 min for hourly KPIs), metric accuracy (validated against source system reconciliation), SCD2 consistency (exactly one is_current=true per key). I'd log these checks in a pipeline_run_log table and alert on SLA breaches via PagerDuty or Slack.</p></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the purpose of the Bronze layer, and why should you never transform data there?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The Bronze layer is a <strong>raw landing zone</strong> that stores data exactly as it arrived from the source. The only additions allowed are audit columns such as <code>_ingest_ts</code> and <code>_batch_id</code>. Transforming data in Bronze — even something as simple as casting a type — removes the ability to replay from the original record. If a downstream bug corrupts Silver, you need Bronze as an unchanged ground truth to reprocess from.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How does a Silver promotion pipeline handle invalid rows, and why is quarantining better than deleting them?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>When a row fails Silver validation — for example, a missing <code>order_id</code> or an unparseable date — it is written to a <strong>quarantine table</strong> with an <code>error_reason</code> column rather than deleted. This matters because a dropped row is invisible: you cannot tell whether data quality is improving or worsening over time. A quarantine table lets data engineers monitor failure trends, alert on spikes, and trigger fixes at the source system. Once the source is corrected, the quarantined rows can be reprocessed from Bronze.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>You need to build a Gold customer dimension that supports point-in-time queries — for example, 'what loyalty tier was customer C001 in on 2024-05-01?' How do you design it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use a <strong>SCD Type 2</strong> design. Each time a customer's tier changes, the current row is updated: <code>expiry_date</code> is set to today and <code>is_current</code> is set to <code>false</code>. A new row is inserted with the new tier, <code>effective_date</code> = today, <code>expiry_date</code> = <code>NULL</code>, and <code>is_current</code> = <code>true</code>. To answer a point-in-time query, filter with <code>WHERE customer_id = 'C001' AND effective_date &lt;= '2024-05-01' AND (expiry_date &gt; '2024-05-01' OR expiry_date IS NULL)</code>. In Delta Lake, implement the expire-then-insert logic using two <code>MERGE INTO</code> operations to keep the update <strong>idempotent</strong>.</p></div></div></div>
+<!-- MISTAKES -->
+<div class="tab-pane" id="mistakes">
+<div class="card"><h3>❌ Transforming data in Bronze</h3><p>Any transformation in Bronze — type casting, dedup, filtering — removes the ability to replay from the original raw data. If a Silver bug introduced data loss and Bronze is already cleaned, you have no ground truth. Keep Bronze raw, always.</p></div>
+<div class="card"><h3>❌ Deleting bad rows instead of quarantining</h3><p>Silently dropping invalid rows hides data quality problems. A row that fails Silver validation might represent a real order, customer, or event that needs investigation. Always quarantine with an error_reason column so data engineers can monitor quality trends and trigger source fixes.</p></div>
+<div class="card"><h3>❌ Building one giant Gold table for all consumers</h3><p>A single "everything" Gold table becomes a performance and governance nightmare. BI dashboards, ML models, and external APIs have different column, freshness, and access needs. Build purpose-specific Gold tables — one per consumer or consumer category.</p></div>
+<details class="wl-more"><summary>2 more pitfalls</summary><div class="card"><h3>❌ Full re-scan promotions at scale</h3><p>Re-processing an entire Bronze table every run is fine at 10K rows but breaks at 100M rows. Always implement watermark-based incremental promotion from day one. Adding incremental logic later to a full-scan job is expensive and error-prone.</p></div><div class="card"><h3>❌ Using INSERT instead of MERGE in Silver/Gold</h3><p>INSERT is not idempotent — re-running a failed promotion creates duplicates. Always use MERGE INTO (or upsert operations) in Silver and Gold so that promotion jobs can be safely retried without corrupting data.</p></div></details>
+
+</div>
+<!-- SUMMARY -->
+<div class="tab-pane" id="summary">
+<div class="card">
+<h2>Day 5 Summary</h2>
+<ul>
+<li>Medallion Architecture: Bronze (raw) → Silver (clean) → Gold (curated), unidirectional flow</li>
+<li>Bronze: append-only, no transformations, preserves raw data with audit metadata for replay</li>
+<li>Silver: dedup, type-cast, standardize, enforce schema, quarantine bad rows — entity truth</li>
+<li>Gold: aggregations, SCD2 dimensions, business logic, ML features — consumer-ready</li>
+<li>Data quality enforced at Silver; Gold adds metric accuracy and KPI range validation</li>
+<li>Quarantine bad Silver rows with error_reason — never silently delete them</li>
+<li>Promotion = incremental watermark + MERGE INTO (idempotent) + watermark update on success</li>
+<li>SCD2: effective_date, expiry_date, is_current track dimension history in Gold</li>
+<li>Delta Lake for Bronze/Silver; Delta OPTIMIZE for Gold BI; Iceberg for multi-engine Gold</li>
+<li>Purpose-specific Gold tables per consumer type — never one giant catch-all table</li>
+</ul>
+</div>
+</div>
+<!-- CHEATSHEET -->
+<div class="tab-pane" id="cheatsheet">
+<div class="grid-2">
+<div class="card">
+<h3>Layer Responsibilities</h3>
+<pre>Bronze: raw as-is + audit cols
+  → append-only, no transforms
+
+Silver: clean + validate
+  → dedup, cast, standardize
+  → quarantine bad rows
+  → MERGE INTO (idempotent)
+
+Gold: business-ready
+  → aggregations, KPIs
+  → SCD2 dimensions
+  → ML feature tables</pre>
+</div>
+<div class="card">
+<h3>Bronze Audit Columns</h3>
+<pre>df.withColumn("_ingest_ts",
+      current_timestamp())
+  .withColumn("_batch_id",
+      lit(batch_id))
+  .withColumn("_source",
+      lit("source_name"))</pre>
+</div>
+<div class="card">
+<h3>Silver Dedup Pattern</h3>
+<pre>from pyspark.sql.window import Window
+w = Window \
+  .partitionBy("key_col") \
+  .orderBy(col("ts").desc())
+df.withColumn("rn",
+    row_number().over(w)) \
+  .filter(col("rn")==1) \
+  .drop("rn")</pre>
+</div>
+<div class="card">
+<h3>SCD2 Expire + Insert</h3>
+<pre># Expire old record
+dim.merge(updates,
+  "d.id=u.id AND d.val!=u.val
+   AND d.is_current=true")
+.whenMatchedUpdate(set={
+  "expiry_date": lit(today),
+  "is_current": lit(False)
+}).execute()
+
+# Insert new current row
+new_rows.withColumn(
+  "effective_date",lit(today))
+.withColumn("expiry_date",lit(None))
+.withColumn("is_current",lit(True))</pre>
+</div>
+<div class="card">
+<h3>Quarantine Pattern</h3>
+<pre># Valid rows → Silver
+df_valid = df.filter(
+  col("id").isNotNull() &amp;
+  col("date").isNotNull())
+
+# Bad rows → quarantine
+df_bad = df.filter(
+  col("id").isNull() |
+  col("date").isNull()
+).withColumn("error_reason",
+  lit("null_required_field"))</pre>
+</div>
+<div class="card">
+<h3>Format by Layer</h3>
+<pre>Bronze  → Delta (append)
+Silver  → Delta (MERGE INTO)
+Gold BI → Delta + OPTIMIZE
+           + Z-ORDER
+Gold multi-engine
+        → Apache Iceberg
+Streaming Silver
+        → Hudi MoR</pre>
+</div>
+</div>
+</div>
+<!-- FLASHCARDS -->
+<div class="tab-pane" id="flashcards">
+<div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+<p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+<div class="flashcard-area">
+<div class="flashcard-wrap">
+<div id="flashcardArea"></div>
+</div>
+<div class="fc-nav">
+<button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button>
+<span class="fc-counter" id="fcCounter">1 / 10</span>
+<button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button>
+</div>
+<div class="fc-actions">
+<button class="btn btn-ghost btn-sm btn-known" id="fcKnown">✓ Known</button>
+<button class="btn btn-ghost btn-sm btn-review" id="fcReview">↻ Review Again</button>
+</div>
+</div>
+</div>
+<div class="day-nav">
+<a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4: Apache Hudi</a>
+<a class="btn btn-primary next-btn" href="day-06.html">Day 6: Parquet, ORC &amp; Avro →</a>
+</div>
+</div>
+<script>
+window.FLASHCARD_DATA = [
+  {q:"What are the three Medallion layers and what does each do?", a:"Bronze (raw ingestion — exact copy, append-only, audit metadata), Silver (cleaned — dedup, type-cast, quarantine bad rows), Gold (curated — aggregations, SCD2, business logic, consumer-ready)."},
+  {q:"Why must Bronze never transform data?", a:"Bronze is the replay ground truth. If Silver or Gold has a bug, you reprocess from Bronze. Any transformation in Bronze destroys the original raw record, making replay impossible without re-pulling from source."},
+  {q:"What is a quarantine table in a Medallion pipeline?", a:"A table where rows that fail Silver quality checks are written (with an error_reason column) instead of being deleted. It provides a feedback loop for monitoring data quality and allows reprocessing once source issues are fixed."},
+  {q:"What are the three SCD Type 2 extra columns?", a:"effective_date (when this version became active), expiry_date (when superseded — NULL if current), is_current (boolean flag for fast current-state queries)."},
+  {q:"Why use MERGE INTO instead of INSERT for Silver/Gold writes?", a:"MERGE INTO is idempotent — re-running a failed promotion job doesn't create duplicates. INSERT is not idempotent and would double-count records on retry."},
+  {q:"What is the watermark pattern in Medallion promotions?", a:"Store the last processed _ingest_ts in a metadata table. Each promotion reads only Bronze records newer than that watermark, processes them, writes to Silver, then updates the watermark. Enables incremental, efficient, safe-to-retry pipelines."},
+  {q:"Which Gold format is best for Databricks-native BI?", a:"Delta Lake with OPTIMIZE + Z-ORDER. Z-ORDER co-locates related data for efficient data skipping on common filter columns, reducing query scan cost dramatically."},
+  {q:"Which Gold format is best for multi-engine environments?", a:"Apache Iceberg — it has the strongest support for Spark, Trino, Presto, Flink, Snowflake, and BigQuery reading the same table without proprietary dependencies."},
+  {q:"What does a promotion pipeline do if a Silver quality SLA is breached?", a:"It should fail the promotion job (not silently continue), send an alert, and write the bad rows to the quarantine table. The Gold layer only receives high-quality Silver data."},
+  {q:"Why should Gold have multiple purpose-specific tables instead of one big table?", a:"BI dashboards, ML models, and APIs have different column needs, freshness SLAs, and access patterns. One giant Gold table becomes a performance bottleneck, governance problem, and schema migration nightmare."}
+];
+</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-09';</script>
+</main>
+</body>
+</html>

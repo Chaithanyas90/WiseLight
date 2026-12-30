@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Day 7 — PyArrow &amp; Parquet | Phase 6 | Cloud Data Engineer</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link rel="stylesheet" href="../assets/css/pyrunner.css?v=3">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb">
+<a href="../index.html">🏠</a> ›
+      <a href="index.html">Phase 6 — Python Libraries for Data</a> ›
+      <span class="current">Day 7</span>
+</div>
+<div class="topbar-right">
+<button class="btn btn-primary btn-sm" data-day="day-07" data-phase="phase-06" id="markCompleteBtn">○ Mark as Complete</button>
+<button class="theme-toggle" id="themeToggle">Theme</button>
+</div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 7 of 10</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 7 — PyArrow: Columnar Formats &amp; Parquet Read/Write Patterns</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Master the storage layer that powers every modern data lakehouse — Apache Arrow and Parquet are the foundation of Delta Lake, Iceberg, Spark, and Databricks.</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<!-- OBJECTIVES -->
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every modern data lakehouse — Delta Lake, Iceberg, Databricks, Spark — stores its data in Parquet files and moves it in memory using Apache Arrow. If you cannot read, write, inspect, and partition Parquet files, you cannot work with any of these platforms.</p><p class="wl-bigidea"><strong>Big idea:</strong> Parquet and Arrow are the universal storage and memory layer of modern data engineering.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🧱</span><div class="obj-text"><strong>Explain why columnar storage accelerates analytical queries</strong>Understanding the layout difference helps you choose the right format for every stage of a pipeline.</div></div>
+<div class="obj-item"><span class="obj-icon">⚡</span><div class="obj-text"><strong>Describe Apache Arrow's role in data exchange</strong>Arrow lets Pandas, Spark, DuckDB, and Polars share data without copying or converting it.</div></div>
+<div class="obj-item"><span class="obj-icon">📂</span><div class="obj-text"><strong>Read and write Parquet files with PyArrow</strong>Fine-grained control over schema, compression, and partitioning is essential for production pipelines.</div></div>
+<div class="obj-item"><span class="obj-icon">🏭</span><div class="obj-text"><strong>Write and query partitioned Parquet datasets</strong>Hive-style partitioning lets query engines skip irrelevant files entirely, cutting query time dramatically.</div></div>
+</div></div>
+<!-- THEORY -->
+<div class="tab-pane" id="theory"><div class="section-block">
+<div class="section-heading">🧱 Row vs Columnar Storage Layout</div>
+<p>A <strong>row-oriented format</strong> (CSV, JSON, most transactional databases) stores every field of one record together on disk. To sum a single column across a million rows, the engine must read every field of every row — most of that work is wasted.</p><p>A <strong>columnar format</strong> (Parquet, ORC, Arrow) stores all values of one column together. Reading the <code>amount</code> column only touches the <code>amount</code> bytes on disk. Everything else is skipped entirely. This makes analytical reads <strong>5–50× faster</strong> and enables much better compression, because similar values sitting next to each other compress far more efficiently than mixed row data.</p><div class="callout tip"><span class="callout-icon">💡</span><div>Think of a spreadsheet printed two ways: one printout has all columns of row 1, then all columns of row 2 (row format). The other has all of column A on one page, all of column B on the next (columnar). To add up column A, the second printout is far quicker. The analogy breaks down because real columnar formats also store statistics and support compression that a paper printout cannot.</div></div><p><strong>Rule of thumb:</strong> use row formats (CSV, JSON) for small data, human readability, and appending individual records. Use columnar formats (Parquet) for data lakes, analytical queries, and sharing data between systems.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">⚡ Apache Arrow: Zero-Copy Memory Standard</div>
+<p><strong>Apache Arrow</strong> is an <em>in-memory columnar format standard</em>. It defines a language-agnostic memory layout so that Pandas, Polars, Spark, DuckDB, R, and other tools can share data without <strong>serialization</strong> — the process of converting data into bytes for transfer. Skipping serialization is called <strong>zero-copy exchange</strong>.</p><p><strong>PyArrow</strong> is the Python library that implements this standard. When you call <code>pd.read_parquet()</code>, PyArrow is the engine doing the actual file I/O. The data briefly lives in Arrow format before being converted to a NumPy-backed Pandas DataFrame. Polars uses Arrow format natively throughout, so no conversion is needed at all.</p><p>In a Databricks or Spark cluster, Arrow is what allows a Python worker process to hand a batch of rows to a JVM Spark executor without copying the bytes — a major performance gain at scale.</p><div class="callout info"><span class="callout-icon">ℹ️</span><div>You rarely interact with Arrow tables directly in day-to-day work, but understanding that it exists explains why switching from Pandas to Polars or DuckDB is so fast — they all speak the same memory language.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📂 Parquet File Internals You Must Know</div>
+<p>A Parquet file is not a flat binary blob. It has internal structure that enables fast reads. Here are the four concepts that matter most in practice:</p><ol><li><strong>Schema in the footer</strong> — column names and data types are stored at the end of the file. You can read the schema without loading any data rows, which is useful for validating files before processing them.</li><li><strong>Row groups</strong> — the file is split into horizontal chunks of roughly 128 MB each. Each row group stores statistics (min and max value) per column. A query engine uses these statistics to skip entire row groups that cannot contain matching rows — called <strong>row group pruning</strong>.</li><li><strong>Column chunks</strong> — within each row group, each column is stored as its own independent chunk with its own compression. Reading two columns reads only two chunks, not the whole row group.</li><li><strong>Compression codecs</strong> — <strong>snappy</strong> is the default: fast to compress and decompress, good ratio. <strong>gzip</strong> gives a better ratio but is slower. <strong>zstd</strong> offers the best combination of ratio and speed and is increasingly preferred in new pipelines. <strong>lz4</strong> and <strong>brotli</strong> are also available.</li></ol>
+</div>
+<div class="section-block">
+<div class="section-heading">🏭 Partitioning and Predicate Pushdown</div>
+<p><strong>Partitioning</strong> means writing a Parquet dataset as a directory tree where each subdirectory name encodes a column value. The standard convention — used by Spark, Athena, Hive, and Databricks — looks like this: <code>year=2024/region=North/part-0.parquet</code>. This is called <strong>Hive-style partitioning</strong>.</p><p>When a query filters on a partition column, the engine reads only the matching subdirectories and skips all others. This is called <strong>partition pruning</strong>. On a table with three years of data, a filter on <code>year=2024</code> skips two-thirds of the files before reading a single byte of data.</p><p><strong>Predicate pushdown</strong> is the broader term. It includes both partition pruning (directory-level skipping) and row group pruning (skipping row groups whose min/max statistics prove they contain no matching rows). Together, these two mechanisms mean a well-structured Parquet dataset can answer a selective query by reading less than 5% of the total data.</p><div class="callout warn"><span class="callout-icon">⚠️</span><div>Never partition on a high-cardinality column such as <code>customer_id</code>. A table with one million customers would create one million tiny files. This <strong>small files problem</strong> cripples Spark and Databricks performance. Partition only on low-cardinality columns: date parts, region, category, status.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔍 Schema Enforcement in Ingestion Pipelines</div>
+<p>One of the most common causes of pipeline failures is <strong>schema drift</strong> — a source system adds, removes, or renames a column without warning. Because Parquet stores its schema in the file footer, you can detect drift early by reading the schema before processing any rows.</p><p>A robust ingestion pattern follows these steps:</p><ol><li>Define an <strong>expected schema</strong> as a <code>pa.schema()</code> object at the top of your pipeline code.</li><li>When a new file arrives, call <code>pq.read_schema(path)</code> and compare it to the expected schema.</li><li>Coerce or reject records that do not match — log the skipped records for investigation.</li><li>Write the cleaned data to Parquet using <code>pa.Table.from_pylist(cleaned, schema=EXPECTED_SCHEMA)</code> so Arrow enforces types at write time.</li></ol><p>This pattern prevents bad data from silently corrupting downstream tables. It is standard practice in data lake ingestion layers at every scale.</p>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Columnar format</dt><dd>A file layout that stores all values of each column together, enabling fast analytical reads and better compression.</dd><dt>Apache Arrow</dt><dd>An in-memory columnar format standard that lets Pandas, Polars, Spark, and DuckDB share data without copying or converting it.</dd><dt>Parquet</dt><dd>An open-source columnar file format that stores schema, row groups, column chunks, and compression in a single file.</dd><dt>Row group</dt><dd>A horizontal slice of a Parquet file, roughly 128 MB, storing min/max statistics per column to enable skip-reads.</dd><dt>Predicate pushdown</dt><dd>An optimization where the query engine skips files or row groups that cannot contain rows matching a filter condition.</dd><dt>Hive-style partitioning</dt><dd>A directory naming convention (year=2024/region=North/) that lets engines skip entire directories based on query filters.</dd><dt>Schema drift</dt><dd>When a data source adds, removes, or renames columns unexpectedly, breaking downstream pipelines that assumed a fixed schema.</dd></dl>
+</div></div>
+<!-- VISUAL -->
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg8fc9eft dg8fc9efd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg8fc9eft">Parquet Read Path Optimizations</title><desc id="dg8fc9efd">A query engine applies three layers of skipping before reading a single data value from a Parquet dataset.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-proc"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Partition prune</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Skip whole</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">directories by key</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Row grp skip</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Skip groups via</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">min/max stats</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Column project</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Read only needed col</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">chunks</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Result set</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Minimal bytes read</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">from disk</text></g></svg><figcaption><strong>Parquet Read Path Optimizations.</strong> A query engine applies three layers of skipping before reading a single data value from a Parquet dataset.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-heading"><span class="icon">🧱</span>Row vs Columnar Storage Layout</div>
+<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;font-size:.82rem">
+<div style="display:flex;gap:24px;flex-wrap:wrap">
+<div style="flex:1;min-width:200px">
+<div style="color:var(--warning);font-weight:700;margin-bottom:10px">🐌 Row-Oriented (CSV)</div>
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="background:rgba(245,158,11,.15);border:1px solid var(--warning);border-radius:4px;padding:6px 10px;font-family:monospace">[id=1, name='Alice', salary=95000]</div>
+<div style="background:rgba(245,158,11,.15);border:1px solid var(--warning);border-radius:4px;padding:6px 10px;font-family:monospace">[id=2, name='Bob',   salary=88000]</div>
+<div style="background:rgba(245,158,11,.15);border:1px solid var(--warning);border-radius:4px;padding:6px 10px;font-family:monospace">[id=3, name='Carol', salary=102000]</div>
+</div>
+<div style="color:var(--text-muted);font-size:.75rem;margin-top:8px">❌ To sum salary, must scan every field of every row</div>
+</div>
+<div style="flex:1;min-width:200px">
+<div style="color:var(--success);font-weight:700;margin-bottom:10px">⚡ Columnar (Parquet)</div>
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="background:rgba(16,185,129,.1);border:1px solid var(--success);border-radius:4px;padding:6px 10px;font-family:monospace">id:     [1, 2, 3]</div>
+<div style="background:rgba(16,185,129,.1);border:1px solid var(--success);border-radius:4px;padding:6px 10px;font-family:monospace">name:   ['Alice','Bob','Carol']</div>
+<div style="background:rgba(59,130,246,.2);border:2px solid var(--accent);border-radius:4px;padding:6px 10px;font-family:monospace;font-weight:700">salary: [95000, 88000, 102000]</div>
+</div>
+<div style="color:var(--text-muted);font-size:.75rem;margin-top:8px">✅ To sum salary, read only the salary column chunk</div>
+</div>
+</div>
+<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);color:var(--text-secondary);font-size:.82rem">Parquet also stores min/max per row group, enabling skip-reads. In a 1B row table, a filter on salary&gt;100000 might skip 95% of row groups entirely.</div>
+</div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">A table has 1 billion rows partitioned by year and region. A query filters on year=2024 and reads only the 'sales' column. Name the two mechanisms that reduce the data read.</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Partition pruning skips all directories where year is not 2024, so only the year=2024 subdirectory is opened. Column projection then reads only the 'sales' column chunk from each row group, skipping all other columns entirely.</p></details></div></div>
+<!-- CODE -->
+<div class="tab-pane" id="code">
+<div class="section-heading"><span class="icon">💻</span>Code Examples</div>
+<h3>Example 1 — Simple: Write and Read Parquet with PyArrow</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the fundamental PyArrow workflow: creating an Arrow Table, writing it to Parquet, reading it back, and inspecting metadata — all without Pandas. It matters because PyArrow gives you direct control over schema and file structure that Pandas abstracts away.</p><ol class="wl-steps"><li>Create an Arrow Table directly from a Python dict using pa.table(); Arrow infers column types automatically.</li><li>Write the table to a Parquet file with pq.write_table(), specifying snappy compression.</li><li>Read the file back with pq.read_table() and convert to Pandas with .to_pandas() for display.</li><li>Use pq.read_metadata() and pq.read_schema() to inspect row count and column types without loading any data rows.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">python · pyarrow_basic.py</span><button class="code-copy">📋 Copy</button></div>
+<pre>import pyarrow as pa
+import pyarrow.parquet as pq
+
+# Create an Arrow Table from a dict
+table = pa.table({
+    'id':     [1, 2, 3, 4, 5],
+    'name':   ['Alice', 'Bob', 'Carol', 'Dave', 'Eve'],
+    'salary': [95000, 88000, 102000, 91000, 78000],
+    'active': [True, True, False, True, True]
+})
+
+print(table.schema)   # id: int64, name: string, salary: int64, active: bool
+print(table.shape)    # (5, 4)
+print(table.num_rows) # 5
+
+# Write to Parquet
+pq.write_table(table, 'employees.parquet', compression='snappy')
+
+# Read back
+table2 = pq.read_table('employees.parquet')
+print(table2.to_pandas())
+
+# Read only specific columns (projection pushdown)
+table3 = pq.read_table('employees.parquet', columns=['name', 'salary'])
+print(table3.to_pandas())
+
+# Inspect metadata without reading data
+meta = pq.read_metadata('employees.parquet')
+print(f"Row groups: {meta.num_row_groups}")
+print(f"Rows:       {meta.num_rows}")
+print(f"Schema:\n{pq.read_schema('employees.parquet')}")</pre>
+</div>
+<h3 class="mt-16">Example 2 — Intermediate: Pandas + PyArrow Parquet Cycle</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the most common production pattern: using Pandas as the interface while PyArrow handles the Parquet I/O underneath. It also demonstrates column projection, predicate pushdown filters, and a concrete file-size comparison against CSV.</p><ol class="wl-steps"><li>Build a 100-row DataFrame with date, region, sales, costs, and a derived profit column.</li><li>Write to Parquet with df.to_parquet() and read back with pd.read_parquet(), confirming that dtypes (including datetime) are preserved automatically.</li><li>Pass columns=['date','region','profit'] to read only three column chunks from disk, skipping sales and costs entirely.</li><li>Pass filters=[('region','=','North')] to demonstrate predicate pushdown, then compare Parquet and CSV file sizes to see the compression benefit.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">python · pandas_parquet.py</span><button class="code-copy">📋 Copy</button></div>
+<pre>import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+# Create a DataFrame
+df = pd.DataFrame({
+    'date':   pd.date_range('2024-01-01', periods=100, freq='D'),
+    'region': ['North','South','East','West'] * 25,
+    'sales':  [abs(i * 100 + 500) for i in range(100)],
+    'costs':  [abs(i * 40 + 200) for i in range(100)],
+})
+df['profit'] = df['sales'] - df['costs']
+
+# Write via Pandas (uses PyArrow engine)
+df.to_parquet('sales.parquet', index=False, compression='snappy')
+
+# Read back
+df2 = pd.read_parquet('sales.parquet')
+print(df2.dtypes)   # date is datetime64, region is object/string
+
+# Read with column filter (only load needed columns)
+df_subset = pd.read_parquet('sales.parquet', columns=['date','region','profit'])
+print(df_subset.head())
+
+# Read with row filter (predicate pushdown via pyarrow filters)
+df_north = pd.read_parquet(
+    'sales.parquet',
+    filters=[('region', '=', 'North')]
+)
+print(f"North rows: {len(df_north)}")
+
+# Compare file sizes
+import os
+df.to_csv('sales.csv', index=False)
+csv_size = os.path.getsize('sales.csv')
+pq_size  = os.path.getsize('sales.parquet')
+print(f"CSV:     {csv_size:,} bytes")
+print(f"Parquet: {pq_size:,} bytes")
+print(f"Ratio:   {csv_size/pq_size:.1f}x smaller as Parquet")</pre>
+</div>
+<h3 class="mt-16">Example 3 — Advanced: Partitioned Parquet Dataset</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to write a Hive-partitioned Parquet dataset and read a single partition with filters — the exact pattern used in Spark, Athena, and Databricks data lakes. Understanding this is essential for working with any lakehouse platform.</p><ol class="wl-steps"><li>Build a 100-row DataFrame with year, month, region, and sales columns, then convert it to an Arrow Table.</li><li>Call pq.write_to_dataset() with partition_cols=['year','region'] to create a directory tree following the Hive convention.</li><li>Open the dataset with pq.ParquetDataset() and pass filters=[('year','=',2024),('region','=','North')] so only the matching subdirectory is read.</li><li>Call .read_pandas().to_pandas() to get the result and verify it contains only the expected partition's rows.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">python · parquet_partitioned.py</span><button class="code-copy">📋 Copy</button></div>
+<pre>import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+import shutil, os
+
+df = pd.DataFrame({
+    'year':   [2023]*50 + [2024]*50,
+    'month':  [m for m in range(1,7) for _ in range(8)] + [1,2] * 2,
+    'region': ['North','South'] * 50,
+    'sales':  [abs(i * 200 + 1000) for i in range(100)],
+})
+
+# Write partitioned by year and region (Hive partitioning)
+OUT = '/tmp/sales_lake'
+if os.path.exists(OUT): shutil.rmtree(OUT)
+
+table = pa.Table.from_pandas(df, preserve_index=False)
+pq.write_to_dataset(
+    table,
+    root_path=OUT,
+    partition_cols=['year', 'region'],
+    compression='snappy'
+)
+
+# Resulting directory structure:
+# /tmp/sales_lake/
+#   year=2023/region=North/part-0.parquet
+#   year=2023/region=South/part-0.parquet
+#   year=2024/region=North/part-0.parquet
+#   year=2024/region=South/part-0.parquet
+
+# Read a specific partition (only loads year=2024/region=North)
+ds = pq.ParquetDataset(
+    OUT,
+    filters=[('year', '=', 2024), ('region', '=', 'North')]
+)
+result = ds.read_pandas().to_pandas()
+print(f"Partition rows: {len(result)}")
+print(result.head())</pre>
+</div>
+<h3 class="mt-16">Example 4 — Industry: Schema-Enforced Ingestion</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows a production-grade ingestion pattern: defining a strict Arrow schema upfront, coercing incoming records to match it, rejecting bad records with logging, and writing only clean data to Parquet. This is the standard defence against schema drift.</p><ol class="wl-steps"><li>Define EXPECTED_SCHEMA as a pa.schema() object with explicit types and nullable flags for each field.</li><li>Loop over raw input dicts, coercing each field to the correct Python type and raising an exception for any record that cannot be coerced.</li><li>Collect clean records in a list and skipped records in a separate list for audit logging.</li><li>Build an Arrow Table from the clean list using pa.Table.from_pylist(cleaned, schema=EXPECTED_SCHEMA) so Arrow enforces types at write time, then write to Parquet.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">python · schema_enforce.py</span><button class="code-copy">📋 Copy</button></div>
+<pre>"""
+Enforces a strict Arrow schema on ingested data.
+Rejects or coerces incoming records that don't match the expected schema.
+Common pattern in data lake ingestion layers.
+"""
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+EXPECTED_SCHEMA = pa.schema([
+    pa.field('order_id',    pa.int64(),   nullable=False),
+    pa.field('customer_id', pa.int64(),   nullable=False),
+    pa.field('amount',      pa.float64(), nullable=True),
+    pa.field('status',      pa.string(),  nullable=False),
+    pa.field('order_date',  pa.date32(),  nullable=False),
+])
+
+def ingest_to_parquet(raw_data: list[dict], output_path: str):
+    """Validates raw records against schema, writes clean Parquet."""
+    import datetime
+    cleaned, skipped = [], []
+
+    for rec in raw_data:
+        try:
+            # Coerce types
+            rec['order_id']    = int(rec['order_id'])
+            rec['customer_id'] = int(rec['customer_id'])
+            rec['amount']      = float(rec['amount']) if rec.get('amount') else None
+            rec['order_date']  = datetime.date.fromisoformat(rec['order_date'])
+            if not rec.get('status'):
+                raise ValueError('status is required')
+            cleaned.append(rec)
+        except Exception as e:
+            skipped.append({'record': str(rec), 'reason': str(e)})
+
+    if cleaned:
+        table = pa.Table.from_pylist(cleaned, schema=EXPECTED_SCHEMA)
+        pq.write_table(table, output_path, compression='snappy')
+        print(f"Written {len(cleaned)} records to {output_path}")
+        print(f"Skipped {len(skipped)} records")
+
+# Test
+records = [
+    {'order_id':'1001','customer_id':'201','amount':'250.0','status':'complete','order_date':'2024-01-15'},
+    {'order_id':'1002','customer_id':'202','amount':'','status':'complete','order_date':'2024-01-16'},
+    {'order_id':'bad', 'customer_id':'203','amount':'180.0','status':'','order_date':'2024-01-17'},
+]
+ingest_to_parquet(records, '/tmp/orders.parquet')</pre>
+</div>
+<h3 class="mt-16">Try it in your browser — Simulate Parquet Partition Pruning in Python</h3><p>This simulation recreates the core logic of a partitioned Parquet dataset and predicate pushdown using only the Python standard library. It shows how a query engine decides which 'files' to open based on partition directory names and row-group min/max statistics. Change the FILTER_YEAR or FILTER_REGION values to see different partitions selected.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Parquet partitioned dataset + predicate pushdown
+# Uses only the standard library (no PyArrow/Pandas in browser).
+# Models the partition-pruning and row-group-skipping logic
+# that PyArrow and Spark apply when reading real Parquet datasets.
+
+import random
+import statistics
+
+random.seed(42)
+
+# --- Build a fake in-memory 'dataset' of partitioned 'files' ---
+# Each file is identified by (year, region) and contains row groups.
+# Each row group stores min/max stats for the 'sales' column.
+
+YEARS   = [2022, 2023, 2024]
+REGIONS = ['North', 'South', 'East']
+
+def make_row_group(year, region, rg_id):
+    """Simulate one row group: 10 rows with sales values."""
+    rows = [random.randint(500, 5000) for _ in range(10)]
+    return {
+        'rg_id': rg_id,
+        'rows': rows,
+        'min_sales': min(rows),
+        'max_sales': max(rows),
+    }
+
+dataset = {}
+for year in YEARS:
+    for region in REGIONS:
+        # Each partition file has 3 row groups
+        rgs = [make_row_group(year, region, i) for i in range(3)]
+        dataset[(year, region)] = rgs
+
+print(f"Dataset: {len(dataset)} partition files, "
+      f"{sum(len(v) for v in dataset.values())} row groups total\n")
+
+# --- Query with partition pruning + row-group skipping ---
+FILTER_YEAR   = 2024          # change me
+FILTER_REGION = 'North'       # change me
+FILTER_SALES_GT = 2000        # row-group predicate pushdown
+
+files_opened   = 0
+rgs_read       = 0
+rgs_skipped    = 0
+rows_returned  = []
+
+for (year, region), row_groups in dataset.items():
+    # Step 1: Partition pruning — skip whole files by directory name
+    if year != FILTER_YEAR or region != FILTER_REGION:
+        continue
+    files_opened += 1
+    print(f"Opened partition: year={year}/region={region}")
+
+    for rg in row_groups:
+        # Step 2: Row-group pruning via min/max statistics
+        if rg['max_sales'] &lt;= FILTER_SALES_GT:
+            rgs_skipped += 1
+            print(f"  Row group {rg['rg_id']}: SKIPPED "
+                  f"(max={rg['max_sales']} &lt;= {FILTER_SALES_GT})")
+            continue
+        rgs_read += 1
+        matching = [s for s in rg['rows'] if s &gt; FILTER_SALES_GT]
+        rows_returned.extend(matching)
+        print(f"  Row group {rg['rg_id']}: READ "
+              f"(max={rg['max_sales']}), {len(matching)} rows matched")
+
+print(f"\n--- Query summary ---")
+print(f"Partition files opened : {files_opened} / {len(dataset)}")
+print(f"Row groups read        : {rgs_read}")
+print(f"Row groups skipped     : {rgs_skipped}")
+print(f"Rows returned          : {len(rows_returned)}")
+if rows_returned:
+    print(f"Avg sales (matched)    : {statistics.mean(rows_returned):.0f}")</pre></div></div>
+<!-- PRACTICE -->
+<div class="tab-pane" id="practice">
+<div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: Parquet vs CSV Size</div><p>Generate a DataFrame of 10,000 rows with 5 columns (mix of strings, ints, floats, dates). Save as both CSV and Parquet. Compare: file sizes, read times (use <code>time.perf_counter()</code>), and whether dtypes are preserved on reload.</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: Schema Inspection</div><p>Write a Parquet file, then use PyArrow to: (a) read the schema without loading data; (b) read metadata (num_rows, num_row_groups); (c) read only 2 of the columns. Print all three results.</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: Partitioned Write + Filtered Read</div><p>Create a DataFrame with a 'year' column (2022, 2023, 2024) and write it as a partitioned Parquet dataset using <code>pq.write_to_dataset()</code>. Then read only year=2023 using filters. Verify the result only contains 2023 rows.</p></div>
+</div>
+<!-- ASSIGNMENTS -->
+<div class="tab-pane" id="assignments">
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — CSV to Parquet Converter</div><p>Write a script that accepts a CSV path and an output directory. Read the CSV with Pandas, add a <code>loaded_at</code> timestamp column, and save as Parquet with snappy compression. Print original CSV size vs Parquet size.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Partitioned Data Lake Writer</div><p>Given a sales DataFrame with date, region, and product, write a partitioned Parquet dataset partitioned by year and region. Then write a function <code>query_lake(year, region)</code> that reads only the relevant partition using PyArrow filters and returns a Pandas DataFrame.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Schema Evolution Handling</div><p>Simulate schema evolution: write a Parquet file with schema v1 (id, name, salary). Then try to read it expecting schema v2 (id, name, salary, department). Handle the missing column gracefully by filling it with a default value. Write a function that merges multiple Parquet files with potentially different schemas using <code>pa.concat_tables(promote_options='default')</code>.</p></div></details>
+
+
+
+</div>
+<!-- QUIZ -->
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Daily Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Why is a columnar format like Parquet faster for analytical queries than CSV?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Parquet files are smaller so they load faster</div>
+<div class="quiz-opt" data-correct="true">B) Parquet stores all values of each column together, so reading one column only scans that column's bytes. CSV must scan all fields of all rows even if only one column is needed.</div>
+<div class="quiz-opt" data-correct="false">C) Parquet uses a faster file system than CSV</div>
+<div class="quiz-opt" data-correct="false">D) Parquet queries are executed in compiled C++ while CSV uses Python</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What is Apache Arrow?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) A file format for storing Parquet files on disk</div>
+<div class="quiz-opt" data-correct="true">B) An in-memory columnar data format standard that enables zero-copy data sharing between Pandas, Polars, Spark, DuckDB, and other tools</div>
+<div class="quiz-opt" data-correct="false">C) A Python library for reading CSV files quickly</div>
+<div class="quiz-opt" data-correct="false">D) A compression algorithm used by Parquet</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What is the purpose of Hive-style partitioning in a Parquet data lake (e.g. <code>year=2024/region=North/</code>)?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) It is a naming convention only and has no performance impact</div>
+<div class="quiz-opt" data-correct="true">B) Query engines (Spark, Athena, Databricks) use the partition directory structure to skip entire directories when a query filters on partition columns — partition pruning</div>
+<div class="quiz-opt" data-correct="false">C) It makes files easier to read by humans</div>
+<div class="quiz-opt" data-correct="false">D) It is required by the Parquet format specification</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">How do you read only specific columns from a Parquet file without loading the entire file?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Load the full file and use df.drop() to remove unwanted columns</div>
+<div class="quiz-opt" data-correct="true">B) pq.read_table('f.parquet', columns=['a','b']) or pd.read_parquet('f.parquet', columns=['a','b']) — only those column chunks are read from disk</div>
+<div class="quiz-opt" data-correct="false">C) Read the schema first and then re-read the file with a column filter</div>
+<div class="quiz-opt" data-correct="false">D) Parquet does not support column selection — the full file is always loaded</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Which Parquet compression option gives the best balance of compression ratio and speed?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) gzip — best ratio, fast decompression</div>
+<div class="quiz-opt" data-correct="true">B) snappy — good ratio and fastest decompression; the most common default in production pipelines</div>
+<div class="quiz-opt" data-correct="false">C) brotli — universal standard</div>
+<div class="quiz-opt" data-correct="false">D) none — uncompressed is always fastest overall</div>
+</div>
+</div>
+<div class="quiz-actions">
+<button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+<button class="btn btn-ghost" id="quizReset">Reset</button>
+</div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<!-- ANSWERS -->
+<div class="tab-pane" id="answers">
+<div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+<div class="card mb-12"><div class="card-title">Q1 — Answer: B</div><p>CSV is row-oriented: all fields of a record are adjacent on disk. To compute SUM(salary), the engine must scan every character of every row to find the salary values. Parquet is columnar: all salary values are stored together. To compute SUM(salary), only the salary column chunk is read — all other columns are skipped entirely.</p></div>
+<div class="card mb-12"><div class="card-title">Q2 — Answer: B</div><p>Apache Arrow is not a file format — it is an in-memory layout specification. It defines how columnar data is stored in RAM so that multiple tools can read it without copying or converting. Pandas 2.0 can use Arrow as its backend; Polars always does; DuckDB uses it for joins. This is why converting between these tools is now almost free.</p></div>
+<div class="card mb-12"><div class="card-title">Q3 — Answer: B</div><p>Hive partitioning embeds the partition key in the directory path. When a query filters on a partition column (e.g. WHERE year = 2024), the engine skips all directories that don't match. For a 5-year dataset partitioned by year, a single-year query reads only 20% of the data. This is called partition pruning and is one of the most impactful optimisations in data lake design.</p></div>
+<div class="card mb-12"><div class="card-title">Q4 — Answer: B</div><p>Parquet's columnar layout means the engine can read individual column chunks without touching other columns. The <code>columns=</code> parameter in both PyArrow and Pandas is a projection pushdown — only the requested column chunks are read from disk. For a 50-column table where you only need 3 columns, this can reduce I/O by 90%+.</p></div>
+<div class="card mb-12"><div class="card-title">Q5 — Answer: B — snappy</div><p>Snappy offers good compression (typically 30–60% of original CSV size) and extremely fast decompression — it was designed for speed, not maximum ratio. It is the default in Spark, Databricks, and most data lake tools. Use gzip or zstd when storage cost is the primary concern. Use none when decompression speed is critical and storage is cheap.</p></div>
+</div>
+<!-- INTERVIEW -->
+<div class="tab-pane" id="interview">
+<div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
+<div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>Why should you prefer Parquet over CSV in a data pipeline?</strong></p><p>Parquet is columnar (faster analytical reads), compressed (5–10x smaller), schema-aware (dtypes preserved), and supports predicate pushdown and partition pruning. CSV has no schema, requires full file scans, and compresses poorly for mixed data.</p></div>
+<div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>Explain Parquet predicate pushdown and partition pruning.</strong></p><p>Predicate pushdown: Parquet stores min/max statistics per row group. A filter like <code>amount &gt; 10000</code> can skip entire row groups whose max is below 10000. Partition pruning: Hive-style partitioned datasets embed the partition key in the path. A filter on the partition column causes the engine to skip entire directories.</p></div>
+<div class="card mb-12"><div class="iq-badge adv">Advanced</div><p><strong>What is Apache Arrow and why is it important for the modern data ecosystem?</strong></p><p>Arrow is a language-agnostic in-memory columnar format standard. Because all major analytical tools (Pandas 2.0, Polars, Spark, DuckDB, BigQuery Connector) speak Arrow natively, data can be transferred between them without serialization/deserialization. A DuckDB query result can be returned as an Arrow Table and passed to Polars in microseconds with zero copies. This is the foundation of the zero-copy data ecosystem.</p></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Why would you store pipeline data as Parquet instead of CSV?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Parquet is a <strong>columnar format</strong> that stores all values of each column together, so analytical queries that read only a few columns scan far fewer bytes than CSV, which must read every field of every row. Parquet also <strong>preserves data types</strong> (dates stay dates, integers stay integers) in its file footer, whereas CSV stores everything as text and loses type information on every read/write cycle. For large datasets, Parquet files are typically 5–10× smaller than equivalent CSVs due to columnar compression.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>What is predicate pushdown in the context of a Parquet dataset, and how does partitioning relate to it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Predicate pushdown</strong> is the query engine's ability to skip data before reading it, based on metadata. In Parquet, it works at two levels: <strong>partition pruning</strong> skips entire directories whose names (e.g. <code>year=2023/</code>) do not match the filter, and <strong>row group pruning</strong> skips row groups whose stored min/max statistics prove they contain no matching rows. Partitioning amplifies predicate pushdown because it moves the filter decision to the file-system level — the engine never opens irrelevant files at all, which is faster than opening a file and then skipping row groups inside it.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A Spark job on Databricks is running slowly. You discover the Parquet dataset is partitioned by customer_id, which has 2 million unique values. What is the problem and how would you fix it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>This is the <strong>small files problem</strong>. Partitioning on a high-cardinality column like <code>customer_id</code> creates 2 million tiny Parquet files. Spark must open a file handle, read the footer, and schedule a task for each file — the overhead of managing millions of tiny files dominates the actual compute time. The fix is to <strong>re-partition on a low-cardinality column</strong> such as <code>year</code>, <code>month</code>, or <code>region</code>, which produces a manageable number of reasonably sized files (ideally 128 MB–1 GB each). If customer-level access patterns are needed, use <strong>Z-ordering or clustering</strong> within partitions rather than partitioning on <code>customer_id</code> itself.</p></div></div></div>
+<!-- MISTAKES -->
+<div class="tab-pane" id="mistakes">
+<div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 1: Using CSV for inter-service data exchange in pipelines</div><p>CSV loses dtypes (dates become strings, NaN becomes empty string), has no schema, and is large. Use Parquet for all pipeline-internal data storage.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 2: Partitioning on a high-cardinality column</div><p>Partitioning on a column with thousands of unique values (e.g. customer_id) creates thousands of tiny files. This causes the "small files problem" in Spark and Databricks. Partition only on low-cardinality date/region/category columns.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 3: Not reading schema before reading data</div><p>Before processing a Parquet file, always read its schema with <code>pq.read_schema()</code> to verify it matches your expectations. Schema drift (added/removed columns) is a common pipeline failure mode.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Mistake 4: Forgetting that filters= only applies to pyarrow datasets, not single files</div><p>Row-level filters (non-partition filters) only work as pushdown on multi-file ParquetDataset objects. When reading a single Parquet file, all rows are loaded first unless the column has row group statistics.</p></div></details>
+</div>
+<!-- SUMMARY -->
+<div class="tab-pane" id="summary">
+<div class="section-heading"><span class="icon">📋</span>Summary</div>
+<div class="card">
+<ul style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+<li><strong>Columnar format</strong> — stores all values of each column together. Faster for analytical reads, better compression.</li>
+<li><strong>Apache Arrow</strong> — in-memory columnar standard for zero-copy data exchange between Pandas, Polars, Spark, DuckDB.</li>
+<li><strong>Parquet</strong>: schema stored in footer, row groups with statistics, snappy/gzip/zstd compression.</li>
+<li>Read/write: <code>pq.read_table()</code>, <code>pq.write_table()</code>, or Pandas <code>read_parquet</code> / <code>to_parquet</code>.</li>
+<li>Column projection: <code>columns=['a','b']</code> — only those chunks read from disk.</li>
+<li>Partitioned writes: <code>pq.write_to_dataset(table, root_path, partition_cols=['year','region'])</code>.</li>
+<li>Partition pruning and row group skipping: use filters on partition columns for maximum performance.</li>
+<li>Avoid high-cardinality partition keys (customer_id). Use date/region/category.</li>
+</ul>
+</div>
+</div>
+<!-- CHEATSHEET -->
+<div class="tab-pane" id="cheatsheet">
+<div class="section-heading"><span class="icon">📄</span>PyArrow / Parquet Cheat Sheet</div>
+<div class="grid-2">
+<div class="card"><div class="card-title">Write Parquet</div><pre style="font-size:.78rem">import pyarrow as pa
+import pyarrow.parquet as pq
+# From Arrow Table
+pq.write_table(table, 'f.parquet', compression='snappy')
+# From Pandas
+df.to_parquet('f.parquet', index=False)
+# Partitioned
+pq.write_to_dataset(table, '/lake/',
+    partition_cols=['year','region'])</pre></div>
+<div class="card"><div class="card-title">Read Parquet</div><pre style="font-size:.78rem">pq.read_table('f.parquet')              # all cols
+pq.read_table('f.parquet',             # select cols
+    columns=['a','b'])
+df = pd.read_parquet('f.parquet',
+    columns=['a','b'],
+    filters=[('year','=',2024)])
+# Partitioned dataset
+ds = pq.ParquetDataset('/lake/',
+    filters=[('year','=',2024)])
+df = ds.read_pandas().to_pandas()</pre></div>
+<div class="card"><div class="card-title">Schema &amp; Metadata</div><pre style="font-size:.78rem">pq.read_schema('f.parquet')   # schema only
+meta = pq.read_metadata('f.parquet')
+meta.num_rows
+meta.num_row_groups
+# Define explicit schema
+schema = pa.schema([
+    pa.field('id', pa.int64()),
+    pa.field('name', pa.string())])
+table = pa.Table.from_pandas(df, schema=schema)</pre></div>
+<div class="card"><div class="card-title">Arrow Conversions</div><pre style="font-size:.78rem">pa.Table.from_pandas(df)   # Pandas -&gt; Arrow
+table.to_pandas()          # Arrow -&gt; Pandas
+pa.Table.from_pylist([{...}])   # list of dicts
+pa.table({'a':[1,2], 'b':[3,4]})  # from dict
+# Compression options:
+# snappy (default), gzip, zstd, lz4, none</pre></div>
+</div>
+</div>
+<!-- FLASHCARDS -->
+<div class="tab-pane" id="flashcards">
+<div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+<p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+<div class="flashcard-area">
+<div class="flashcard-wrap">
+<div id="flashcardArea"></div>
+</div>
+<div class="fc-nav">
+<button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button>
+<span class="fc-counter" id="fcCounter">1 / 8</span>
+<button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button>
+</div>
+<div class="fc-actions">
+<button class="btn btn-ghost btn-sm btn-known" id="fcKnown">✓ Known</button>
+<button class="btn btn-ghost btn-sm btn-review" id="fcReview">↻ Review Again</button>
+</div>
+</div>
+</div>
+<div class="day-nav">
+<a class="btn btn-ghost prev-btn" href="day-06.html">← Day 6: OpenPyXL</a>
+<a class="btn btn-primary next-btn" href="day-08.html">Day 8: Requests &amp; APIs →</a>
+</div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [
+  {q:'What is the key advantage of columnar storage over row storage for analytics?', a:'Reading one column only scans that column\'s bytes. Row storage requires scanning all fields of all rows even for a single-column aggregation.'},
+  {q:'What is Apache Arrow?', a:'An in-memory columnar format standard that enables zero-copy data sharing between Pandas, Polars, Spark, DuckDB, and other tools without serialization overhead.'},
+  {q:'What is a Parquet row group?', a:'A horizontal partition of a Parquet file (~128MB by default). Each row group stores min/max statistics per column, enabling row group skipping for filter queries.'},
+  {q:'What is partition pruning in Parquet?', a:'When data is partitioned by a column (e.g. year), a query filtering on year skips entire directories that don\'t match. Only the matching partitions are read.'},
+  {q:'How do you read only specific columns from a Parquet file?', a:'pq.read_table("f.parquet", columns=["a","b"]) or pd.read_parquet("f.parquet", columns=["a","b"]). Only those column chunks are read from disk.'},
+  {q:'Which Parquet compression is the default in most production pipelines?', a:'Snappy — best balance of compression ratio and decompression speed. Used as default in Spark, Databricks, Pandas, and PyArrow.'},
+  {q:'What problem does high-cardinality partitioning cause?', a:'Partitioning on customer_id with millions of unique values creates millions of tiny files. This "small files problem" hurts performance in Spark and Databricks. Partition on low-cardinality columns (year, region, category).'},
+  {q:'How do you write a partitioned Parquet dataset with PyArrow?', a:'pq.write_to_dataset(table, root_path="/lake/", partition_cols=["year","region"])'},
+];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=3"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-06';</script>
+</body>
+</html>

@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 15 Day 5 — Kafka Connect &amp; Schema Registry | CDE</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 15 — Apache Kafka</a><span class="sep">›</span><span class="current">Day 5</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-05" data-phase="phase-15" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 5 of 6</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Kafka Connect &amp; Schema Registry</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Source/sink connectors, SMTs, Schema Registry, Avro, and schema evolution</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 7 min</span></div><p class="wl-hook-text">Every data pipeline eventually needs to move data between a database, a data lake, and Kafka — writing custom integration code for each system is slow and fragile. Kafka Connect solves this with configuration-driven connectors, and Schema Registry ensures every message has a validated, versioned structure.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect and Schema Registry let you build reliable, schema-safe data pipelines without writing integration code.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🔌</span><div class="obj-text"><strong>Explain Connect workers, connectors, and tasks</strong>Understanding the architecture helps you size and troubleshoot production deployments.</div></div>
+<div class="obj-item"><span class="obj-icon">📥</span><div class="obj-text"><strong>Deploy source and sink connectors correctly</strong>Source connectors bring data into Kafka; sink connectors push it out to storage systems.</div></div>
+<div class="obj-item"><span class="obj-icon">🏷️</span><div class="obj-text"><strong>Use Schema Registry to manage Avro schemas</strong>Schema Registry catches incompatible changes before they break downstream consumers.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Apply SMTs for lightweight in-pipeline transforms</strong>SMTs let you rename fields or mask sensitive data without a separate processing job.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🔌 What Kafka Connect Does</div><p>Imagine you have to move boxes between a warehouse and a shop every day. You could hire a driver and write a custom route for each trip. Or you could use a delivery service that already knows how to pick up, drop off and retry. Kafka Connect is that delivery service for Kafka.</p><p>It is a scalable framework that moves data between Kafka and outside systems. You describe the job in a JSON configuration file instead of writing your own producer or consumer code. A data engineer cares because most pipelines need this same boring plumbing, and Connect does it for you.</p>
+
+<ul class="wl-points"><li><strong>Source connector</strong> brings data in. It reads from an outside system and writes records into Kafka topics. Debezium streaming PostgreSQL row changes is the classic case.</li><li><strong>Sink connector</strong> sends data out. It reads from Kafka topics and writes into an outside system. The S3 sink, for example, drops your events into files on Amazon S3.</li><li><strong>No custom code</strong> is the big win. You hand Connect a JSON config file and it does the rest.</li><li><strong>Built-in reliability</strong> means you get automatic retries, offset tracking and parallelism for free. With hand-written code you would have to build all of that yourself.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Direction</th><th>Role</th><th>Example</th></tr><tr><td>Source</td><td>External system → Kafka topic</td><td><code>Debezium</code> capturing PostgreSQL changes</td></tr><tr><td>Sink</td><td>Kafka topic → External system</td><td><code>S3 sink</code> writing events to Amazon S3</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Picture Connect as a universal travel adapter. You choose the adapter that fits your socket, such as a database, a data lake or a search index, and plug it in. The analogy stops there, because a physical adapter cannot retry failed work, track offsets or run in parallel. Connect does all three.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Workers, Tasks, and Deployment Modes</div><p>Think of a restaurant kitchen. The kitchen is a building, the cooks are the people doing the work, and each big order gets split among several cooks. Connect has a similar layout.</p><p>Connect runs inside JVM processes called workers. Each worker hosts connectors, and each connector splits its job into parallel units called tasks. How you run the workers decides how safe your pipeline is.</p>
+
+<ul class="wl-points"><li><strong>Standalone mode</strong> runs one worker on one machine. It is easy to set up, but there is no failover, so keep it for development.</li><li><strong>Distributed mode</strong> runs several workers that share the load. If one worker fails, Connect automatically rebalances its connectors onto the others. This is the mode for production.</li><li><strong>Tasks</strong> are the unit of parallelism inside a connector. If you set <code>tasks.max: 3</code>, Connect can run three tasks at the same time.</li><li><strong>Higher task count</strong> raises throughput, but only until you hit the limits of the source or sink system. More cooks do not help if the stove is full.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Mode</th><th>Workers</th><th>Failover</th><th>Use Case</th></tr><tr><td>Standalone</td><td>1</td><td>None — crash stops all connectors</td><td>Local development</td></tr><tr><td>Distributed</td><td>Multiple</td><td>Automatic rebalance on failure</td><td>Production pipelines</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Running standalone mode in production is a common mistake. If that single process crashes, every connector stops and nothing recovers on its own. Use distributed mode for production workloads.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🏷️ Schema Registry and Avro Serialization</div><p>Imagine two friends sending letters in a shared code. If one quietly changes the code, the other can no longer read anything. Schema Registry stops that from happening.</p><p>It is a central service that stores and validates message schemas, so producers and consumers always agree on the shape of the data. For a data engineer, that means one team cannot break another team's pipeline by accident.</p><ol class="wl-steps"><li>The producer registers its schema with the Registry.</li><li>The Registry assigns a numeric schema ID.</li><li>The producer embeds that ID in every message it sends.</li><li>The consumer reads the schema ID from the message.</li><li>The consumer fetches the matching schema from the Registry.</li><li>The consumer deserializes the payload correctly.</li></ol>
+
+<ul class="wl-points"><li><strong>Schema ID</strong> is the number the Registry hands out when a producer registers its schema. Each message carries it as one magic byte plus four bytes.</li><li><strong>Consumer flow</strong> is a quick lookup. The consumer reads the ID, fetches the matching schema from the Registry, and only then decodes the payload.</li><li><strong>Supported formats</strong> include Avro, Protobuf and JSON Schema, so you are not locked to one.</li><li><strong>Without Schema Registry</strong> a producer can quietly rename a field. Every downstream consumer then breaks, and nobody gets a warning.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Compatibility Rule</th><th>What It Guarantees</th><th>Safe Operation</th></tr><tr><td><code>BACKWARD</code> (default)</td><td>New schema reads old data</td><td>Adding optional fields</td></tr><tr><td><code>FORWARD</code></td><td>Old schema reads new data</td><td>Removing unneeded fields</td></tr><tr><td><code>FULL</code></td><td>Both directions safe simultaneously</td><td>Additive + removal changes</td></tr><tr><td><code>BACKWARD_TRANSITIVE</code></td><td>Backward-compatible with every prior version</td><td>Safest choice for most pipelines</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>In long-lived pipelines, choose <code>BACKWARD_TRANSITIVE</code> over plain <code>BACKWARD</code>. Plain BACKWARD only compares against the latest version. The transitive rule checks every earlier version too, so it catches slow, subtle drift early.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">✂️ Single Message Transforms (SMTs)</div><p>Sometimes a record only needs a small touch-up on its way through, like a postal worker putting a label on a parcel. You do not need a whole new workshop for that.</p><p>Single Message Transforms (SMTs) are lightweight, per-message changes. You configure them right in the connector JSON, and they run inside Connect before a record reaches its destination.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">json · syntax</span><button class="code-copy">📋 Copy</button></div><pre>{
+  "transforms": "mask_cc,add_ts",                  // comma-separated SMT names
+  "transforms.mask_cc.type": "org.apache.kafka.connect.transforms.MaskField$Value",
+  "transforms.mask_cc.fields": "credit_card_number", // field to mask
+  "transforms.add_ts.type": "org.apache.kafka.connect.transforms.InsertField$Value",
+  "transforms.add_ts.timestamp.field": "ingest_ts"   // add timestamp to every record
+}</pre></div>
+<ul class="wl-points"><li><strong>Common uses</strong> include renaming or dropping fields, masking sensitive values, adding a static or timestamp field, and routing records to different topics.</li><li><strong>One message at a time</strong> is the key limit. An SMT cannot join streams, aggregate data or remember anything across messages.</li><li><strong>No separate job</strong> is needed. The SMT settings sit in the same connector JSON, next to the connection details.</li><li><strong>Complex logic</strong> belongs elsewhere. Windowed aggregations and multi-stream joins should go in a dedicated layer such as Apache Flink or Spark Structured Streaming.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Here is a simple rule of thumb. If the result depends on looking at more than one message, do it outside Connect, in a proper stream-processing framework.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🚀 Deploying Connectors via REST API</div><p>Think of a remote control for your connectors. You can start, check, pause and remove them without walking over to the cluster and restarting anything.</p><p>Connect offers this through a REST API on port 8083. You make plain HTTP calls to deploy, inspect, pause and delete connectors, with no cluster restarts needed.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Deploy a new connector
+curl -X POST http://connect_host:8083/connectors \
+  -H 'Content-Type: application/json' \
+  -d @connector_config.json
+
+# Check connector and task status
+curl http://connect_host:8083/connectors/connector_name/status
+
+# Pause a running connector
+curl -X PUT http://connect_host:8083/connectors/connector_name/pause
+
+# Resume a paused connector
+curl -X PUT http://connect_host:8083/connectors/connector_name/resume
+
+# Remove a connector entirely
+curl -X DELETE http://connect_host:8083/connectors/connector_name</pre></div>
+<ul class="wl-points"><li><strong>POST /connectors</strong> deploys a connector. You send a JSON config that names the class, connection details, topic names and converter settings.</li><li><strong>GET /connectors/{name}/status</strong> tells you whether the tasks are running or have failed.</li><li><strong>PUT pause / resume</strong> stops or restarts a connector while keeping its configuration and offsets safe.</li><li><strong>DELETE /connectors/{name}</strong> removes the connector and stops all of its tasks.</li><li><strong>Monitor consumer lag</strong> on the internal Connect topics. A failing task can fall behind quietly, with no obvious error.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Set up alerts for <code>FAILED</code> task states and for growing consumer group lag. If a task fails or the sink is slow, the connector can drift behind and show no error in your application logs.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Kafka Connect</dt><dd>A framework that moves data between Kafka and external systems using configuration files instead of custom code.</dd><dt>Source connector</dt><dd>A Connect plugin that reads from an external system (database, file, API) and writes records into Kafka topics.</dd><dt>Sink connector</dt><dd>A Connect plugin that reads from Kafka topics and writes records into an external system such as S3 or Snowflake.</dd><dt>Worker</dt><dd>A JVM process that hosts and runs one or more connectors and their tasks inside a Connect cluster.</dd><dt>Task</dt><dd>The unit of parallelism inside a connector; multiple tasks let one connector read or write data concurrently.</dd><dt>Schema Registry</dt><dd>A centralized service that stores versioned Avro, Protobuf, or JSON schemas and enforces compatibility rules between versions.</dd><dt>SMT (Single Message Transform)</dt><dd>A lightweight, stateless transformation applied to each message inside a Connect pipeline, such as renaming a field.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg1a0954t dg1a0954d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg1a0954t">Connect Data Flow Overview</title><desc id="dg1a0954d">Data flows from an external source through Connect workers into Kafka topics, then out through sink connectors, with Schema Registry validating every schema change.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Source DB</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">PostgreSQL / S3 /</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">JDBC</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Connect Worker</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Tasks + SMTs applied</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">here</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Kafka Topic</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Schema ID in each</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">message</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Sink System</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">S3 / Snowflake /</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">BigQuery</text></g></svg><figcaption><strong>Connect Data Flow Overview.</strong> Data flows from an external source through Connect workers into Kafka topics, then out through sink connectors, with Schema Registry validating every schema change.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div>
+<div class="card"><div class="card-title">Kafka Connect &amp; Schema Registry Architecture</div>
+<pre class="ascii-art">
+┌──────────────────────────────────────────────────────────────────────┐
+│              KAFKA CONNECT + SCHEMA REGISTRY                          │
+├──────────────────────────────────────────────────────────────────────┤
+│                                                                        │
+│  SOURCE CONNECTORS          KAFKA CLUSTER         SINK CONNECTORS     │
+│  ┌──────────────┐          ┌────────────┐        ┌──────────────┐   │
+│  │ PostgreSQL   │──CDC───▶│            │──────▶│ Elasticsearch│   │
+│  │ Debezium     │          │  Topics    │        └──────────────┘   │
+│  └──────────────┘          │            │        ┌──────────────┐   │
+│  ┌──────────────┐          │  ┌──────┐  │──────▶│ S3 / HDFS    │   │
+│  │ S3 Source    │─files──▶│  │Schema│  │        └──────────────┘   │
+│  └──────────────┘          │  │ ID   │  │        ┌──────────────┐   │
+│  ┌──────────────┐          │  └──┬───┘  │──────▶│ Snowflake    │   │
+│  │ JDBC Source  │─poll───▶│     │      │        └──────────────┘   │
+│  └──────────────┘          └─────┼──────┘                            │
+│                                   │                                    │
+│                          ┌────────┴─────────┐                         │
+│                          │  SCHEMA REGISTRY  │                         │
+│                          │  ┌─────────────┐  │                         │
+│                          │  │ Schema v1   │  │                         │
+│                          │  │ Schema v2   │  │  Compatibility:        │
+│                          │  │ Schema v3   │  │  BACKWARD / FORWARD /  │
+│                          │  └─────────────┘  │  FULL / NONE           │
+│                          └───────────────────┘                         │
+│                                                                        │
+│  CONNECT WORKERS (distributed mode):                                  │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐                             │
+│  │ Worker 1 │ │ Worker 2 │ │ Worker 3 │  ← Connectors auto-balance │
+│  │ Task 0,1 │ │ Task 2,3 │ │ Task 4,5 │     across workers          │
+│  └──────────┘ └──────────┘ └──────────┘                             │
+└──────────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">What is the difference between a source connector and a sink connector in Kafka Connect?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>A source connector reads data from an external system and writes it into Kafka topics. A sink connector reads from Kafka topics and writes the data out to an external system such as a database or data lake.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<h3 class="mt-16">Example 1 — JDBC Source Connector Config</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to configure a JDBC source connector that polls a PostgreSQL database and streams new or updated rows into Kafka topics automatically. It matters because it demonstrates the config-driven approach — no Java or Python code is needed to build this pipeline.</p><ol class="wl-steps"><li>The connector class tells Connect to use the Confluent JDBC source plugin, which knows how to poll relational databases.</li><li>The mode 'timestamp+incrementing' uses two columns — updated_at and id — to detect new and changed rows without missing updates or duplicating them.</li><li>The topic.prefix 'db.' means each table gets its own topic: db.orders, db.customers, db.products.</li><li>The AvroConverter settings point both key and value serializers at Schema Registry, so every message is schema-validated and the schema ID is embedded automatically.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">json</span><button class="code-copy">📋 Copy</button></div>
+<pre>{
+  "name": "postgres-source-orders",
+  "config": {
+    "connector.class": "io.confluent.connect.jdbc.JdbcSourceConnector",
+    "connection.url": "jdbc:postgresql://db:5432/ecommerce",
+    "connection.user": "kafka_connect",
+    "connection.password": "${secrets:db/password}",
+    "table.whitelist": "orders,customers,products",
+    "mode": "timestamp+incrementing",
+    "timestamp.column.name": "updated_at",
+    "incrementing.column.name": "id",
+    "topic.prefix": "db.",
+    "poll.interval.ms": "5000",
+    "tasks.max": "3",
+    "key.converter": "io.confluent.connect.avro.AvroConverter",
+    "value.converter": "io.confluent.connect.avro.AvroConverter",
+    "key.converter.schema.registry.url": "http://schema-registry:8081",
+    "value.converter.schema.registry.url": "http://schema-registry:8081"
+  }
+}
+</pre></div>
+<h3 class="mt-16">Example 2 — Connect REST API &amp; Schema Registry</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to use the Connect REST API and Schema Registry HTTP API to deploy, monitor, and evolve connectors and schemas without restarting any service. It matters because all production connector management happens through these endpoints.</p><ol class="wl-steps"><li>POST to /connectors with the JSON config file deploys a new connector; Connect immediately starts the configured number of tasks.</li><li>GET /connectors/{name}/status returns the state of each task — RUNNING, PAUSED, or FAILED — so you can detect problems quickly.</li><li>The Schema Registry /subjects endpoint lists every registered schema subject, and /versions/latest returns the current schema so you can inspect what producers are sending.</li><li>The /compatibility endpoint lets you test a proposed new schema before deploying it, catching breaking changes before any data is produced.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash</span><button class="code-copy">📋 Copy</button></div>
+<pre># Deploy a connector
+curl -X POST http://localhost:8083/connectors   -H "Content-Type: application/json"   -d @postgres-source.json
+
+# List running connectors
+curl http://localhost:8083/connectors
+
+# Check connector status
+curl http://localhost:8083/connectors/postgres-source-orders/status
+
+# Pause / Resume / Delete connector
+curl -X PUT http://localhost:8083/connectors/postgres-source-orders/pause
+curl -X PUT http://localhost:8083/connectors/postgres-source-orders/resume
+curl -X DELETE http://localhost:8083/connectors/postgres-source-orders
+
+# Schema Registry — list subjects
+curl http://localhost:8081/subjects
+
+# Get latest schema for a subject
+curl http://localhost:8081/subjects/db.orders-value/versions/latest
+
+# Check compatibility of new schema
+curl -X POST http://localhost:8081/compatibility/subjects/db.orders-value/versions/latest   -H "Content-Type: application/vnd.schemaregistry.v1+json"   -d '{"schema": "{...}"}'
+</pre></div><h3 class="mt-16">Try it in your browser — Simulate Schema Registry Compatibility Checks</h3><p>This simulation models how Schema Registry stores schema versions and enforces backward compatibility when a producer tries to register a new schema. Change the fields in new_schema_fields to experiment with compatible and incompatible evolutions.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Schema Registry compatibility check
+# Runs in-browser (no real Kafka or Schema Registry needed)
+# Backward compatibility rule: new schema must be able to read data written with the old schema.
+# In Avro terms: you may ADD optional fields (with defaults); you may NOT remove existing fields.
+
+import json
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+@dataclass
+class SchemaVersion:
+    version: int
+    fields: List[str]  # field names present in this version
+
+class MockSchemaRegistry:
+    def __init__(self):
+        self.subjects = {}  # subject -&gt; list of SchemaVersion
+
+    def register(self, subject: str, new_fields: List[str]) -&gt; str:
+        history = self.subjects.get(subject, [])
+        if not history:
+            version = SchemaVersion(version=1, fields=new_fields)
+            self.subjects[subject] = [version]
+            return f"Registered v1 for '{subject}': {new_fields}"
+
+        latest = history[-1]
+        # Backward compatibility check:
+        # Every field in the OLD schema must still exist in the NEW schema.
+        removed = [f for f in latest.fields if f not in new_fields]
+        if removed:
+            return (
+                f"REJECTED: Removing fields {removed} breaks backward compatibility. "
+                f"Old consumers expect these fields to exist."
+            )
+
+        new_version = SchemaVersion(version=len(history) + 1, fields=new_fields)
+        self.subjects[subject] = history + [new_version]
+        added = [f for f in new_fields if f not in latest.fields]
+        return (
+            f"Registered v{new_version.version} for '{subject}'. "
+            f"Added fields: {added if added else 'none'}."
+        )
+
+    def list_versions(self, subject: str):
+        for sv in self.subjects.get(subject, []):
+            print(f"  v{sv.version}: {sv.fields}")
+
+registry = MockSchemaRegistry()
+subject = "db.orders-value"
+
+print("=== Schema Registry Simulation ===")
+print()
+
+# v1: original orders schema
+print(registry.register(subject, ["id", "customer_id", "amount", "created_at"]))
+
+# v2: add an optional field — backward compatible
+print(registry.register(subject, ["id", "customer_id", "amount", "created_at", "currency"]))
+
+# v3: try to remove a field — should be rejected
+print(registry.register(subject, ["id", "customer_id", "amount", "currency"]))
+
+# v3 (retry): add another optional field — backward compatible
+print(registry.register(subject, ["id", "customer_id", "amount", "created_at", "currency", "region"]))
+
+print()
+print("Registered versions for", subject)
+registry.list_versions(subject)</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Remove 'amount' from the v2 fields list and observe the rejection message naming the missing field.</li><li>Add a duplicate field name like 'currency' twice and observe how the version list displays it.</li><li>Register a brand-new subject string and watch the registry create an independent v1 for it.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card"><div class="card-title">Exercise 1: Deploy a File Source Connector</div>
+<p>1. Start Kafka Connect in distributed mode (add to docker-compose)</p>
+<p>2. Deploy the FileStreamSourceConnector to read a CSV file into a topic</p>
+<p>3. Append lines to the file and watch them flow into the topic</p>
+<p>4. Check connector status via REST API: <code>GET /connectors/{name}/status</code></p>
+</div>
+<div class="card"><div class="card-title">Exercise 2: Schema Registry</div>
+<p>1. Add Schema Registry to your docker-compose stack</p>
+<p>2. Register an Avro schema for an "orders" topic via REST API</p>
+<p>3. Produce messages using AvroSerializer — verify schema ID is embedded</p>
+<p>4. Evolve the schema (add a field) — test BACKWARD compatibility</p>
+<p>5. Try an incompatible change (remove required field) — observe the rejection</p>
+</div>
+<div class="card"><div class="card-title">Exercise 3: JDBC Source + Sink Pipeline</div>
+<p>1. Deploy a JDBC source connector reading from Postgres "orders" table</p>
+<p>2. Deploy a JDBC sink connector writing to a separate "analytics_orders" table</p>
+<p>3. Insert rows into source — verify they appear in sink within seconds</p>
+<p>4. Monitor with <code>kafka-consumer-groups.sh</code> for the Connect internal group</p>
+</div></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Assignment 1: Connector Catalog (Mini)</div>
+<p>Research and document 8 popular Kafka Connect connectors: name, source/sink, use case, config highlights. Include: Debezium (CDC), JDBC, S3, Elasticsearch, BigQuery, Snowflake, MongoDB, and HTTP.</p>
+</div><div class="card"><div class="card-title">Assignment 2: Schema Evolution Strategy (Medium)</div>
+<p>Design a schema evolution strategy for a payments topic. Start with v1 schema, add fields in v2, deprecate fields in v3. Document: compatibility mode choice (BACKWARD_TRANSITIVE), migration plan for consumers, and rollback procedure.</p>
+</div><div class="card"><div class="card-title">Assignment 3: Full CDC Pipeline (Advanced)</div>
+<p>Build a Debezium CDC pipeline: Postgres → Kafka → Elasticsearch. Use Schema Registry for Avro serialization. Handle: initial snapshot, streaming updates, deletes (tombstones), and schema changes. Document the operational runbook.</p>
+</div></details>
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What is Kafka Connect?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) A consumer library</div><div class="quiz-opt" data-correct="true">B) A framework for streaming data between Kafka and external systems without code</div><div class="quiz-opt" data-correct="false">C) A monitoring tool</div><div class="quiz-opt" data-correct="false">D) A serialization format</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What does a source connector do?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Reads from Kafka</div><div class="quiz-opt" data-correct="true">B) Writes external system data INTO Kafka topics</div><div class="quiz-opt" data-correct="false">C) Transforms messages</div><div class="quiz-opt" data-correct="false">D) Manages schemas</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What does Schema Registry store?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Message data</div><div class="quiz-opt" data-correct="true">B) Avro/Protobuf/JSON schemas with compatibility rules</div><div class="quiz-opt" data-correct="false">C) Consumer offsets</div><div class="quiz-opt" data-correct="false">D) Topic configurations</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">What are SMTs?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Complex stream processors</div><div class="quiz-opt" data-correct="true">B) Lightweight per-message transforms in Connect pipelines</div><div class="quiz-opt" data-correct="false">C) Schema Management Tools</div><div class="quiz-opt" data-correct="false">D) Security tokens</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What is backward compatibility in schema evolution?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) New schema can read old data</div><div class="quiz-opt" data-correct="false">B) Old schema can read new data</div><div class="quiz-opt" data-correct="false">C) Both directions</div><div class="quiz-opt" data-correct="false">D) Neither direction</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: What is Kafka Connect?</div><div class="answer-correct">✅ B) A framework for streaming data between Kafka and external systems without code</div><div class="answer-explain">Kafka Connect is specifically a framework that streams data between Kafka and external systems using configuration rather than custom code — option A describes a consumer library, which is a lower-level concept that Connect builds on top of.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: What does a source connector do?</div><div class="answer-correct">✅ B) Writes external system data INTO Kafka topics</div><div class="answer-explain">A source connector writes data from an external system INTO Kafka topics, not the other way around — option A ('reads from Kafka') describes what a sink connector does, which is the opposite direction.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: What does Schema Registry store?</div><div class="answer-correct">✅ B) Avro/Protobuf/JSON schemas with compatibility rules</div><div class="answer-explain">Schema Registry stores versioned Avro, Protobuf, and JSON schemas along with their compatibility rules — it does not store message data (option A) or consumer offsets (option C), which are stored in Kafka itself.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: What are SMTs?</div><div class="answer-correct">✅ B) Lightweight per-message transforms in Connect pipelines</div><div class="answer-explain">SMTs are lightweight, per-message transformations applied inside the Connect pipeline — they are not complex stream processors (option A), and the acronym stands for Single Message Transforms, not 'Schema Management Tools' (option C).</div></div>
+<div class="answer-item"><div class="answer-q">Q5: What is backward compatibility in schema evolution?</div><div class="answer-correct">✅ A) New schema can read old data</div><div class="answer-explain">Backward compatibility means the new schema can read data written with the old schema, which is essential when you add a field and old messages are still in the topic — option B describes forward compatibility, which is the reverse direction.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Production application?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failures?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance and mitigation strategies.</div></div>
+</div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Using Standalone Mode in Production</div><p>Standalone Connect runs on a single worker with no failover. Use distributed mode in production — connectors and tasks auto-balance across workers and survive failures.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Skipping Schema Registry</div><p>Without schema enforcement, producers can send any format — consumers break silently when schemas change. Schema Registry catches incompatible changes at produce time, not after data is already in the topic.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Wrong Compatibility Mode</div><p>BACKWARD (default) means new schema can read old data. FORWARD means old consumers can read new data. Choosing wrong means either producers or consumers break on evolution. For most pipelines, BACKWARD_TRANSITIVE is safest.</p></div>
+<details class="wl-more"><summary>2 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Not Monitoring Connector Lag</div><p>A connector can silently fall behind (failed tasks, slow sink). Monitor connector status and consumer group lag. Set up alerts for FAILED task states and growing lag.</p></div><div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>Third common error.</p></div></details>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item">Kafka Connect is a framework for streaming data between Kafka and external systems without custom code</li>
+<li class="obj-item">Source connectors pull data IN to Kafka; Sink connectors push data OUT from Kafka</li>
+<li class="obj-item">Distributed mode provides scalability and fault tolerance for production deployments</li>
+<li class="obj-item">Schema Registry stores and validates Avro/JSON/Protobuf schemas with compatibility enforcement</li>
+<li class="obj-item">Schema compatibility modes (BACKWARD, FORWARD, FULL) control what schema changes are allowed</li>
+<li class="obj-item">Connect REST API enables deployment, monitoring, and management of connectors without restarts</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Concept / Command</th><th>Description</th></tr>
+<tr><td>Source Connector</td><td>Pulls data from external system into Kafka topics</td></tr>
+<tr><td>Sink Connector</td><td>Pushes data from Kafka topics to external system</td></tr>
+<tr><td>GET /connectors</td><td>List all deployed connectors</td></tr>
+<tr><td>POST /connectors</td><td>Deploy a new connector with JSON config</td></tr>
+<tr><td>GET /connectors/{name}/status</td><td>Check running/failed/paused state</td></tr>
+<tr><td>Schema Registry</td><td>Central store for message schemas with version control</td></tr>
+<tr><td>BACKWARD compatibility</td><td>New schema can read data written with old schema</td></tr>
+<tr><td>FORWARD compatibility</td><td>Old schema can read data written with new schema</td></tr>
+<tr><td>Avro / Protobuf / JSON Schema</td><td>Supported serialization formats in Schema Registry</td></tr>
+<tr><td>tasks.max</td><td>Max parallelism for a connector (split across workers)</td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4</a><a class="btn btn-primary next-btn" href="day-06.html">Day 6 →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "What is Kafka Connect?", "a": "Framework for streaming data to/from Kafka with configuration only — no code"}, {"q": "Source vs Sink connector?", "a": "Source: external system → Kafka. Sink: Kafka → external system"}, {"q": "What is Schema Registry?", "a": "Centralized service storing and managing message schemas with compatibility enforcement"}, {"q": "3 schema compatibility types?", "a": "Backward (new reads old), Forward (old reads new), Full (both directions)"}, {"q": "What is Debezium?", "a": "CDC source connector that captures database changes (INSERT/UPDATE/DELETE) as Kafka events"}, {"q": "What are SMTs?", "a": "Single Message Transforms — lightweight in-flight transformations in Connect (rename, mask, route)"}, {"q": "Standalone vs distributed Connect?", "a": "Standalone: single worker (dev). Distributed: multiple workers with automatic load balancing"}, {"q": "How is schema ID embedded?", "a": "Magic byte (0) + 4-byte schema ID + serialized data — consumer looks up schema from Registry"}];
+</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-15';</script>
+</body>
+</html>

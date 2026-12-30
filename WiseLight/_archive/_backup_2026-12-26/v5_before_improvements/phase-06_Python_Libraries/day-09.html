@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Day 9 — API Ingestion Patterns | Phase 6 | Cloud Data Engineer</title>
+  <link rel="stylesheet" href="../assets/css/main.css?v=5">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb">
+      <a href="../index.html">🏠</a> ›
+      <a href="index.html">Phase 6 — Python Libraries for Data</a> ›
+      <span class="current">Day 9</span>
+    </div>
+    <div class="topbar-right">
+      <button id="markCompleteBtn" class="btn btn-primary btn-sm" data-phase="phase-06" data-day="day-09">○ Mark as Complete</button>
+      <button class="theme-toggle" id="themeToggle">Theme</button>
+    </div>
+  </div>
+
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 9 of 10</span></div>
+      <div class="meta-item">⏱️ <span>~2 hours</span></div>
+      <div class="meta-item">🎯 <span>Advanced</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 9 — REST API Ingestion Patterns: Pagination, Retries, Rate Limits &amp; Incremental Pulls</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">The real-world patterns that make API pipelines reliable, resumable, and production-grade. Every data engineer uses these daily.</p>
+
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+      <button class="tab-btn" data-tab="resources">📚 Resources</button>
+    </div>
+
+    <!-- OBJECTIVES -->
+    <div class="tab-pane active" id="objectives">
+      <div class="section-heading"><span class="icon">🎯</span>Learning Objectives</div>
+      <div class="obj-list">
+        <div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Implement all major pagination styles</strong>Offset/limit, page number, cursor-based, and next-URL patterns. Know which APIs use which.</div></div>
+        <div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Build resilient retry logic with exponential backoff</strong>Handle transient failures (503, connection errors) without hammering the server.</div></div>
+        <div class="obj-item"><span class="obj-icon">⏱️</span><div class="obj-text"><strong>Respect and handle rate limits</strong>Read X-RateLimit headers, sleep on 429, and design your ingestion to stay within limits.</div></div>
+        <div class="obj-item"><span class="obj-icon">⏭️</span><div class="obj-text"><strong>Build incremental pulls using watermarks</strong>Track the last-ingested timestamp/ID and only fetch new records on each pipeline run.</div></div>
+        <div class="obj-item"><span class="obj-icon">💾</span><div class="obj-text"><strong>Checkpoint progress for resumable pipelines</strong>Save watermarks to disk/DB so the pipeline resumes from the right place after a crash.</div></div>
+      </div>
+    </div>
+
+    <!-- THEORY -->
+    <div class="tab-pane" id="theory">
+      <div class="section-block">
+        <div class="section-heading"><span class="icon">📊</span>Pagination Patterns</div>
+        <p>APIs almost never return all records in one response. They paginate results into pages. You must loop until there are no more pages.</p>
+        <p><strong>1. Offset/Limit</strong> (most common)</p>
+        <ul><li>Params: <code>?offset=0&amp;limit=100</code>, then <code>?offset=100&amp;limit=100</code>, etc.</li><li>Stop when response has fewer records than the limit, or total count is reached.</li></ul>
+        <p><strong>2. Page Number</strong></p>
+        <ul><li>Params: <code>?page=1&amp;page_size=100</code>, then <code>?page=2</code>, etc.</li><li>Stop when <code>page &gt; total_pages</code> or when results is empty.</li></ul>
+        <p><strong>3. Cursor / Token</strong></p>
+        <ul><li>Response includes a <code>next_cursor</code> or <code>next_page_token</code> field.</li><li>Pass it in the next request: <code>?cursor=xyz</code>. Stop when <code>next_cursor</code> is null/absent.</li><li>More stable than offset pagination for large or changing datasets.</li></ul>
+        <p><strong>4. Link Header (RFC 5988)</strong></p>
+        <ul><li>Response <code>Link</code> header contains the next page URL: <code>&lt;https://api.example.com/data?page=2&gt;; rel="next"</code></li><li>Extract and follow until no <code>rel="next"</code> in headers.</li></ul>
+      </div>
+      <div class="section-block">
+        <div class="section-heading"><span class="icon">🔄</span>Retry with Exponential Backoff</div>
+        <p>Transient failures (503, 502, connection errors) are normal. The correct response is to wait and retry with increasing delays:</p>
+        <ul>
+          <li>Attempt 1: fail → wait 1s</li>
+          <li>Attempt 2: fail → wait 2s</li>
+          <li>Attempt 3: fail → wait 4s</li>
+          <li>Attempt 4 (max): raise exception</li>
+        </ul>
+        <p>Add jitter (small random amount) to avoid <em>thundering herd</em> — all pipeline instances retrying at the same time.</p>
+        <div class="callout info"><span class="callout-icon">ℹ️</span><div>The <code>tenacity</code> library provides a clean decorator-based retry API. The <code>Retry</code> adapter in Requests handles retries at the HTTP transport layer (before your code sees the response).</div></div>
+      </div>
+      <div class="section-block">
+        <div class="section-heading"><span class="icon">⏱️</span>Rate Limits &amp; Incremental Pulls</div>
+        <p><strong>Rate limits:</strong> APIs restrict how many requests you can make per time window (e.g. 1000 requests/hour). Headers to look for:</p>
+        <ul>
+          <li><code>X-RateLimit-Limit</code> — total allowed</li>
+          <li><code>X-RateLimit-Remaining</code> — left in current window</li>
+          <li><code>X-RateLimit-Reset</code> — Unix timestamp when window resets</li>
+          <li><code>Retry-After</code> — seconds to wait (on 429)</li>
+        </ul>
+        <p><strong>Incremental pulls:</strong> Instead of re-fetching all data every run, track a <em>watermark</em> (the last seen timestamp or ID) and only request records newer than the watermark.</p>
+        <ul>
+          <li>Watermark stored in a file, database row, or state store</li>
+          <li>After a successful run, update the watermark to the max timestamp/ID seen</li>
+          <li>On the next run, pass the watermark as a filter: <code>?updated_since=2024-01-15T00:00:00Z</code></li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- VISUAL -->
+    <div class="tab-pane" id="visual">
+      <div class="section-heading"><span class="icon">📊</span>Pagination Loop vs Incremental Pull</div>
+      <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;font-size:.82rem">
+        <div style="display:flex;gap:20px;flex-wrap:wrap">
+          <div style="flex:1;min-width:220px">
+            <div style="color:var(--accent);font-weight:700;margin-bottom:10px">📊 Full Pagination (first load)</div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div style="background:rgba(59,130,246,.1);border:1px solid var(--accent);border-radius:5px;padding:7px 12px">GET /orders?page=1 → 100 records</div>
+              <div style="background:rgba(59,130,246,.1);border:1px solid var(--accent);border-radius:5px;padding:7px 12px">GET /orders?page=2 → 100 records</div>
+              <div style="background:rgba(59,130,246,.1);border:1px solid var(--accent);border-radius:5px;padding:7px 12px">GET /orders?page=3 → 47 records (last)</div>
+              <div style="background:rgba(16,185,129,.1);border:1px solid var(--success);border-radius:5px;padding:7px 12px;font-weight:600">✓ Total: 247 records. Save watermark: max updated_at</div>
+            </div>
+          </div>
+          <div style="flex:1;min-width:220px">
+            <div style="color:var(--success);font-weight:700;margin-bottom:10px">⏭️ Incremental Pull (subsequent runs)</div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div style="background:rgba(16,185,129,.1);border:1px solid var(--success);border-radius:5px;padding:7px 12px">Load watermark: 2024-01-15T10:00:00Z</div>
+              <div style="background:rgba(16,185,129,.1);border:1px solid var(--success);border-radius:5px;padding:7px 12px">GET /orders?updated_since=2024-01-15T10:00:00Z page=1 → 12 records</div>
+              <div style="background:rgba(16,185,129,.1);border:1px solid var(--success);border-radius:5px;padding:7px 12px">GET /orders?updated_since=...&amp;page=2 → 0 (stop)</div>
+              <div style="background:rgba(16,185,129,.1);border:1px solid var(--success);border-radius:5px;padding:7px 12px;font-weight:600">✓ 12 new records. Update watermark. 95%+ less API calls.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CODE -->
+    <div class="tab-pane" id="code">
+      <div class="section-heading"><span class="icon">💻</span>Code Examples</div>
+
+      <h3>Example 1 — Simple: Offset Pagination Loop</h3>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">python · pagination_offset.py</span><button class="code-copy">📋 Copy</button></div>
+        <pre>import requests
+import pandas as pd
+
+def fetch_all_pages(base_url: str, params: dict, limit: int = 100) -> list:
+    """Fetch all pages using offset/limit pagination."""
+    all_records = []
+    offset = 0
+
+    while True:
+        params_page = {**params, 'limit': limit, 'offset': offset}
+        r = requests.get(base_url, params=params_page, timeout=15)
+        r.raise_for_status()
+        data = r.json()
+
+        # Different APIs use different keys: 'results', 'data', 'items'
+        records = data.get('results', data.get('data', data.get('items', [])))
+        if not records:
+            break
+
+        all_records.extend(records)
+        print(f"Fetched offset {offset}: {len(records)} records (total: {len(all_records)})")
+
+        # If fewer records than limit, this is the last page
+        if len(records) &lt; limit:
+            break
+
+        offset += limit
+
+    return all_records
+
+# Example: Open Library API (public, no auth)
+records = fetch_all_pages(
+    base_url='https://openlibrary.org/search.json',
+    params={'q': 'python programming', 'fields': 'title,author_name,first_publish_year'},
+    limit=10
+)
+df = pd.DataFrame(records)
+print(f"Total books: {len(df)}")
+print(df.head())</pre>
+      </div>
+
+      <h3 class="mt-16">Example 2 — Intermediate: Cursor &amp; Rate Limit Handling</h3>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">python · pagination_cursor.py</span><button class="code-copy">📋 Copy</button></div>
+        <pre>import requests
+import time
+
+def fetch_cursor_paginated(url: str, headers: dict) -> list:
+    """Cursor-based pagination with rate limit handling."""
+    all_items = []
+    next_cursor = None
+
+    while True:
+        params = {}
+        if next_cursor:
+            params['cursor'] = next_cursor
+
+        r = requests.get(url, headers=headers, params=params, timeout=15)
+
+        # --- Rate limit handling ---
+        if r.status_code == 429:
+            retry_after = int(r.headers.get('Retry-After', 60))
+            print(f"Rate limited. Sleeping {retry_after}s...")
+            time.sleep(retry_after)
+            continue  # retry same request
+
+        r.raise_for_status()
+
+        # Log remaining rate limit budget
+        remaining = r.headers.get('X-RateLimit-Remaining')
+        if remaining and int(remaining) &lt; 10:
+            print(f"Warning: only {remaining} requests remaining in window")
+
+        data = r.json()
+        items = data.get('data', [])
+        all_items.extend(items)
+        print(f"Page fetched: {len(items)} items (total: {len(all_items)})")
+
+        # Get next cursor; stop if absent or null
+        next_cursor = data.get('meta', {}).get('next_cursor')
+        if not next_cursor:
+            break
+
+        # Polite delay between requests
+        time.sleep(0.1)
+
+    return all_items</pre>
+      </div>
+
+      <h3 class="mt-16">Example 3 — Advanced: Exponential Backoff with Tenacity</h3>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">python · retry_tenacity.py</span><button class="code-copy">📋 Copy</button></div>
+        <pre># pip install tenacity
+import requests
+import time
+from tenacity import (
+    retry, stop_after_attempt, wait_exponential,
+    retry_if_exception_type, before_sleep_log
+)
+import logging
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+RETRIABLE = (requests.exceptions.ConnectionError,
+             requests.exceptions.Timeout,
+             requests.exceptions.HTTPError)
+
+def is_retryable(exc):
+    if isinstance(exc, requests.exceptions.HTTPError):
+        return exc.response.status_code in {429, 500, 502, 503, 504}
+    return True
+
+@retry(
+    stop=stop_after_attempt(4),
+    wait=wait_exponential(multiplier=1, min=1, max=30),
+    retry=retry_if_exception_type(RETRYABLE),
+    before_sleep=before_sleep_log(logger, logging.WARNING),
+    reraise=True
+)
+def fetch_with_retry(url: str, **kwargs) -> dict:
+    """Makes a GET request with automatic retry + exponential backoff."""
+    r = requests.get(url, timeout=10, **kwargs)
+
+    # Raise for 4xx/5xx so tenacity sees the exception
+    if r.status_code == 429:
+        # Parse Retry-After for accurate sleep
+        retry_after = int(r.headers.get('Retry-After', 5))
+        time.sleep(retry_after)
+    r.raise_for_status()
+    return r.json()
+
+# Usage
+try:
+    data = fetch_with_retry('https://httpbin.org/get')
+    print("Success:", data['url'])
+except Exception as e:
+    print(f"All retries exhausted: {e}")</pre>
+      </div>
+
+      <h3 class="mt-16">Example 4 — Industry: Incremental Pull with Watermark</h3>
+      <div class="code-block">
+        <div class="code-header"><span class="code-label">python · incremental_pull.py</span><button class="code-copy">📋 Copy</button></div>
+        <pre>"""
+Production-grade incremental API ingestion.
+Watermark persisted to a JSON file. Resumes from last checkpoint.
+"""
+import requests
+import pandas as pd
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+WATERMARK_FILE = '/tmp/orders_watermark.json'
+
+def load_watermark() -> str:
+    """Load last watermark or default to a far-past date."""
+    if Path(WATERMARK_FILE).exists():
+        with open(WATERMARK_FILE) as f:
+            wm = json.load(f)
+        print(f"Resuming from watermark: {wm['updated_since']}")
+        return wm['updated_since']
+    return '2020-01-01T00:00:00Z'  # first run: full history
+
+def save_watermark(new_watermark: str):
+    """Persist watermark after successful run."""
+    with open(WATERMARK_FILE, 'w') as f:
+        json.dump({'updated_since': new_watermark, 'saved_at': datetime.now(timezone.utc).isoformat()}, f)
+    print(f"Watermark updated to: {new_watermark}")
+
+def ingest_orders_incremental(api_url: str, api_key: str) -> pd.DataFrame:
+    watermark = load_watermark()
+    all_records = []
+    page = 1
+    max_updated_at = watermark
+
+    while True:
+        r = requests.get(
+            api_url,
+            headers={'X-Api-Key': api_key},
+            params={'updated_since': watermark, 'page': page, 'page_size': 100},
+            timeout=15
+        )
+        if r.status_code == 429:
+            time.sleep(int(r.headers.get('Retry-After', 60)))
+            continue
+        r.raise_for_status()
+
+        data = r.json()
+        records = data.get('orders', [])
+        if not records:
+            break
+
+        all_records.extend(records)
+
+        # Track max updated_at for watermark
+        page_max = max(r['updated_at'] for r in records)
+        if page_max &gt; max_updated_at:
+            max_updated_at = page_max
+
+        if len(records) &lt; 100 or page &gt;= data.get('total_pages', 1):
+            break
+        page += 1
+
+    df = pd.DataFrame(all_records)
+    if not df.empty:
+        # Append to parquet lake
+        out = f'/tmp/orders_{datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")}.parquet'
+        df.to_parquet(out, index=False)
+        save_watermark(max_updated_at)
+        print(f"Ingested {len(df)} new records.")
+    else:
+        print("No new records since watermark.")
+    return df
+
+# Usage (would normally call real API)
+# df = ingest_orders_incremental('https://api.example.com/orders',
+#                                 api_key=os.environ['API_KEY'])
+print("Watermark-based incremental pull pattern demonstrated.")</pre>
+      </div>
+    </div>
+
+    <!-- PRACTICE -->
+    <div class="tab-pane" id="practice">
+      <div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
+      <div class="card mb-12"><div class="card-title">💪 Exercise 1: Offset Pagination</div><p>Use the Open Library Search API (<code>openlibrary.org/search.json?q=data+engineering&amp;offset=0&amp;limit=10</code>) to fetch 3 pages. Combine all records into one DataFrame. Check the total number of works available vs what you fetched.</p></div>
+      <div class="card mb-12"><div class="card-title">💪 Exercise 2: Retry Simulation</div><p>Use <code>https://httpbin.org/status/503</code> to simulate a failing endpoint. Write a function with manual retry loop (no tenacity): try up to 3 times, sleep 2^attempt seconds between retries, print each attempt. What happens after all retries are exhausted?</p></div>
+      <div class="card mb-12"><div class="card-title">💪 Exercise 3: Watermark File</div><p>Write <code>load_watermark(path)</code> and <code>save_watermark(path, value)</code> functions. Test: (1) load when no file exists (returns a default); (2) save a watermark; (3) load again (returns saved value). Print results of each step.</p></div>
+    </div>
+
+    <!-- ASSIGNMENTS -->
+    <div class="tab-pane" id="assignments">
+      <div class="section-heading"><span class="icon">📝</span>Assignments</div>
+      <div class="card mb-16"><div class="card-title">🟢 Mini — Full Pagination Fetcher</div><p>Write a generic <code>fetch_all(url, params, page_key='page', data_key='results')</code> function that handles page-number pagination. Stop when results list is empty. Test against the Open Library API. Save final DataFrame as Parquet.</p></div>
+      <div class="card mb-16"><div class="card-title">🟡 Medium — Rate-Limit Aware Ingestion</div><p>Wrap your pagination loop with rate limit awareness: after each response, check <code>X-RateLimit-Remaining</code>. If below 5, sleep until <code>X-RateLimit-Reset</code>. If a 429 is received, read <code>Retry-After</code> and sleep that duration. Simulate with <code>httpbin.org/response-headers</code> to inject fake headers.</p></div>
+      <div class="card mb-16"><div class="card-title">🔴 Advanced — Production Incremental Pipeline</div><p>Build a complete incremental ingestion pipeline: (1) Watermark stored in a JSON checkpoint file; (2) Fetch all pages for records newer than watermark; (3) Append each page to a partitioned Parquet dataset (<code>pq.write_to_dataset</code>, partition by date); (4) Only update watermark after all pages succeed (atomic checkpoint); (5) On failure, log the error and preserve the old watermark so the next run re-fetches from the same point.</p></div>
+    </div>
+
+    <!-- QUIZ -->
+    <div class="tab-pane" id="quiz">
+      <div class="section-heading"><span class="icon">📊</span>Daily Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What is the advantage of cursor-based pagination over offset/limit?</div>
+        <div class="quiz-opts">
+          <div class="quiz-opt" data-correct="false">A) Cursor pagination is faster because it uses GET requests</div>
+          <div class="quiz-opt" data-correct="true">B) Cursors remain stable even as new records are inserted. Offset pagination can skip or duplicate records if the dataset changes between pages.</div>
+          <div class="quiz-opt" data-correct="false">C) Cursor pagination does not require authentication</div>
+          <div class="quiz-opt" data-correct="false">D) Cursors allow fetching multiple pages at once</div>
+        </div>
+      </div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What is exponential backoff and why is it better than fixed-interval retries?</div>
+        <div class="quiz-opts">
+          <div class="quiz-opt" data-correct="false">A) It reduces the number of API calls per second by half</div>
+          <div class="quiz-opt" data-correct="true">B) Each retry waits longer than the previous (1s, 2s, 4s, 8s...). This gives the server time to recover without being overwhelmed by all retrying clients at the same time.</div>
+          <div class="quiz-opt" data-correct="false">C) It is a caching mechanism that avoids duplicate requests</div>
+          <div class="quiz-opt" data-correct="false">D) It is faster than fixed-interval because it skips unnecessary waits</div>
+        </div>
+      </div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What is a pipeline watermark?</div>
+        <div class="quiz-opts">
+          <div class="quiz-opt" data-correct="false">A) A visual watermark added to pipeline output files</div>
+          <div class="quiz-opt" data-correct="true">B) A persisted value (timestamp or ID) representing the last successfully ingested record. The next pipeline run only fetches records newer than the watermark.</div>
+          <div class="quiz-opt" data-correct="false">C) A checksum that validates the integrity of fetched data</div>
+          <div class="quiz-opt" data-correct="false">D) A token used for API authentication</div>
+        </div>
+      </div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">When should you update the watermark in an incremental pipeline?</div>
+        <div class="quiz-opts">
+          <div class="quiz-opt" data-correct="false">A) Before starting the fetch, so the next run starts fresh</div>
+          <div class="quiz-opt" data-correct="false">B) After fetching each page, so partial runs are tracked</div>
+          <div class="quiz-opt" data-correct="true">C) Only after all pages have been successfully fetched and written. This ensures that on failure, the next run re-fetches from the correct point without data loss.</div>
+          <div class="quiz-opt" data-correct="false">D) The watermark should be updated continuously during the run</div>
+        </div>
+      </div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What HTTP header tells you how long to wait before retrying after a 429 response?</div>
+        <div class="quiz-opts">
+          <div class="quiz-opt" data-correct="false">A) X-RateLimit-Remaining</div>
+          <div class="quiz-opt" data-correct="false">B) X-RateLimit-Reset</div>
+          <div class="quiz-opt" data-correct="true">C) Retry-After</div>
+          <div class="quiz-opt" data-correct="false">D) X-Wait-Duration</div>
+        </div>
+      </div>
+      <div class="quiz-actions">
+        <button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+        <button class="btn btn-ghost" id="quizReset">Reset</button>
+      </div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+
+    <!-- ANSWERS -->
+    <div class="tab-pane" id="answers">
+      <div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+      <div class="card mb-12"><div class="card-title">Q1 — Answer: B</div><p>With offset pagination, if 10 new records are inserted at the top while you're paging, your offset shifts and you skip those records. Cursor pagination uses a stable opaque token pointing to a specific position in the dataset, so insertions don't cause page drift.</p></div>
+      <div class="card mb-12"><div class="card-title">Q2 — Answer: B</div><p>Fixed retries (retry every 1 second) can overwhelm a server that's already struggling. Exponential backoff gives the server progressively more time to recover. Adding jitter (random ±0.5s) ensures many concurrent pipeline instances don't all retry at the same second.</p></div>
+      <div class="card mb-12"><div class="card-title">Q3 — Answer: B</div><p>A watermark is the "how far have I gotten" marker. It is persisted outside the pipeline process (in a file, database, or state store) so it survives restarts. This enables incremental ingestion: only new records are fetched, reducing API calls and processing time by 90%+ for mature pipelines.</p></div>
+      <div class="card mb-12"><div class="card-title">Q4 — Answer: C</div><p>Updating the watermark after each page means a mid-run failure leaves the watermark pointing to a partial state — the next run will miss some pages. Updating only after full success ensures atomicity: either all pages are ingested and the watermark advances, or the run fails and the next run retries from the old watermark.</p></div>
+      <div class="card mb-12"><div class="card-title">Q5 — Answer: C — Retry-After</div><p><code>Retry-After</code> contains the number of seconds to wait before making another request. It appears in 429 (Too Many Requests) and 503 (Service Unavailable) responses. Always read this header rather than using an arbitrary sleep time.</p></div>
+    </div>
+
+    <!-- INTERVIEW -->
+    <div class="tab-pane" id="interview">
+      <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
+      <div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What is pagination in REST APIs and how do you handle it in a pipeline?</strong></p><p>APIs return results in pages to limit response size. You loop, incrementing offset or following cursor/next-URL links, collecting all pages into a list, until no more pages exist (empty results, no next cursor, or page exceeds total).</p></div>
+      <div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>What is an incremental pull and why is it better than full refresh?</strong></p><p>Full refresh re-fetches all data every run (expensive for large APIs). Incremental pull tracks a watermark (last seen timestamp/ID) and only fetches records newer than it. Benefits: fewer API calls, faster runs, less storage churn. Requirement: the API must support date/ID filtering.</p></div>
+      <div class="card mb-12"><div class="iq-badge adv">Advanced</div><p><strong>How do you design a fault-tolerant incremental ingestion pipeline?</strong></p><p>(1) Load watermark from persistent checkpoint; (2) Fetch all pages for new records; (3) For each page: write to staging (Parquet/DB); (4) On 429: respect Retry-After; on 5xx: exponential backoff; (5) Only after ALL pages succeed: update watermark atomically; (6) On failure: preserve old watermark so next run re-fetches; (7) Idempotent writes (MERGE/upsert on target table to handle reruns without duplicates).</p></div>
+    </div>
+
+    <!-- MISTAKES -->
+    <div class="tab-pane" id="mistakes">
+      <div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+      <div class="card mb-12"><div class="card-title">🚫 Mistake 1: Updating watermark before all pages complete</div><p>If you update the watermark after each page and the pipeline fails halfway, the next run will miss the pages between the last watermark update and the failure point. Update watermark only after all pages are written successfully.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Mistake 2: Retrying immediately on 429</div><p>Retrying immediately after a 429 will immediately hit the rate limit again. Always read the <code>Retry-After</code> header and sleep for that duration.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Mistake 3: No safety limit on pagination loops</div><p>A bug in the termination condition (e.g. the API returns non-empty results forever due to a bug) can cause an infinite loop. Always add a maximum page count guard: <code>if page &gt; MAX_PAGES: break</code>.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Mistake 4: Not handling duplicate records from incremental pull</div><p>If the API's <code>updated_since</code> filter includes records from the exact watermark timestamp, each run will re-ingest the last record. Use <code>&gt;</code> (strict greater than) or deduplicate by ID after ingestion.</p></div>
+    </div>
+
+    <!-- SUMMARY -->
+    <div class="tab-pane" id="summary">
+      <div class="section-heading"><span class="icon">📋</span>Summary</div>
+      <div class="card">
+        <ul style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+          <li><strong>Pagination</strong>: offset/limit, page number, cursor, Link header. Loop until empty results or no next cursor.</li>
+          <li><strong>Retries</strong>: exponential backoff (1, 2, 4, 8s). Retry on 429/5xx/connection errors. Max attempts. Add jitter.</li>
+          <li><strong>Rate limits</strong>: check X-RateLimit-Remaining, sleep on 429 using Retry-After header.</li>
+          <li><strong>Incremental pull</strong>: watermark = last ingested timestamp/ID. Fetch only <code>updated_since &gt; watermark</code>.</li>
+          <li><strong>Atomic checkpoint</strong>: update watermark only after ALL pages successfully written. Preserves old watermark on failure.</li>
+          <li>Add maximum page guard in all loops to prevent infinite pagination on buggy APIs.</li>
+          <li>Deduplicate on target by ID to handle incremental re-ingestion of boundary records.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- CHEATSHEET -->
+    <div class="tab-pane" id="cheatsheet">
+      <div class="section-heading"><span class="icon">📄</span>API Ingestion Patterns Cheat Sheet</div>
+      <div class="grid-2">
+        <div class="card"><div class="card-title">Offset Pagination</div><pre style="font-size:.78rem">offset, limit, MAX = 0, 100, 50
+while True:
+    r = requests.get(url, params={
+        'offset': offset, 'limit': limit}, timeout=15)
+    r.raise_for_status()
+    data = r.json().get('results', [])
+    if not data: break
+    all_records.extend(data)
+    if len(data) &lt; limit: break
+    offset += limit</pre></div>
+        <div class="card"><div class="card-title">Cursor Pagination</div><pre style="font-size:.78rem">cursor = None
+while True:
+    params = {'cursor': cursor} if cursor else {}
+    r = requests.get(url, params=params, timeout=15)
+    r.raise_for_status()
+    data = r.json()
+    all_records.extend(data['items'])
+    cursor = data.get('next_cursor')
+    if not cursor: break</pre></div>
+        <div class="card"><div class="card-title">Rate Limit &amp; Retry</div><pre style="font-size:.78rem"># On 429:
+if r.status_code == 429:
+    wait = int(r.headers.get('Retry-After', 60))
+    time.sleep(wait); continue
+# Exponential backoff (manual):
+for attempt in range(4):
+    try: r = requests.get(url, timeout=10)
+    except: time.sleep(2**attempt); continue
+    else: break</pre></div>
+        <div class="card"><div class="card-title">Watermark</div><pre style="font-size:.78rem"># Load
+wm = json.load(open(WM_FILE))['ts'] if exists else '2020-01-01T00:00:00Z'
+# Use
+params = {'updated_since': wm, 'page': page}
+# Save (only after all pages succeed)
+json.dump({'ts': new_max}, open(WM_FILE,'w'))
+# Fetch filter
+params={'updated_since': watermark, 'page': p}</pre></div>
+      </div>
+    </div>
+
+    <!-- FLASHCARDS -->
+    <div class="tab-pane" id="flashcards">
+      <div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+      <p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+      <div class="flashcard-area">
+    <div class="flashcard-wrap">
+      <div id="flashcardArea"></div>
+    </div>
+    <div class="fc-nav">
+      <button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button>
+      <span class="fc-counter" id="fcCounter">1 / 7</span>
+      <button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button>
+    </div>
+    <div class="fc-actions">
+      <button class="btn btn-ghost btn-sm btn-known" id="fcKnown">&#10003; Known</button>
+      <button class="btn btn-ghost btn-sm btn-review" id="fcReview">&#8635; Review Again</button>
+    </div>
+  </div>
+    </div>
+
+    <!-- RESOURCES -->
+    <div class="tab-pane" id="resources">
+      <div class="section-heading"><span class="icon">📚</span>Additional Resources</div>
+      <div class="grid-2" style="margin-top:16px">
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">📖 Official Docs</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://docs.python-requests.org/en/latest/user/advanced/" target="_blank">Requests — Advanced Usage</a> — Sessions, retries, timeouts, streaming</li>
+            <li><a href="https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html" target="_blank">urllib3 — Retry</a> — Retry configuration for resilient calls</li>
+            <li><a href="https://docs.python-requests.org/en/latest/api/#requests.adapters.HTTPAdapter" target="_blank">HTTPAdapter</a> — Mount retry adapters to sessions</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🌐 Free Learning</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://realpython.com/python-requests/#performance" target="_blank">Real Python — Performance</a> — Session reuse, connection pooling</li>
+            <li><a href="https://www.datacamp.com/tutorial/making-http-requests-in-python" target="_blank">DataCamp — HTTP Requests</a> — Pagination and rate limit patterns</li>
+            <li><a href="https://blog.bearer.com/api-pagination-best-practices/" target="_blank">Bearer — API Pagination</a> — Cursor, offset, keyset patterns</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🎬 Video</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://www.youtube.com/watch?v=fqlv66OQRBE" target="_blank">API Pagination in Python — Patrick Loeber</a> — Handling paginated responses</li>
+            <li><a href="https://www.youtube.com/watch?v=LosIGgon_KM" target="_blank">Retry & Rate Limiting — ArjanCodes</a> — Resilient API client patterns</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🛠 Tools</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://tenacity.readthedocs.io/" target="_blank">tenacity</a> — Python retry library with decorators</li>
+            <li><a href="https://pypi.org/project/ratelimit/" target="_blank">ratelimit</a> — Rate-limiting decorator for API calls</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="day-nav">
+      <a href="day-08.html" class="btn btn-ghost prev-btn">← Day 8: Requests &amp; APIs</a>
+      <a href="day-10.html" class="btn btn-primary next-btn">Day 10: Mini Project →</a>
+    </div>
+  </div>
+</main>
+<script>window.FLASHCARD_DATA = [
+  {q:'What are the 4 main pagination styles in REST APIs?', a:'1. Offset/limit (?offset=0&limit=100), 2. Page number (?page=1), 3. Cursor (?cursor=xyz), 4. Link header (rel="next" in response headers)'},
+  {q:'Why is cursor pagination better than offset for large datasets?', a:'Cursors are stable — new record insertions don\'t shift the position. Offset pagination can skip or duplicate records if data changes between pages.'},
+  {q:'What is exponential backoff?', a:'Each retry waits longer than the previous (1s, 2s, 4s, 8s...). Gives the server time to recover without all retrying clients hammering at the same time. Add jitter (random small value) to further spread retries.'},
+  {q:'What is a pipeline watermark?', a:'A persisted value (timestamp or ID) of the last successfully ingested record. Next run only fetches records newer than the watermark = incremental pull.'},
+  {q:'When should you update the watermark?', a:'Only after ALL pages have been successfully fetched and written. Never mid-run. This ensures failure causes a full retry from the correct checkpoint.'},
+  {q:'What header tells you how long to wait after a 429?', a:'Retry-After — contains the number of seconds to wait. Always read this instead of using an arbitrary sleep.'},
+  {q:'What safety guard should all pagination loops have?', a:'A maximum page limit: if page > MAX_PAGES: break. Prevents infinite loops if the API has a bug that returns non-empty results forever.'},
+];</script>
+<script src="../assets/js/curricula.js?v=5"></script>
+<script src="../assets/js/app.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-06';</script>
+</body>
+</html>

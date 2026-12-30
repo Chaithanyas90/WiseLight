@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Day 5 — Partitioning, Clustering &amp; File Layout | Phase 8 | Cloud Data Engineer</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/><link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/></head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb">
+<a href="../index.html">🏠</a> ›
+      <a href="index.html">Phase 8 — Data Warehousing</a> ›
+      <span class="current">Day 5</span>
+</div>
+<div class="topbar-right">
+<button class="btn btn-primary btn-sm" data-day="day-05" data-phase="phase-08" id="markCompleteBtn">○ Mark as Complete</button>
+<button class="theme-toggle" id="themeToggle">Theme</button>
+</div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 5 of 7</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Advanced</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Partitioning, Clustering, Distribution &amp; File Layout</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">A cross-platform deep dive into the storage strategies that determine query performance across all three DWH platforms. Master partition pruning, file layout optimization, and when each strategy applies.</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<!-- OBJECTIVES -->
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A query that scans 2 TB of data costs ten times more and takes ten times longer than one that scans 200 GB — even when both return the same answer. Partitioning, clustering, and smart file layout are the techniques that make the difference.</p><p class="wl-bigidea"><strong>Big idea:</strong> Store data so that queries can skip as much of it as possible.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">📁</span><div class="obj-text"><strong>Compare partitioning across three DWH platforms</strong>Knowing how Snowflake, BigQuery, and Redshift each implement partitioning lets you write queries that skip data automatically.</div></div>
+<div class="obj-item"><span class="obj-icon">💾</span><div class="obj-text"><strong>Choose the right file format for each workload</strong>Parquet, ORC, and Avro each suit different access patterns; picking the wrong one wastes storage and slows pipelines.</div></div>
+<div class="obj-item"><span class="obj-icon">⚡</span><div class="obj-text"><strong>Apply file layout and compaction best practices</strong>Hive-style directories and correct file sizes let Spark and Athena skip irrelevant data without reading a single byte.</div></div>
+<div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Select the right strategy for each workload</strong>Matching partition granularity and sort keys to query patterns prevents costly full-table scans in production.</div></div>
+</div></div>
+<!-- THEORY -->
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">📁 What Partitioning Does and Why</div>
+<p>Partitioning divides a large table into physically separate pieces so a query touching one piece never reads the others.</p>
+<ul class="wl-points"><li><strong>Partition pruning</strong> means the engine skips irrelevant partitions entirely, reading zero bytes from them.</li><li><strong>Full table scan</strong> happens without partitioning — every row is read even if the WHERE clause discards it.</li><li><strong>Cost impact</strong> on a 2 TB table is significant in both query time and money when no pruning occurs.</li><li><strong>Partition column</strong> is the column whose values determine which partition a row belongs to.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a filing cabinet with one drawer per year — finding a 2024 invoice means opening only the 2024 drawer. The analogy breaks down because a real filing cabinet cannot read two drawers in parallel; a query engine can read many partitions at once.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🏗️ Partitioning Across Three Platforms</div>
+<p>BigQuery, Snowflake, and Redshift each implement partitioning differently, but all share the same goal: skip data that cannot match the query filter.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- BigQuery: explicit partition declaration
+CREATE TABLE dataset.table_name
+PARTITION BY DATE(event_date)  -- date or range column
+OPTIONS (require_partition_filter = TRUE);  -- blocks accidental full scans
+
+-- Snowflake: optional clustering on top of automatic micro-partitions
+ALTER TABLE table_name CLUSTER BY (cluster_column);
+
+-- Redshift: sort key declared at table creation
+CREATE TABLE table_name (
+  sort_column DATE,
+  other_column VARCHAR(256)
+)
+SORTKEY (sort_column);  -- rows sorted on disk; zone maps skip 1 MB blocks</pre></div>
+<ul class="wl-points"><li><strong>BigQuery</strong> stores each partition as a separate physical segment; <code>require_partition_filter = TRUE</code> prevents accidental full scans.</li><li><strong>Snowflake micro-partitions</strong> are immutable files of 50–500 MB created automatically, storing min/max metadata per column for pruning.</li><li><strong>Snowflake CLUSTER BY</strong> co-locates rows with similar values to improve pruning when automatic micro-partitions are insufficient.</li><li><strong>Redshift SORTKEY</strong> sorts rows on disk into 1 MB blocks; each block has a zone map recording min and max values.</li><li><strong>Zone map pruning</strong> skips any block whose max is below the filter's lower bound or whose min is above its upper bound.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Platform</th><th>Partition mechanism</th><th>Key option / command</th><th>Declared upfront?</th></tr><tr><td>BigQuery</td><td>Explicit segments by date or range</td><td><code>PARTITION BY</code>, <code>require_partition_filter</code></td><td>Yes</td></tr><tr><td>Snowflake</td><td>Automatic micro-partitions (50–500 MB)</td><td><code>CLUSTER BY</code> (optional)</td><td>No (clustering optional)</td></tr><tr><td>Redshift</td><td>1 MB disk blocks with zone maps</td><td><code>SORTKEY</code></td><td>Yes</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>BigQuery and Redshift require you to declare the partition or sort key upfront. Snowflake creates micro-partitions automatically — add <code>CLUSTER BY</code> only when pruning is insufficient.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🗂️ Hive-Style Directories in Data Lakes</div>
+<p>When data lives in object storage, you create partitions by organising files into a Hive-style directory layout that query engines read to prune I/O.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># PySpark: write with Hive-style partitioning
+(
+    df.write
+    .partitionBy('year', 'month', 'day')  # creates one subdirectory per unique combination
+    .parquet('s3://bucket_name/table_name/')
+)
+# Resulting layout example:
+# s3://bucket_name/table_name/year=2024/month=01/day=15/part-0000.parquet</pre></div>
+<ul class="wl-points"><li><strong>Directory layout</strong> follows the pattern <code>year=2024/month=01/day=15/</code>; the path itself encodes partition values.</li><li><strong>Supported engines</strong> include Spark, Athena, and Presto, which all read directory names to determine partition membership.</li><li><strong>Directory-level pruning</strong> matches WHERE clause values against directory names and opens only matching directories with zero extra I/O.</li><li><strong>Example</strong>: <code>WHERE year = 2024 AND month = 1 AND day = 15</code> opens only <code>year=2024/month=01/day=15/</code>; every other directory is ignored.</li></ul>
+</div>
+<div class="section-block">
+<div class="section-heading">💾 File Formats: Parquet, ORC, Avro, CSV</div>
+<p>The file format you choose determines how fast data can be read and how much storage it consumes.</p>
+<ul class="wl-points"><li><strong>Parquet</strong> is a columnar format — a query reading 3 of 50 columns skips the other 47 entirely; highly compressed.</li><li><strong>Parquet support</strong> spans every major engine: Spark, BigQuery, Redshift, Athena, and Snowflake external tables — making it the default choice.</li><li><strong>ORC</strong> is also columnar with similar benefits to Parquet; prefer it only when your pipeline is Hive-centric.</li><li><strong>Avro</strong> is row-based, ideal for Kafka event streaming because Kafka Connect supports it natively alongside a schema registry for schema evolution.</li><li><strong>Avro analytical performance</strong> is poor — reading one column still reads every field in every row.</li><li><strong>CSV / JSON</strong> have no compression or schema enforcement; use only in the raw landing zone, never for curated analytical tables.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Format</th><th>Layout</th><th>Best use case</th><th>Avoid when</th></tr><tr><td><code>Parquet</code></td><td>Columnar</td><td>Analytical lakes and DWH ingest</td><td>Row-level streaming ingestion</td></tr><tr><td><code>ORC</code></td><td>Columnar</td><td>Hive-centric pipelines</td><td>Non-Hive stacks (use Parquet instead)</td></tr><tr><td><code>Avro</code></td><td>Row-based</td><td>Kafka streaming with schema registry</td><td>Running analytical queries</td></tr><tr><td><code>CSV / JSON</code></td><td>Row-based</td><td>Raw landing zone only</td><td>Curated or analytical tables</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Avro is not a drop-in replacement for Parquet. Using Avro for analytics because it is already in the pipeline will cause significantly slower query times.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚡ File Size, Compaction, and Partition Granularity</div>
+<p>Even with the right format and layout, performance suffers if files are too small or partitions are too fine-grained.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># PySpark: control output file count with coalesce before writing
+(
+    df.coalesce(n_files)  # merge partitions in memory; target 100–512 MB per output file
+    .write
+    .parquet('s3://bucket_name/table_name/year=2024/month=01/day=15/')
+)
+
+# Delta Lake: automatic compaction command
+# OPTIMIZE merges small files into larger ones without rewriting the whole table
+OPTIMIZE delta_table_name</pre></div>
+<ul class="wl-points"><li><strong>Small files problem</strong> occurs when a table contains millions of tiny files; Spark launches one task per file, making scheduling overhead dominate.</li><li><strong>Target file size</strong> is 100–512 MB per Parquet file — large enough to avoid overhead, small enough to parallelise across executors.</li><li><strong>coalesce(N)</strong> controls the number of output files before writing; use it in plain PySpark pipelines.</li><li><strong>Compaction</strong> merges many small files into fewer large ones; run it nightly after streaming pipelines produce many small files.</li><li><strong>Delta Lake OPTIMIZE</strong> performs compaction automatically without manual coalesce logic.</li><li><strong>Partition granularity</strong> guidelines: daily for most fact tables, hourly only when a single day exceeds 100 GB, monthly for slow-moving reference data.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Granularity</th><th>When to use</th><th>Example column</th></tr><tr><td>Daily</td><td>Most fact tables (default choice)</td><td><code>event_date</code></td></tr><tr><td>Hourly</td><td>Only when a single day exceeds 100 GB</td><td><code>event_hour</code></td></tr><tr><td>Monthly</td><td>Slow-moving reference data</td><td><code>report_month</code></td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Millions of 1 KB files can make a 1 GB dataset slower than a well-organised 100 GB dataset because task-scheduling overhead outweighs actual data reading time.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Partition pruning</dt><dd>Skipping partitions that cannot contain rows matching the query filter, reducing data read to zero for those partitions.</dd><dt>Micro-partition (Snowflake)</dt><dd>An immutable 50–500 MB file Snowflake creates automatically, storing min/max metadata per column for pruning.</dd><dt>Zone map</dt><dd>A small index on a Redshift 1 MB block recording the minimum and maximum value of each column in that block.</dd><dt>Hive-style directory layout</dt><dd>A naming convention (year=2024/month=01/day=15/) that lets Spark, Athena, and Presto prune directories by path.</dd><dt>Columnar format</dt><dd>A file format that stores data column by column, so analytical queries reading few columns skip the rest entirely.</dd><dt>Compaction</dt><dd>Merging many small files into fewer large files to reduce task-scheduling overhead in distributed query engines.</dd><dt>Schema registry</dt><dd>A central service that stores Avro field definitions, allowing producers and consumers to evolve schemas without breaking each other.</dd></dl>
+</div>
+</div>
+<!-- VISUAL -->
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg86cfd8t dg86cfd8d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg86cfd8t">Query Touches Only Matching Partition</title><desc id="dg86cfd8d">A date filter lets the engine skip every partition except the one it needs, reducing I/O to a fraction of the table.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Full Table</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">2 TB across all</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">partitions</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Partition Filter</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">WHERE date =</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">2024-01-15</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-bad"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Skipped Parts</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">~1.99 TB never</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">opened</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Matched Part</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">~256 MB actually</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">read</text></g></svg><figcaption><strong>Query Touches Only Matching Partition.</strong> A date filter lets the engine skip every partition except the one it needs, reducing I/O to a fraction of the table.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-heading"><span class="icon">📁</span>Hive-Style Partition Directory Layout</div>
+<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;font-size:.82rem">
+<pre style="color:var(--text-secondary);">s3://megamart-datalake/fact_sales/
+├── year=2024/
+│   ├── month=01/
+│   │   ├── day=01/
+│   │   │   ├── part-00000.parquet   (128MB)
+│   │   │   └── part-00001.parquet   (128MB)
+│   │   ├── day=02/
+│   │   │   └── part-00000.parquet   (128MB)
+│   │   ...
+
+-- Query with partition filter (Spark / Athena / Presto)
+SELECT SUM(revenue) FROM fact_sales
+WHERE year = 2024 AND month = 1 AND day = 15;
+-- Only opens: s3://.../year=2024/month=01/day=15/*.parquet
+-- All other directories are skipped—no I/O, no cost</pre>
+</div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">A Snowflake query uses WHERE MONTH(sale_date) = 1 instead of WHERE sale_date BETWEEN '2024-01-01' AND '2024-01-31'. Why does this hurt performance?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Wrapping the column in a function means Snowflake must evaluate the expression row by row and cannot use micro-partition min/max metadata for pruning. The range predicate form lets Snowflake compare the filter bounds directly against stored min/max values and skip entire micro-partitions.</p></details></div></div>
+<!-- CODE -->
+<div class="tab-pane" id="code">
+<div class="section-heading"><span class="icon">💻</span>Code Examples</div>
+<h3>Example 1 — Partition Layout with PySpark</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to write a PySpark DataFrame to S3 with Hive-style partitioning and how to control file count with coalesce. Getting this right is the foundation of efficient data lake storage.</p><ol class="wl-steps"><li>Extract year, month, and day columns from the sale_date field so PySpark can use them as partition keys.</li><li>Call partitionBy('year', 'month', 'day') on the DataFrameWriter to create one subdirectory per date combination.</li><li>Use coalesce(4) before writing to merge output into four files per partition, avoiding the small files problem.</li><li>Write in Parquet format so downstream engines (Athena, Spark, BigQuery) can read it efficiently.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">python · spark_partitioning.py</span><button class="code-copy">📋 Copy</button></div>
+<pre>from pyspark.sql import SparkSession
+from pyspark.sql.functions import year, month, dayofmonth
+
+spark = SparkSession.builder.appName('PartitionWrite').getOrCreate()
+
+# Read raw CSV
+df = spark.read.option('header', True).csv('s3://raw/sales_2024_01_15.csv')
+df = df.withColumn('year',  year('sale_date')) \
+       .withColumn('month', month('sale_date')) \
+       .withColumn('day',   dayofmonth('sale_date'))
+
+# Write with Hive-style partitioning
+df.write \
+  .mode('append') \
+  .partitionBy('year', 'month', 'day') \
+  .parquet('s3://curated/fact_sales/')
+# Creates: s3://curated/fact_sales/year=2024/month=1/day=15/part-*.parquet
+
+# ALWAYS coalesce before writing to avoid small files
+# Aim for ~128MB files; adjust coalesce factor based on partition data volume
+df.coalesce(4).write \
+  .mode('overwrite') \
+  .partitionBy('year', 'month', 'day') \
+  .parquet('s3://curated/fact_sales/')</pre>
+</div>
+<h3 class="mt-16">Example 2 — Parquet vs Avro: When to Use Each</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example contrasts Parquet and Avro side by side and shows how to set Parquet compression, helping you pick the right format and codec for each stage of a pipeline.</p><ol class="wl-steps"><li>Write the same DataFrame to Parquet for analytical use — columnar layout means only queried columns are read from disk.</li><li>Write to Avro format for streaming pipelines where full rows are appended and schema evolution is needed.</li><li>Set compression to 'snappy' for Parquet — fast decompression at query time with reasonable file size reduction.</li><li>The comment explains when to prefer ZSTD (storage cost priority) or avoid Gzip (too slow for frequent reads).</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">python · file_formats.py</span><button class="code-copy">📋 Copy</button></div>
+<pre>from pyspark.sql import SparkSession
+spark = SparkSession.builder.getOrCreate()
+
+df = spark.read.parquet('s3://raw/events/')
+
+# PARQUET: columnar, best for analytics, SELECT few columns from many
+df.write.parquet('s3://analytics/events_parquet/')   # smaller file, faster analytics
+
+# AVRO: row-based, best for streaming/event pipelines with schema evolution
+df.write.format('avro').save('s3://streaming/events_avro/')  # larger file
+
+# Compression choices for Parquet (Snappy is the standard)
+df.write \
+  .option('compression', 'snappy') \
+  .parquet('s3://analytics/events_compressed/')
+# Snappy: fast decompression, moderate compression
+# ZSTD: better compression (smaller files), slightly slower
+# Gzip: smallest files, slowest decompression (avoid for frequently queried data)</pre>
+</div>
+<h3 class="mt-16">Example 3 — Partition Pruning in BigQuery and Snowflake</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This SQL example shows the correct and incorrect ways to write partition filter predicates across BigQuery, Snowflake, and Redshift, making the pruning rules concrete and comparable.</p><ol class="wl-steps"><li>In BigQuery, a BETWEEN predicate on the partition column triggers physical segment skipping; omitting it causes a full scan (or an error if require_partition_filter is set).</li><li>In Snowflake, a range predicate on sale_date lets the engine compare against micro-partition min/max metadata; wrapping the column in MONTH() defeats this.</li><li>In Redshift, the same range predicate on the SORTKEY column allows zone map pruning, skipping 1 MB blocks whose max value falls below the filter threshold.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">sql · cross_platform_partitioning.sql</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- BIGQUERY: partition filter required (require_partition_filter = TRUE)
+-- GOOD: uses partition filter
+SELECT region, SUM(net_revenue)
+FROM   `project.analytics.fact_sales`
+WHERE  sale_date BETWEEN '2024-01-01' AND '2024-01-31'
+GROUP BY region;
+
+-- BAD: full scan (error if require_partition_filter = TRUE)
+-- SELECT * FROM `project.analytics.fact_sales`;
+
+-- SNOWFLAKE: micro-partition pruning with range predicate
+-- GOOD: enables pruning
+SELECT region, SUM(net_revenue)
+FROM   fact_sales
+WHERE  sale_date BETWEEN '2024-01-01' AND '2024-01-31'
+GROUP BY region;
+
+-- BAD: function on filter column defeats pruning
+-- WHERE MONTH(sale_date) = 1  -- Snowflake can't prune with MONTH()
+
+-- REDSHIFT: zone map pruning with sort key
+-- Efficient because sort key is date
+SELECT region, SUM(net_revenue)
+FROM   fact_sales
+WHERE  sale_date BETWEEN '2024-01-01' AND '2024-01-31'
+GROUP BY region;
+-- Redshift skips 1MB blocks where max(sale_date) &lt; '2024-01-01'</pre>
+</div>
+<h3 class="mt-16">Example 4 — Industry: File Compaction</h3>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows a production-ready nightly compaction job that merges small streaming-output files into target-sized Parquet files, a maintenance pattern every data engineer needs.</p><ol class="wl-steps"><li>Build the partition path string from the target date so the job reads only one day's files at a time.</li><li>Count rows and estimate total bytes to calculate how many output files are needed to hit the 128 MB target.</li><li>Use coalesce(target_files) to merge all small files into the calculated number of larger files.</li><li>Overwrite the same partition path so the compacted files replace the originals without duplicating data.</li></ol></div><div class="code-block">
+<div class="code-header"><span class="code-label">python · file_compaction.py</span><button class="code-copy">📋 Copy</button></div>
+<pre>"""
+Compact small Parquet files for a given date partition.
+Run nightly after streaming pipeline creates many small files.
+"""
+from pyspark.sql import SparkSession
+from datetime import date, timedelta
+
+spark = SparkSession.builder.appName('Compaction').getOrCreate()
+
+def compact_partition(table_path: str, partition_date: date,
+                      target_file_size_mb: int = 128) -&gt; None:
+    partition_str = partition_date.strftime('year=%Y/month=%-m/day=%-d')
+    path = f'{table_path}/{partition_str}'
+
+    df = spark.read.parquet(path)
+    row_count = df.count()
+
+    # Estimate target file count (assumes ~100 bytes/row average)
+    est_bytes = row_count * 100
+    target_files = max(1, est_bytes // (target_file_size_mb * 1024 * 1024))
+
+    df.coalesce(target_files) \
+      .write \
+      .mode('overwrite') \
+      .parquet(path)
+
+    print(f'Compacted {partition_str}: {row_count} rows -&gt; {target_files} files')
+
+# Example: compact yesterday's partition
+yesterday = date.today() - timedelta(days=1)
+compact_partition('s3://curated/fact_sales', yesterday)</pre>
+</div>
+<h3 class="mt-16">Try it in your browser — Partition pruning in SQL</h3><p>This SQL console stores 3,000 sales rows as one partition per <code>sale_date</code> (30 partitions of 100 rows). Query 3 shows how many partitions a filter on the partition column needs, and <code>EXPLAIN QUERY PLAN</code> shows the engine skipping rows (<code>SEARCH ... USING INDEX</code>) or reading everything (<code>SCAN</code>). A lakehouse engine does the same at folder level: partitions that cannot match are never opened.</p><div class="code-block" data-wl-sql="" data-wl-db="empty" data-wl-setup="-- 3,000 sales rows spread over 30 days (100 rows per day), stored as one partition per sale_date.
+CREATE TABLE fact_sales (sale_id INTEGER PRIMARY KEY, sale_date TEXT, region TEXT, revenue REAL);
+WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i &lt; 2999)
+INSERT INTO fact_sales
+SELECT i,
+       date(&#x27;2024-01-01&#x27;, &#x27;+&#x27; || (i % 30) || &#x27; days&#x27;),
+       CASE (i / 30) % 4 WHEN 0 THEN &#x27;North&#x27; WHEN 1 THEN &#x27;South&#x27; WHEN 2 THEN &#x27;East&#x27; ELSE &#x27;West&#x27; END,
+       ROUND(10 + ((i * 7919) % 49000) / 100.0, 2)
+FROM n;
+-- The index on the partition column lets SQLite skip rows the same way a lakehouse skips folders.
+CREATE INDEX ix_sales_date ON fact_sales(sale_date);">
+<div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div>
+<pre>-- Partition pruning: a filter on the partition column decides which partitions are read.
+-- 1. The layout: one partition (folder of files) per sale_date
+SELECT 'sale_date=' || sale_date || '/part-0.parquet' AS partition_file, COUNT(*) AS row_count
+FROM fact_sales
+GROUP BY sale_date
+ORDER BY sale_date
+LIMIT 5;
+
+-- 2. No filter: every partition is read
+SELECT COUNT(DISTINCT sale_date) AS partitions_read, COUNT(*) AS rows_read,
+       ROUND(SUM(revenue), 2) AS revenue
+FROM fact_sales;
+
+-- 3. Filter on the partition column: only partitions that can match are opened
+SELECT COUNT(DISTINCT sale_date) AS partitions_needed,
+       (SELECT COUNT(DISTINCT sale_date) FROM fact_sales) AS partitions_total,
+       COUNT(*) AS rows_read,
+       ROUND(SUM(revenue), 2) AS revenue
+FROM fact_sales
+WHERE sale_date = '2024-01-15';
+
+-- 4. The engine's plan: SEARCH ... USING INDEX means rows are skipped, SCAN means everything is read
+EXPLAIN QUERY PLAN SELECT SUM(revenue) FROM fact_sales WHERE sale_date = '2024-01-15';
+EXPLAIN QUERY PLAN SELECT SUM(revenue) FROM fact_sales WHERE region = 'North';</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>In query 3, change the date to <code>'2024-01-01'</code>: still 1 of 30 partitions and 100 rows, with a different revenue total.</li><li>Replace the filter in query 3 with <code>WHERE sale_date BETWEEN '2024-01-10' AND '2024-01-16'</code>: 7 of 30 partitions (700 rows) are needed.</li><li>Replace the filter in query 3 with <code>WHERE region = 'North'</code>: all 30 partitions are needed, because <code>region</code> is not the partition column. The second plan in query 4 shows the same thing as <code>SCAN fact_sales</code>.</li></ul></div>
+<!-- PRACTICE -->
+<div class="tab-pane" id="practice">
+<div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: File Format Selection</div><p>For each use case, choose Parquet, Avro, ORC, or CSV: (a) Kafka consumer writes events to S3 for downstream ML; (b) Nightly ETL result table queried by Athena; (c) Raw data from source system saved to landing zone; (d) Hive-based data mart updated by hourly batch jobs.</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: Small Files Problem</div><p>A streaming Kafka consumer writes one Parquet file per event batch (100KB each). After 1 month there are 4.3 million files. (a) What problems does this cause in Spark? (b) Write a Spark compaction job that reads all files for the current month and writes them back as 128MB files. (c) How would Delta Lake's OPTIMIZE command solve this?</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: Cross-Platform Partition Strategy</div><p>Design the storage strategy for a 2TB events table that will be queried in: (a) BigQuery (time-based analytics); (b) Snowflake (time-based analytics); (c) Amazon Athena over S3 (Spark-based analytics). For each, define the partition column, clustering/sort key, and file format. Explain the differences.</p></div>
+</div>
+<!-- ASSIGNMENTS -->
+<div class="tab-pane" id="assignments">
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — File Format Benchmark</div><p>Write a PySpark job that takes a 1GB CSV file and converts it to: (a) Parquet with Snappy compression; (b) Parquet with ZSTD compression; (c) Avro. Measure file sizes, write time, and read time for the same 3-column aggregation query. Record findings.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Partition Layout Pipeline</div><p>Build a Python pipeline that: (1) reads MegaMart sales CSV; (2) adds year/month/day columns; (3) writes Hive-partitioned Parquet to a local directory; (4) reads back data with a partition filter using PySpark; (5) counts files per partition; (6) runs a compaction step to ensure no partition has &gt;2 files. Output row counts before and after compaction.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Cross-Platform Storage Design Document</div><p>Write a data platform storage design document for a hypothetical company: (1) Define 3 tables (one high-volume fact, one medium dimension, one small lookup); (2) For each platform (BigQuery, Snowflake, Redshift, S3+Spark), define the exact DDL/config (partition, cluster/sort, file format, distribution); (3) Estimate monthly storage cost for 1TB of active data; (4) Recommend the best platform for this company's workload profile.</p></div></details>
+</div>
+<!-- QUIZ -->
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Daily Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Why is the "small files problem" dangerous in Spark/Athena data lake workloads?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Small files contain less data so queries return fewer results</div>
+<div class="quiz-opt" data-correct="true">B) Each file requires a separate open + read + metadata operation. Millions of 1KB files cause massive API overhead and slow query planning. Spark launches one task per file, causing scheduling overhead that dwarfs actual compute time. The I/O overhead alone can make a 1GB dataset slower than a properly organized 100GB dataset.</div>
+<div class="quiz-opt" data-correct="false">C) Small files are automatically deleted by S3 after 24 hours</div>
+<div class="quiz-opt" data-correct="false">D) S3 charges extra for files under 1MB</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">When should you choose Avro over Parquet for data storage?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) For all analytical workloads — Avro compresses better than Parquet</div>
+<div class="quiz-opt" data-correct="true">B) For streaming/event pipelines where: full rows are written and read together; schema evolution is needed (adding/removing fields); Kafka is the source (Kafka Connect natively supports Avro + schema registry). For analytics, Parquet is always better.</div>
+<div class="quiz-opt" data-correct="false">C) For BigQuery and Redshift ingestion</div>
+<div class="quiz-opt" data-correct="false">D) When the schema changes very rarely</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">A Spark job writes a daily partition of 10 million rows as 1000 files of 1MB each. What is the correct fix?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Delete the files and re-run with fewer rows per day</div>
+<div class="quiz-opt" data-correct="true">B) Use coalesce(8) before writing to merge into ~8 files of 128MB each. 10 million rows x ~100 bytes = ~1GB, so 8 files of 128MB is ideal. Run compaction as a nightly maintenance step after streaming pipelines produce many small files.</div>
+<div class="quiz-opt" data-correct="false">C) Use repartition(1000) to keep the same number of files but increase parallelism</div>
+<div class="quiz-opt" data-correct="false">D) Convert to Avro which handles small files better</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">In a Hive-partitioned S3 directory, what allows query engines (Athena, Presto, Spark) to skip irrelevant partitions?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) S3 metadata attached to each file describing its date range</div>
+<div class="quiz-opt" data-correct="true">B) The directory naming convention (year=2024/month=01/day=15). Query engines parse the directory path to determine which partition the data belongs to. They skip entire directories whose partition values don't match the WHERE clause — never opening those files.</div>
+<div class="quiz-opt" data-correct="false">C) A separate index file in each partition directory</div>
+<div class="quiz-opt" data-correct="false">D) Parquet footer metadata that stores date range per file</div>
+</div>
+</div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Which Parquet compression codec should you use for most production analytical workloads?</div>
+<div class="quiz-opts">
+<div class="quiz-opt" data-correct="false">A) Gzip — provides the best compression ratio</div>
+<div class="quiz-opt" data-correct="true">B) Snappy — standard choice: fast decompression (query time), reasonable compression, widely supported by all query engines. ZSTD is a good alternative if storage cost is a priority. Gzip is too slow for frequent read workloads.</div>
+<div class="quiz-opt" data-correct="false">C) No compression — reduces decompression overhead during reads</div>
+<div class="quiz-opt" data-correct="false">D) Brotli — best balance of speed and compression for Parquet</div>
+</div>
+</div>
+<div class="quiz-actions">
+<button class="btn btn-primary" id="quizSubmit">Submit Answers</button>
+<button class="btn btn-ghost" id="quizReset">Reset</button>
+</div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<!-- ANSWERS -->
+<div class="tab-pane" id="answers">
+<div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
+<div class="card mb-12"><div class="card-title">Q1 — Answer: B</div><p>The small files problem is a file system overhead issue, not a data completeness issue. S3 has latency per object operation (~1ms). Opening 4M files = 4M API calls = 4000 seconds just for file metadata. Spark's task scheduler launches one task per file — scheduling 4M tasks has significant overhead. A well-organized 1TB dataset in 8000 x 128MB Parquet files processes 500x faster than the same data as 4M x 250KB files.</p></div>
+<div class="card mb-12"><div class="card-title">Q2 — Answer: B</div><p>Avro's advantages: (1) Row-based — entire event written as one contiguous byte sequence, ideal for streaming where you write rows one at a time; (2) Schema registry integration via Confluent/Kafka; (3) Schema evolution support (add optional fields without breaking existing consumers). Parquet's advantages: columnar, only reads needed columns, 10x smaller than Avro for analytical queries reading 3 of 50 columns.</p></div>
+<div class="card mb-12"><div class="card-title">Q3 — Answer: B</div><p>coalesce(N) merges partitions without a full shuffle (unlike repartition). For 1GB of data targeting 128MB files: 1GB / 128MB = 8 files. Write the job to coalesce(8) before the write step. For nightly compaction of a streaming pipeline, read all small files for the previous day, coalesce, and overwrite the partition.</p></div>
+<div class="card mb-12"><div class="card-title">Q4 — Answer: B</div><p>Hive-style partition directories are parsed by Spark's MetastoreRelation and by Athena/Presto's HiveMetastore. When a query filters on year=2024, the planner maps this to s3://bucket/table/year=2024/ and only lists files under that prefix. All other year directories are ignored. This is filesystem-level pruning — much more efficient than row-level filtering because directories are never even opened.</p></div>
+<div class="card mb-12"><div class="card-title">Q5 — Answer: B — Snappy</div><p>Snappy is the industry standard for production Parquet: fast symmetric compression/decompression, supported by all engines. ZSTD (Zstandard) is gaining popularity: better compression ratio than Snappy (smaller files, lower storage cost) with similar decompression speed. Use Snappy as default; switch to ZSTD if storage cost is high. Never use Gzip for hot (frequently accessed) analytical data — decompression is too slow.</p></div>
+</div>
+<!-- INTERVIEW -->
+<div class="tab-pane" id="interview">
+<div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
+<div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What file format do you use for data lake storage and why?</strong></p><p>Parquet with Snappy compression. Columnar: only reads columns needed by the query. Efficient compression: 5-10x smaller than CSV. Wide support: BigQuery, Redshift, Snowflake, Spark, Athena, Presto all support Parquet. Predicate pushdown: Parquet footer stores min/max per row group, enabling file-level filtering without full scan.</p></div>
+<div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>How do you design partition layout for a fact table loaded daily?</strong></p><p>Hive-style year/month/day directories. Partition granularity: day (hourly for high-volume streaming data). Coalesce files to 128-512MB each before writing — prevents small files problem. Run nightly compaction if streaming creates many small files. Always add partition filter in downstream queries. Partition expiration for data older than 5 years if required.</p></div>
+<div class="card mb-12"><div class="iq-badge adv">Advanced</div><p><strong>Compare how partition pruning works in BigQuery vs Snowflake vs Redshift.</strong></p><p>BigQuery: explicit PARTITION BY date/range. Physical file segments. Full segment skip based on partition value in WHERE. Snowflake: automatic micro-partitions (50-500MB). Min/max metadata per column per file. Pruning based on range predicates — defeats if functions applied to column. Redshift: SORTKEY + 1MB zone map blocks. Min/max per block. Range scans skip blocks below the min. CLUSTER BY triggers similar reorganization in Snowflake. All achieve similar results via different mechanisms.</p></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is partition pruning and why does it matter for query cost?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Partition pruning</strong> is the ability of a query engine to skip partitions whose data cannot match the WHERE clause, so those partitions are never read from disk. It matters because cloud data warehouses and data lakes charge for data scanned — a query that prunes 95% of partitions costs 20× less and runs faster. For example, a <code>WHERE sale_date = '2024-01-15'</code> filter on a date-partitioned table reads only that day's files and ignores the rest of the table entirely.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A colleague writes WHERE MONTH(sale_date) = 1 in a Snowflake query instead of a range predicate. What is the problem and how do you fix it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Wrapping <code>sale_date</code> in <code>MONTH()</code> forces Snowflake to evaluate the function against every row, so it cannot compare the filter against the <strong>min/max metadata</strong> stored per micro-partition — pruning is defeated and the query becomes a full scan. The fix is to rewrite the predicate as <code>WHERE sale_date &gt;= '2024-01-01' AND sale_date &lt; '2024-02-01'</code>. This range form lets Snowflake compare the bounds directly against micro-partition metadata and skip all micro-partitions outside January.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A streaming Kafka pipeline writes one Parquet file per micro-batch to S3. After two weeks there are 8 million files. Describe the problem and your remediation strategy.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>This is the <strong>small files problem</strong>: Spark launches one task per file, so 8 million files create 8 million tasks whose scheduling overhead far exceeds actual compute time, and S3 LIST API calls become a bottleneck during query planning. The remediation has two parts: first, run a nightly <strong>compaction job</strong> that reads each date partition with <code>spark.read.parquet(path)</code>, applies <code>coalesce(N)</code> to target 128–512 MB output files, and overwrites the partition. Second, prevent recurrence by either using <strong>Delta Lake's <code>OPTIMIZE</code></strong> command (which handles compaction automatically) or increasing the micro-batch interval so each batch produces larger files before writing.</p></div></div></div>
+<!-- MISTAKES -->
+<div class="tab-pane" id="mistakes">
+<div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 1: Too-granular partition columns</div><p>Partitioning by hour when daily is sufficient creates 24x more directories with 24x more S3 API calls for any monthly query. Use daily partitions unless data volume per day exceeds 10GB+.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 2: Partitioning by high-cardinality columns like user_id</div><p>Partitioning by customer_id (millions of distinct values) creates millions of tiny directories. Each customer has only a few rows. Use date-based partitions; filter by customer_id within a partition.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Mistake 3: Not compacting streaming output</div><p>Kafka consumers writing one file per micro-batch create thousands of tiny files per hour. Without nightly compaction, query performance degrades by 100x after a week. Schedule a compaction job or use Delta Lake OPTIMIZE.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Mistake 4: Using functions in partition filter expressions</div><p>WHERE DATE_TRUNC('month', sale_date) = '2024-01-01' doesn't trigger partition pruning because the expression must be evaluated against each row. Use WHERE sale_date &gt;= '2024-01-01' AND sale_date &lt; '2024-02-01' instead.</p></div></details>
+</div>
+<!-- SUMMARY -->
+<div class="tab-pane" id="summary">
+<div class="section-heading"><span class="icon">📋</span>Summary</div>
+<div class="card">
+<ul style="font-size:.9rem;color:var(--text-secondary);line-height:1.9">
+<li>BigQuery: explicit PARTITION BY date. Physical segment skip. Biggest cost lever.</li>
+<li>Snowflake: automatic micro-partitions. Min/max pruning. CLUSTER BY for explicit ordering.</li>
+<li>Redshift: SORTKEY + zone map blocks. Range scans skip non-matching blocks.</li>
+<li>Data lake: Hive-style year/month/day directories. Spark/Athena prune directories on partition filter.</li>
+<li>Parquet + Snappy: standard analytical format. Columnar, compressed, widely supported.</li>
+<li>Avro: streaming/Kafka. Row-based. Schema evolution. Not for analytics.</li>
+<li>Target 128–512MB files. Coalesce before write. Compact nightly if streaming creates small files.</li>
+</ul>
+</div>
+</div>
+<!-- CHEATSHEET -->
+<div class="tab-pane" id="cheatsheet">
+<div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div>
+<div class="grid-2">
+<div class="card"><div class="card-title">File Format Choices</div><pre style="font-size:.78rem">Analytics:  Parquet + Snappy
+Streaming:  Avro (Kafka, schema registry)
+Hive batch: ORC
+Landing:    CSV/JSON (raw, no transform)
+Avoid:      Gzip Parquet for hot data</pre></div>
+<div class="card"><div class="card-title">Hive Partition Layout</div><pre style="font-size:.78rem">s3://bucket/table/
+  year=2024/month=01/day=15/
+    part-00000.parquet (128MB)
+    part-00001.parquet (128MB)
+Grain: daily (default)
+Hourly: only if &gt;10GB/day
+Monthly: slow-changing tables</pre></div>
+<div class="card"><div class="card-title">Spark Write Best Practices</div><pre style="font-size:.78rem">df.coalesce(N)      # merge without shuffle
+  .write
+  .mode('append')
+  .partitionBy('year','month','day')
+  .option('compression','snappy')
+  .parquet('s3://path/')
+Target: 128-512MB per file
+N = dataset_bytes // 128MB</pre></div>
+<div class="card"><div class="card-title">Cross-Platform Pruning</div><pre style="font-size:.78rem">BigQuery:  PARTITION BY + WHERE date col
+Snowflake: auto micro-partition + CLUSTER BY
+Redshift:  SORTKEY + range WHERE clause
+All 3:     avoid functions on filter col!
+  BAD:  WHERE MONTH(date) = 1
+  GOOD: WHERE date BETWEEN '2024-01-01' AND '...'</pre></div>
+</div>
+</div>
+<!-- FLASHCARDS -->
+<div class="tab-pane" id="flashcards">
+<div class="section-heading"><span class="icon">🎠</span>Flashcards</div>
+<p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it. Use the buttons below to mark cards as <strong>Known</strong> or <strong>Needs Review</strong>.</p>
+<div class="flashcard-area">
+<div class="flashcard-wrap">
+<div id="flashcardArea"></div>
+</div>
+<div class="fc-nav">
+<button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button>
+<span class="fc-counter" id="fcCounter">1 / 6</span>
+<button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button>
+</div>
+<div class="fc-actions">
+<button class="btn btn-ghost btn-sm btn-known" id="fcKnown">✓ Known</button>
+<button class="btn btn-ghost btn-sm btn-review" id="fcReview">↻ Review Again</button>
+</div>
+</div>
+</div>
+<div class="day-nav">
+<a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4: Redshift</a>
+<a class="btn btn-primary next-btn" href="day-06.html">Day 6: Cost Optimization →</a>
+</div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [
+  {q:'What file format for analytics? For streaming?', a:'Analytics: Parquet + Snappy (columnar, compressed, fast reads). Streaming: Avro (row-based, schema registry support, Kafka-native).'},
+  {q:'What is the small files problem?', a:'Millions of tiny files cause massive S3 API overhead and Spark task scheduling overhead. Fix: coalesce() before write, target 128-512MB files, run nightly compaction.'},
+  {q:'Hive-style partition layout: what is it?', a:'Directory naming: year=2024/month=01/day=15/. Spark/Athena parse directory names to skip irrelevant partitions without reading files.'},
+  {q:'How do Parquet files enable file-level filtering?', a:'Footer stores min/max per row group. Query engine reads footer first. Files where max(col) < filter value are skipped entirely (row group pruning within a file).'},
+  {q:'Target Parquet file size?', a:'128–512 MB. Small enough to parallelize; large enough to avoid S3 overhead. Use coalesce(N) where N = total_bytes // 128MB before writing.'},
+  {q:'What defeats partition pruning across all platforms?', a:'Using functions on the filter column: WHERE MONTH(date)=1 can\'t prune. Use range predicates: WHERE date BETWEEN \'2024-01-01\' AND \'2024-01-31\''},
+];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/sqlrunner.js?v=2"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-08';</script>
+</body>
+</html>

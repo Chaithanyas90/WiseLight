@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 15 Day 6 — Mini Project: Real-Time Streaming Pipeline | CDE</title>
+<link href="../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 15 — Apache Kafka</a><span class="sep">›</span><span class="current">Day 6</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-06" data-phase="phase-15" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 6 of 6</span></div>
+<div class="meta-item">⏱️ <span>~3 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>Project Day</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 6 — Mini Project: Real-Time Streaming Pipeline</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">End-to-end: produce events, consume with Spark Structured Streaming, write Delta, and monitor lag</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+<button class="tab-btn" data-tab="resources">📚 Resources</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A data engineer must wire together a producer, a stream processor, and a storage sink so that order events flow from source to Delta Lake in seconds — and stay there reliably even when one component crashes.</p><p class="wl-bigidea"><strong>Big idea:</strong> Build and monitor a complete Kafka-to-Delta streaming pipeline end to end.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a Kafka-to-Delta pipeline architecture</strong>Knowing the full shape of the pipeline helps you debug any stage in isolation.</div></div>
+<div class="obj-item"><span class="obj-icon">📤</span><div class="obj-text"><strong>Build a Python producer for order events</strong>A realistic producer lets you test the pipeline with data that looks like production traffic.</div></div>
+<div class="obj-item"><span class="obj-icon">⚡</span><div class="obj-text"><strong>Consume and transform events with Spark Streaming</strong>Spark Structured Streaming turns raw Kafka bytes into aggregated metrics your business can act on.</div></div>
+<div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Monitor consumer lag and pipeline health</strong>Lag tells you whether your consumers are keeping up before a backlog becomes a crisis.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🗺️ Pipeline Overview: Four Connected Stages</div><p>Picture a busy restaurant. Orders come in, tickets line up, the chef cooks, and finished dishes wait on a shelf. This project builds that same flow for data, and it never stops running.</p><p>Four pieces are linked into one real-time pipeline: a Python producer, Kafka, Spark Structured Streaming, and Delta Lake. A data engineer cares because each piece has one clear job, so you can find and fix problems quickly.</p><ol class="wl-steps"><li>The producer invents e-commerce orders and sends each one as a JSON message.</li><li>Kafka stores those messages on a topic so nothing gets lost on the way.</li><li>Spark Structured Streaming reads the topic, parses the JSON, drops bad records and works out live metrics.</li><li>Delta Lake saves the results as a table you can trust.</li><li>Lag monitoring watches the whole thing and tells you if the consumer is falling behind.</li></ol>
+<ul class="wl-points"><li><strong>Producer</strong> plays the role of the shop. It simulates orders and writes each one as a JSON message to a Kafka topic named <code>orders</code>.</li><li><strong>Kafka</strong> is the durable message rail. It holds every event, so any consumer can come back later and read it again.</li><li><strong>Spark Structured Streaming</strong> is the worker in the middle. It reads the topic, turns JSON into columns, filters out bad records and computes metrics as data arrives.</li><li><strong>Delta Lake</strong> is where the results land. You get a versioned, ACID-compliant table sitting on object storage.</li><li><strong>Consumer lag monitoring</strong> is your health check. It tracks how far behind the consumer is, so you know the pipeline is keeping up.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a restaurant kitchen. The producer is the waiter, Kafka is the order rail, Spark is the chef and Delta Lake is the shelf of finished dishes. The analogy stops working at the rail: a real kitchen throws tickets away, but Kafka keeps every ticket permanently, so any consumer can re-read it later.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📤 Producing Realistic Order Events</div><p>Before you can stream anything, something has to create the events. Think of a shop till that prints one receipt for every sale.</p><p>Your producer uses <code>confluent_kafka.Producer</code> to send one JSON message per order. Each message carries fields like <code>order_id</code>, <code>category</code> and <code>amount</code>. A few small settings decide whether those messages arrive safely and in the right order.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from confluent_kafka import Producer
+
+producer = Producer({'bootstrap.servers': 'broker_host', 'request.required.acks': 'all'})
+
+producer.produce(
+    topic='orders',
+    key=user_id,          # routes same user to same partition
+    value=json_string
+)
+producer.poll(0)          # drain delivery-report queue without blocking
+producer.flush()          # ensure no messages are left unsent on shutdown</pre></div>
+<ul class="wl-points"><li><strong><code>acks='all'</code></strong> (or <code>-1</code>) is the "get a signed receipt" setting. The broker confirms the write only after all <em>in-sync replicas</em> (ISR) have it, not literally every replica. That protects you from silent data loss.</li><li><strong>Message key</strong> is set to <code>user_id</code>. Kafka sends all events with the same key to the same partition, so one user's events stay in order.</li><li><strong><code>producer.poll(0)</code></strong> runs inside the loop and empties the internal delivery-report queue. It returns straight away, so your loop never waits.</li><li><strong><code>producer.flush()</code></strong> belongs at shutdown. It waits until every queued message has actually been sent.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If your script exits without calling <code>producer.flush()</code>, the last batch of messages can vanish with no error. Put the call in a finally block or a shutdown hook so it always runs.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚡ Reading Kafka in Spark Streaming</div><p>Reading from Kafka is like opening a mailbox where letters keep arriving. The letters come as sealed envelopes, and you have to open and read them before they're useful.</p><p>Spark treats the Kafka topic as a continuous stream. What it hands you is raw bytes, so you cast them and parse them before doing any real work.</p><ol class="wl-steps"><li>Read the stream from Kafka with <code>kafka.bootstrap.servers</code> and <code>subscribe</code>.</li><li>Cast the binary <code>value</code> column to a string.</li><li>Parse the string with <code>from_json</code> and an explicit schema to get typed columns.</li><li>Drop bad rows, then group by a one-minute tumbling window and category to count orders and sum amounts, as the code shows.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># 1. Read the stream
+df_raw = (
+    spark.readStream.format('kafka')
+    .option('kafka.bootstrap.servers', 'broker_host')
+    .option('subscribe', 'topic_name')
+    .load()
+)
+
+# 2. Cast bytes to string
+df_str = df_raw.select(col('value').cast('string'))
+
+# 3. Parse JSON with explicit schema
+df_parsed = (
+    df_str
+    .select(from_json(col('value'), schema).alias('data'))
+    .select('data.*')
+)
+
+# 4. Filter and aggregate
+df_agg = (
+    df_parsed
+    .dropna()
+    .groupBy(window('timestamp', '1 minute'), 'category')
+    .agg(count('*'), sum('amount'))
+)</pre></div>
+<ul class="wl-points"><li><strong>Minimum options</strong> are <code>kafka.bootstrap.servers</code> and <code>subscribe</code>. The first says where the brokers are, and the second says which topic to read.</li><li><strong><code>value</code> column</strong> shows up as binary. Cast it to string first, or <code>from_json</code> has nothing it can read.</li><li><strong>Explicit schema</strong> is what gives you proper typed columns from <code>from_json</code>. The function does not infer types, and leaving the schema out raises an error.</li><li><strong>Checkpointing</strong> saves the last-processed offset to a directory after each micro-batch. After a restart, the job picks up where it left off, like a bookmark in a book.</li><li><strong>Tumbling window</strong> sorts events into fixed buckets that never overlap. That is how you get a metric like orders per minute.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Always give <code>from_json</code> an explicit schema, and get its types right. It never infers types, so if you declare a field like <code>amount</code> as a string, numeric aggregations will misbehave without any loud warning.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💾 Writing Results to Delta Lake</div><p>Once Spark has the numbers, they need a safe place to sit. Think of a library shelf where every book is logged, so nothing is lost or shelved twice.</p><p>Delta Lake gives Parquet files on object storage ACID transactions and versioning. That is what makes streaming writes safe, and safe to restart after a crash.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>query = (
+    df_agg.writeStream
+    .format('delta')
+    .outputMode('complete')      # 'append' for raw events
+    .option('checkpointLocation', 'checkpoint_path')
+    .start('delta_table_path')
+)
+query.awaitTermination()</pre></div>
+<ul class="wl-points"><li><strong><code>checkpointLocation</code></strong> keeps offsets and write metadata. If you leave it out, a restart reprocesses old data and creates duplicates.</li><li><strong><code>outputMode('append')</code></strong> only adds new rows. Use <code>'complete'</code> when an aggregation replaces the whole result on every micro-batch.</li><li><strong>Idempotent writes</strong> mean that if a crash makes Delta write the same micro-batch twice, the data still comes out correct, with no duplicates.</li><li><strong>Exactly-once semantics</strong> come from three things working together: Kafka offset tracking, checkpointing and Delta's idempotent writes.</li><li><strong>Dead-letter topic</strong> is a separate Kafka topic for records that fail parsing or validation. The bad ones go there, and the main pipeline keeps moving.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Option</th><th>Value</th><th>Purpose</th></tr><tr><td><code>format</code></td><td><code>'delta'</code></td><td>Write to Delta Lake instead of plain Parquet</td></tr><tr><td><code>outputMode</code></td><td><code>'append'</code> / <code>'complete'</code></td><td>Append new rows or replace full result set</td></tr><tr><td><code>checkpointLocation</code></td><td><code>checkpoint_path</code></td><td>Persist offsets so restarts resume correctly</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>A dead-letter topic is like a "problem parcels" bin at the post office. Malformed records are kept for you to investigate later, and the pipeline doesn't stall. When a message fails validation, send it there instead of dropping it.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📊 Monitoring Consumer Lag</div><p>Imagine a queue at a shop till. If customers arrive faster than the cashier can serve them, the line grows. Consumer lag is that line, measured in messages.</p><p>Technically, it is the gap between the latest offset produced and the last offset your consumer committed. It tells you how far behind the consumer is. A data engineer watches it to catch trouble early.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre>kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 \
+  --describe \
+  --group spark-orders
+# Read the LAG column for each partition in the output</pre></div>
+<ul class="wl-points"><li><strong>Lag of zero</strong> means the consumer is fully caught up. If the lag keeps growing, a backlog is building.</li><li><strong>Large or growing lag</strong> is a hint to act. Spark may need more executors, or the topic may need more partitions.</li><li><strong>Confluent Control Center and Burrow</strong> are production tools. They raise alerts on their own when lag crosses a threshold you set.</li><li><strong>Spark UI</strong> shows how many records each micro-batch processed. You can compare that with the lag to see whether processing speed is the cause.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Tool</th><th>How it helps</th></tr><tr><td><code>kafka-consumer-groups.sh</code></td><td>CLI command; shows per-partition LAG column instantly</td></tr><tr><td><code>Confluent Control Center</code></td><td>GUI dashboard with automatic threshold-based alerting</td></tr><tr><td><code>Burrow</code></td><td>Open-source lag monitor with configurable alert rules</td></tr><tr><td><code>Spark UI</code></td><td>Shows records per micro-batch to correlate with lag</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>One lag check tells you very little, so watch how lag moves over time. A steady, non-zero lag can be fine. A lag that keeps climbing always needs a closer look.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Spark Structured Streaming</dt><dd>A Spark API that treats a live data stream as an unbounded table, processing new rows in small micro-batches.</dd><dt>Checkpointing</dt><dd>Saving the last-processed Kafka offset and write state to durable storage so a job can resume after a restart.</dd><dt>Delta Lake</dt><dd>A storage layer on top of Parquet files that adds ACID transactions, versioning, and idempotent writes.</dd><dt>Consumer lag</dt><dd>The number of messages a consumer is behind the latest offset in a partition; a proxy for pipeline health.</dd><dt>Dead-letter topic</dt><dd>A Kafka topic that receives messages which failed processing, keeping them for investigation without blocking the main pipeline.</dd><dt>Exactly-once semantics</dt><dd>A guarantee that each message is processed and written to the sink exactly one time, even after failures.</dd><dt>Window aggregation</dt><dd>Grouping streaming events into fixed time buckets (e.g. one-minute windows) to compute metrics like orders per minute.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgddededt dgddededd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgddededt">End-to-End Streaming Pipeline</title><desc id="dgddededd">Events flow from the Python producer through Kafka and Spark into Delta Lake, with bad records diverted to a dead-letter topic.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Python Producer</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Sends JSON order</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">events</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Kafka: orders</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Buffers events by</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">partition</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Spark Streaming</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Parse, filter,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">aggregate</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Delta Lake</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">ACID sink with</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">checkpoint</text></g></svg><figcaption><strong>End-to-End Streaming Pipeline.</strong> Events flow from the Python producer through Kafka and Spark into Delta Lake, with bad records diverted to a dead-letter topic.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div>
+<div class="card"><div class="card-title">Mini Project — Real-Time Streaming Pipeline</div>
+<pre class="ascii-art">
+┌──────────────────────────────────────────────────────────────────────┐
+│       REAL-TIME STREAMING PIPELINE — COMPLETE PROJECT                 │
+├──────────────────────────────────────────────────────────────────────┤
+│                                                                        │
+│  DATA SOURCES                  KAFKA CLUSTER                          │
+│  ┌──────────────┐            ┌─────────────────────┐                 │
+│  │ Clickstream  │──produce──▶│ topic: raw-events   │                 │
+│  │ Generator    │            │ (6 partitions)       │                 │
+│  └──────────────┘            └─────────┬───────────┘                 │
+│  ┌──────────────┐                      │                              │
+│  │ Order API    │──produce──▶ topic: orders                           │
+│  └──────────────┘                      │                              │
+│                                         ▼                              │
+│                            ┌─────────────────────┐                    │
+│                            │ STREAM PROCESSOR     │                    │
+│                            │ (Python Consumer)    │                    │
+│                            │ • Filter bots        │                    │
+│                            │ • Enrich with user   │                    │
+│                            │ • Aggregate per min  │                    │
+│                            └─────────┬───────────┘                    │
+│                                       │                                │
+│                                       ▼                                │
+│                            ┌─────────────────────┐                    │
+│                            │ topic: enriched-     │                    │
+│                            │ events (processed)   │                    │
+│                            └─────────┬───────────┘                    │
+│                                       │                                │
+│                        ┌──────────────┼──────────────┐                │
+│                        ▼              ▼              ▼                 │
+│              ┌──────────────┐ ┌────────────┐ ┌────────────┐          │
+│              │ PostgreSQL   │ │ S3 (JSON   │ │ Dashboard  │          │
+│              │ (real-time)  │ │  archive)  │ │ (live)     │          │
+│              └──────────────┘ └────────────┘ └────────────┘          │
+└──────────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does Spark need a checkpoint directory when reading from Kafka?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Spark writes the last-processed Kafka offset to the checkpoint directory after each micro-batch. If the job crashes and restarts, it reads that offset and resumes from where it stopped, avoiding both data loss and duplicate processing.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<h3 class="mt-16">Example 1 — Event Generator (Producer)</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to build a realistic event producer that sends JSON messages to Kafka at a controlled rate. It matters because the producer's configuration — especially acks and key choice — directly affects durability and partition ordering.</p><ol class="wl-steps"><li>A Producer is created with acks='all' and snappy compression, ensuring durability and smaller message payloads.</li><li>generate_event() builds a dict with a unique UUID, a random user, action, page, and device, then serialises it to JSON.</li><li>The main loop calls producer.produce() with user_id as the key so all events for one user land on the same partition in order.</li><li>producer.poll(0) drains delivery callbacks without blocking; producer.flush() on exit ensures no messages are dropped at shutdown.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
+<pre>import json, time, random, uuid
+from confluent_kafka import Producer
+from datetime import datetime
+
+producer = Producer({
+    'bootstrap.servers': 'localhost:9092',
+    'acks': 'all',
+    'compression.type': 'snappy',
+})
+
+USERS = [f'user_{i:04d}' for i in range(100)]
+PAGES = ['/home', '/products', '/cart', '/checkout', '/profile', '/search']
+ACTIONS = ['page_view', 'click', 'scroll', 'add_to_cart', 'purchase']
+
+def generate_event():
+    user = random.choice(USERS)
+    return {
+        'event_id': str(uuid.uuid4()),
+        'user_id': user,
+        'timestamp': datetime.utcnow().isoformat(),
+        'action': random.choice(ACTIONS),
+        'page': random.choice(PAGES),
+        'session_id': f'sess_{random.randint(1000, 9999)}',
+        'metadata': {'device': random.choice(['mobile', 'desktop', 'tablet'])}
+    }
+
+print("Producing events at ~50/sec... (Ctrl+C to stop)")
+try:
+    while True:
+        event = generate_event()
+        producer.produce(
+            topic='raw-events',
+            key=event['user_id'],
+            value=json.dumps(event),
+        )
+        producer.poll(0)
+        time.sleep(0.02)  # ~50 events/sec
+except KeyboardInterrupt:
+    producer.flush()
+    print("Shutdown complete")
+</pre></div>
+<h3 class="mt-16">Example 2 — Stream Processor (Consumer + Producer)</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows the consume-transform-republish pattern: a consumer reads raw events, enriches or filters them, and a producer writes the results to a downstream topic. This keeps processing logic separate from storage concerns.</p><ol class="wl-steps"><li>A Consumer subscribes to 'raw-events' with enable.auto.commit=False so offsets are only committed after successful processing.</li><li>process_event() filters known bot users and adds a processed_at timestamp and an is_conversion flag to each valid event.</li><li>Valid enriched events are produced to 'enriched-events'; None return values (bots) are silently dropped rather than forwarded.</li><li>consumer.commit(asynchronous=False) commits the offset only after the enriched event has been produced, preventing data loss on crash.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
+<pre>from confluent_kafka import Consumer, Producer
+import json
+from datetime import datetime
+
+consumer = Consumer({
+    'bootstrap.servers': 'localhost:9092',
+    'group.id': 'stream-processor',
+    'auto.offset.reset': 'latest',
+    'enable.auto.commit': False,
+})
+consumer.subscribe(['raw-events'])
+
+producer = Producer({'bootstrap.servers': 'localhost:9092', 'acks': 'all'})
+
+# Simple enrichment: add processing timestamp + filter bots
+BOT_USERS = {'user_0000', 'user_0001'}  # Known bots
+
+def process_event(raw_event):
+    if raw_event['user_id'] in BOT_USERS:
+        return None  # Filter out bots
+    raw_event['processed_at'] = datetime.utcnow().isoformat()
+    raw_event['is_conversion'] = raw_event['action'] == 'purchase'
+    return raw_event
+
+try:
+    while True:
+        msg = consumer.poll(1.0)
+        if msg is None or msg.error():
+            continue
+        
+        event = json.loads(msg.value())
+        enriched = process_event(event)
+        
+        if enriched:
+            producer.produce(
+                topic='enriched-events',
+                key=enriched['user_id'],
+                value=json.dumps(enriched),
+            )
+        
+        consumer.commit(asynchronous=False)
+except KeyboardInterrupt:
+    producer.flush()
+    consumer.close()
+</pre></div><h3 class="mt-16">Try it in your browser — Simulate Kafka-to-Delta Streaming Pipeline</h3><p>This simulation models the core pipeline in pure Python: a producer generates order events, a stream processor filters and aggregates them in one-minute windows, and a SQLite table acts as the Delta Lake sink. Change EVENTS_PER_SECOND or add new categories to see how the aggregation output changes.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Kafka-to-Delta streaming pipeline (no real Kafka or Spark)
+# Uses sqlite3 as the Delta Lake sink and in-memory queues as Kafka topics.
+
+import json, random, uuid, sqlite3, collections
+from datetime import datetime, timezone
+from itertools import islice
+
+random.seed(42)
+
+# --- Config ---
+EVENTS_PER_SECOND = 20   # change this to simulate different throughput
+SIMULATED_SECONDS = 3    # how many seconds of traffic to simulate
+BOT_USERS = {'user_0000'}
+
+# --- In-memory Kafka topic (a simple list) ---
+orders_topic = []
+
+# --- SQLite as Delta Lake sink ---
+conn = sqlite3.connect(':memory:')
+conn.execute('''
+    CREATE TABLE order_metrics (
+        window_start TEXT,
+        category     TEXT,
+        order_count  INTEGER,
+        total_revenue REAL
+    )
+''')
+conn.commit()
+
+# --- Producer: generate order events ---
+CATEGORIES = ['electronics', 'clothing', 'books', 'home', 'sports']
+
+def make_order(ts_offset_sec):
+    base = datetime(2024, 6, 1, 10, 0, 0, tzinfo=timezone.utc)
+    ts = base.replace(second=ts_offset_sec % 60,
+                      minute=ts_offset_sec // 60)
+    return {
+        'order_id': str(uuid.UUID(int=random.getrandbits(128))),
+        'user_id': f'user_{random.randint(0, 5):04d}',
+        'category': random.choice(CATEGORIES),
+        'amount': round(random.uniform(5.0, 300.0), 2),
+        'timestamp': ts.isoformat()
+    }
+
+total_events = EVENTS_PER_SECOND * SIMULATED_SECONDS
+for i in range(total_events):
+    orders_topic.append(json.dumps(make_order(i // EVENTS_PER_SECOND)))
+
+print(f"Producer: sent {len(orders_topic)} events to 'orders' topic")
+
+# --- Stream processor: parse, filter bots, window-aggregate ---
+WindowKey = collections.namedtuple('WindowKey', ['window_start', 'category'])
+agg = collections.defaultdict(lambda: {'count': 0, 'revenue': 0.0})
+dead_letter = []
+
+for raw in orders_topic:
+    try:
+        event = json.loads(raw)
+        if event['user_id'] in BOT_USERS:
+            continue  # filter bots
+        # Tumbling 1-minute window: truncate timestamp to the minute
+        ts = event['timestamp'][:16]  # 'YYYY-MM-DDTHH:MM'
+        key = WindowKey(window_start=ts, category=event['category'])
+        agg[key]['count'] += 1
+        agg[key]['revenue'] += event['amount']
+    except (KeyError, json.JSONDecodeError) as e:
+        dead_letter.append(raw)  # route bad records to dead-letter
+
+print(f"Processor: {len(agg)} window-category buckets computed")
+print(f"Dead-letter queue: {len(dead_letter)} bad records")
+
+# --- Sink: write aggregated results to SQLite (Delta Lake stand-in) ---
+for key, vals in agg.items():
+    conn.execute(
+        'INSERT INTO order_metrics VALUES (?, ?, ?, ?)',
+        (key.window_start, key.category,
+         vals['count'], round(vals['revenue'], 2))
+    )
+conn.commit()
+
+# --- Query the sink (like reading a Delta table) ---
+print("\n--- Delta Lake sink: order_metrics ---")
+print(f"{'Window':&lt;20} {'Category':&lt;12} {'Orders':&gt;6} {'Revenue':&gt;10}")
+print('-' * 52)
+for row in conn.execute(
+    'SELECT window_start, category, order_count, total_revenue '
+    'FROM order_metrics ORDER BY window_start, category'
+):
+    print(f"{row[0]:&lt;20} {row[1]:&lt;12} {row[2]:&gt;6} {row[3]:&gt;10.2f}")
+
+# --- Simulate consumer lag check ---
+committed_offset = total_events  # consumer processed everything
+latest_offset = total_events
+lag = latest_offset - committed_offset
+print(f"\nConsumer lag (partition 0): {lag} messages")
+if lag == 0:
+    print("Pipeline health: OK — consumer is fully caught up")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set EVENTS_PER_SECOND to 50 and watch the bucket counts and revenue totals grow proportionally.</li><li>Add 'toys' to CATEGORIES and observe a new category row appear in the Delta sink output.</li><li>Add 'user_0001' to BOT_USERS and notice the filtered order count and revenue decrease.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card"><div class="card-title">Step 1: Infrastructure Setup</div>
+<p>1. Create docker-compose with: Zookeeper, Kafka (3 brokers), Schema Registry, Kafka Connect</p>
+<p>2. Create topics: raw-events (6 partitions), enriched-events (6 partitions), dead-letter (3 partitions)</p>
+<p>3. Verify cluster health with <code>kafka-topics.sh --describe</code></p>
+<p>4. Add a PostgreSQL container as the sink destination</p>
+</div>
+<div class="card"><div class="card-title">Step 2: Build the Pipeline</div>
+<p>1. Write the event generator producer (50 events/sec with realistic data)</p>
+<p>2. Write the stream processor consumer that filters, enriches, and republishes</p>
+<p>3. Deploy a JDBC Sink Connector to write enriched events to Postgres</p>
+<p>4. Run all components and verify end-to-end data flow</p>
+<p>5. Query Postgres to confirm real-time data landing</p>
+</div>
+<div class="card"><div class="card-title">Step 3: Production Hardening</div>
+<p>1. Add a dead-letter topic for events that fail processing</p>
+<p>2. Implement consumer lag monitoring</p>
+<p>3. Test failure recovery: kill a consumer, observe rebalance and resume</p>
+<p>4. Add metrics: events processed/sec, error rate, end-to-end latency</p>
+<p>5. Document the pipeline with architecture diagram and operational runbook</p>
+</div></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Stretch 1: Windowed Aggregation</div>
+<p>Add a stream processor that computes 1-minute tumbling window aggregations: events per user, conversion rate, page popularity. Publish results to an "analytics-1min" topic. Hint: maintain in-memory state with timestamp-based flushing.</p>
+</div><div class="card"><div class="card-title">Stretch 2: Multi-Consumer Architecture</div>
+<p>Add 3 consumer applications reading from enriched-events: (a) real-time dashboard updater, (b) S3 archiver (batch every 5 min), (c) anomaly detector (alert on burst traffic). Each uses a different consumer group.</p>
+</div><div class="card"><div class="card-title">Stretch 3: Schema Evolution</div>
+<p>Add Schema Registry to the pipeline. Register v1 schema for raw-events. Evolve to v2 (add a field). Verify backward compatibility. Deploy updated producer with v2 and confirm v1 consumers still work. Document the migration procedure.</p>
+</div></details>
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What Spark source reads from Kafka?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) spark.read.kafka</div><div class="quiz-opt" data-correct="true">B) spark.readStream.format('kafka')</div><div class="quiz-opt" data-correct="false">C) KafkaSource()</div><div class="quiz-opt" data-correct="false">D) spark.kafka.read</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">How does Spark track its position in Kafka?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Consumer groups</div><div class="quiz-opt" data-correct="true">B) Checkpointing (stores offsets in checkpoint directory)</div><div class="quiz-opt" data-correct="false">C) Auto-commit</div><div class="quiz-opt" data-correct="false">D) Manual offset management</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What format are Kafka messages in when read by Spark?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Parsed JSON automatically</div><div class="quiz-opt" data-correct="true">B) Binary (key and value as byte arrays — must be cast/parsed)</div><div class="quiz-opt" data-correct="false">C) CSV</div><div class="quiz-opt" data-correct="false">D) Avro always</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">How do you monitor consumer lag?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Spark UI only</div><div class="quiz-opt" data-correct="true">B) kafka-consumer-groups --describe or monitoring tools (Confluent, Burrow)</div><div class="quiz-opt" data-correct="false">C) Kafka logs</div><div class="quiz-opt" data-correct="false">D) Producer metrics</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What ensures exactly-once in Spark-Kafka pipeline?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) acks=all only</div><div class="quiz-opt" data-correct="true">B) Checkpointing + idempotent writes (Delta Lake MERGE or overwrite)</div><div class="quiz-opt" data-correct="false">C) Manual offsets</div><div class="quiz-opt" data-correct="false">D) Multiple consumers</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: What Spark source reads from Kafka?</div><div class="answer-correct">✅ B) spark.readStream.format('kafka')</div><div class="answer-explain">spark.readStream.format('kafka') is the correct Spark Structured Streaming API for reading a Kafka topic as a continuous stream; spark.read.kafka does not exist, and KafkaSource() is not a public API you call directly.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: How does Spark track its position in Kafka?</div><div class="answer-correct">✅ B) Checkpointing (stores offsets in checkpoint directory)</div><div class="answer-explain">Spark writes the last-processed Kafka offset to a checkpoint directory on durable storage after each micro-batch, so it can resume from exactly that point after a restart; auto-commit is a Kafka consumer feature that Spark deliberately bypasses to maintain its own offset tracking.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: What format are Kafka messages in when read by Spark?</div><div class="answer-correct">✅ B) Binary (key and value as byte arrays — must be cast/parsed)</div><div class="answer-explain">Kafka delivers message keys and values as raw byte arrays, so Spark exposes them as binary columns; you must explicitly cast the value to string and then parse it with from_json — Spark does not automatically detect or parse JSON.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: How do you monitor consumer lag?</div><div class="answer-correct">✅ B) kafka-consumer-groups --describe or monitoring tools (Confluent, Burrow)</div><div class="answer-explain">The kafka-consumer-groups --describe command shows the committed offset, the latest offset, and the calculated lag per partition for a named consumer group; the Spark UI shows throughput but does not directly report Kafka lag, and producer metrics measure the sending side, not the consuming side.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: What ensures exactly-once in Spark-Kafka pipeline?</div><div class="answer-correct">✅ B) Checkpointing + idempotent writes (Delta Lake MERGE or overwrite)</div><div class="answer-explain">Checkpointing ensures Spark resumes from the correct Kafka offset after a restart, while idempotent writes to Delta Lake (via MERGE or overwrite) ensure that reprocessing the same micro-batch does not create duplicate rows; acks=all alone only protects the producer-to-broker step and does nothing about duplicate processing downstream.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Production application?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failures?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance and mitigation strategies.</div></div>
+</div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 No Dead Letter Queue</div><p>When processing fails for a message (bad format, missing fields), dropping it silently means data loss. Produce failed messages to a dead-letter topic for later investigation and reprocessing.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Single Consumer for High-Throughput Topics</div><p>One consumer cannot keep up with a 6-partition topic at 50K msg/sec. Scale consumers to match partition count. If still too slow, consider increasing partitions or optimizing processing logic.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Not Testing Failure Scenarios</div><p>Streaming pipelines must handle broker failures, consumer crashes, and network partitions gracefully. Always test: kill a consumer (expect rebalance), stop a broker (expect failover), corrupt a message (expect DLQ routing).</p></div>
+<details class="wl-more"><summary>2 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Mixing Processing and Side Effects</div><p>If your consumer writes to a DB and commits offset, but the DB write partially fails, you get inconsistency. Separate: consume → process → produce to output topic → let a connector handle the DB write (idempotently).</p></div><div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>Third common error.</p></div></details>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item">A complete streaming pipeline has: producers, processing layer, and multiple sink consumers</li>
+<li class="obj-item">Stream processors are consumers that transform and republish to downstream topics</li>
+<li class="obj-item">Dead letter queues capture failed messages for investigation without blocking the pipeline</li>
+<li class="obj-item">Consumer groups enable independent applications to read the same stream in parallel</li>
+<li class="obj-item">End-to-end testing must include failure scenarios: crashes, rebalances, and corrupt messages</li>
+<li class="obj-item">Production requires monitoring: consumer lag, throughput, error rates, and end-to-end latency</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Pattern / Concept</th><th>Description</th></tr>
+<tr><td>Producer → Topic → Consumer</td><td>Basic streaming pattern: pub/sub with persistence</td></tr>
+<tr><td>Consumer → Process → Produce</td><td>Stream processor pattern: read, transform, republish</td></tr>
+<tr><td>Dead Letter Queue (DLQ)</td><td>Separate topic for messages that failed processing</td></tr>
+<tr><td>Fan-out (multiple groups)</td><td>Multiple apps independently consume the same topic</td></tr>
+<tr><td>Idempotent sink</td><td>Sink that handles duplicates gracefully (upsert, dedup)</td></tr>
+<tr><td>Windowed aggregation</td><td>Compute stats over time windows (1min, 5min, 1hr)</td></tr>
+<tr><td>Consumer lag</td><td>Key health metric: how far behind a consumer is</td></tr>
+<tr><td>Exactly-once (EOS)</td><td>Transactions: consume + process + produce atomically</td></tr>
+<tr><td>docker-compose up -d</td><td>Start full local Kafka stack for development</td></tr>
+<tr><td>Graceful shutdown</td><td>Flush producer, commit offsets, close consumer on exit</td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<!-- PHASE RESOURCES (all days of this phase) -->
+<div class="tab-pane" id="resources">
+<div class="section-heading">Phase resources</div>
+<p class="text-muted">Reference material for all 6 days of this phase, collected in one place.</p>
+<div class="grid-2">
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-book"></i> Official documentation</div>
+<ul class="res-list">
+<li><a href="https://kafka.apache.org/documentation/" target="_blank">Kafka Documentation</a> — Official Apache Kafka docs</li><li><a href="https://kafka.apache.org/documentation/#design" target="_blank">Kafka — Design</a> — Architecture and design principles</li><li><a href="https://kafka.apache.org/documentation/#gettingStarted" target="_blank">Kafka — Getting Started</a> — Installation and quickstart</li><li><a href="https://kafka.apache.org/documentation/#producerapi" target="_blank">Kafka — Producer API</a> — Java producer client reference</li><li><a href="https://kafka-python.readthedocs.io/en/master/apidoc/KafkaProducer.html" target="_blank">kafka-python — Producer</a> — Python producer API</li><li><a href="https://kafka.apache.org/documentation/#producerconfigs" target="_blank">Producer Configs</a> — acks, retries, batch size</li><li><a href="https://kafka.apache.org/documentation/#consumerapi" target="_blank">Kafka — Consumer API</a> — Java consumer client reference</li><li><a href="https://kafka-python.readthedocs.io/en/master/apidoc/KafkaConsumer.html" target="_blank">kafka-python — Consumer</a> — Python consumer API</li><li><a href="https://kafka.apache.org/documentation/#consumerconfigs" target="_blank">Consumer Configs</a> — group.id, offsets, poll settings</li><li><a href="https://kafka.apache.org/documentation/#topicconfigs" target="_blank">Kafka — Topic Configs</a> — Partitions, retention, compaction</li><li><a href="https://kafka.apache.org/documentation/#design_replicatedlog" target="_blank">Kafka — Replication</a> — Leader, follower, ISR concepts</li><li><a href="https://kafka.apache.org/documentation/#operations" target="_blank">Kafka — Operations</a> — Topic management and monitoring</li><li><a href="https://docs.confluent.io/platform/current/connect/index.html" target="_blank">Kafka Connect</a> — Source and sink connector framework</li><li><a href="https://docs.confluent.io/platform/current/schema-registry/index.html" target="_blank">Schema Registry</a> — Schema management and evolution</li><li><a href="https://docs.confluent.io/platform/current/connect/references/restapi.html" target="_blank">Connect REST API</a> — Connector management via HTTP</li><li><a href="https://kafka.apache.org/documentation/streams/" target="_blank">Kafka Streams</a> — Stream processing reference</li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-graduation-cap"></i> Free learning</div>
+<ul class="res-list">
+<li><a href="https://developer.confluent.io/learn-kafka/" target="_blank">Confluent — Learn Kafka</a> — Free structured Kafka course</li><li><a href="https://www.startdataengineering.com/post/kafka-guide/" target="_blank">Start DE — Kafka Guide</a> — Practical Kafka for data engineering</li><li><a href="https://www.conduktor.io/kafka/what-is-apache-kafka/" target="_blank">Conduktor — Kafka Intro</a> — Visual Kafka concepts</li><li><a href="https://developer.confluent.io/courses/apache-kafka/producer-hands-on/" target="_blank">Confluent — Producer Hands-On</a> — Interactive producer lab</li><li><a href="https://www.conduktor.io/kafka/kafka-producers/" target="_blank">Conduktor — Producers</a> — Producer patterns and configuration</li><li><a href="https://www.startdataengineering.com/post/kafka-producer/" target="_blank">Start DE — Kafka Producers</a> — Python producer patterns</li><li><a href="https://developer.confluent.io/courses/apache-kafka/consumer-hands-on/" target="_blank">Confluent — Consumer Hands-On</a> — Interactive consumer lab</li><li><a href="https://www.conduktor.io/kafka/kafka-consumers/" target="_blank">Conduktor — Consumers</a> — Consumer groups and rebalancing</li><li><a href="https://www.confluent.io/blog/tutorial-getting-started-with-the-new-apache-kafka-0-9-consumer-client/" target="_blank">Confluent — Consumer Guide</a> — Consumer patterns and offset management</li><li><a href="https://developer.confluent.io/courses/apache-kafka/partitions-hands-on/" target="_blank">Confluent — Partitions Lab</a> — Hands-on partition management</li><li><a href="https://www.conduktor.io/kafka/kafka-topics/" target="_blank">Conduktor — Topics</a> — Topic design and partitioning</li><li><a href="https://www.confluent.io/blog/how-choose-number-topics-partitions-kafka-cluster/" target="_blank">Confluent — Partition Count</a> — Sizing partitions correctly</li><li><a href="https://developer.confluent.io/courses/kafka-connect/intro/" target="_blank">Confluent — Connect Course</a> — Free Kafka Connect course</li><li><a href="https://www.conduktor.io/kafka/kafka-connect/" target="_blank">Conduktor — Kafka Connect</a> — Connect concepts and patterns</li><li><a href="https://developer.confluent.io/courses/schema-registry/" target="_blank">Confluent — Schema Registry</a> — Free schema management course</li><li><a href="https://www.startdataengineering.com/post/kafka-streaming-pipeline/" target="_blank">Start DE — Streaming Pipeline</a> — End-to-end Kafka project</li><li><a href="https://developer.confluent.io/tutorials/" target="_blank">Confluent Tutorials</a> — Hands-on streaming recipes</li><li><a href="https://github.com/confluentinc/examples" target="_blank">Confluent Examples</a> — Production Kafka code samples</li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-video"></i> Videos</div>
+<ul class="res-list">
+<li><a href="https://www.youtube.com/watch?v=Ch5VhJzaoaI" target="_blank">Kafka Full Course — Conduktor</a> — Complete Kafka from scratch</li><li><a href="https://www.youtube.com/watch?v=06iRM1Ghr1k" target="_blank">Kafka in 100 Seconds — Fireship</a> — Quick conceptual overview</li><li><a href="https://www.youtube.com/watch?v=Ch5VhJzaoaI&amp;t=1800" target="_blank">Kafka Producers — Conduktor</a> — Producer section from full course</li><li><a href="https://www.youtube.com/watch?v=gBEbp7RsRdI" target="_blank">Kafka Producer — Stephane Maarek</a> — Configuration deep dive</li><li><a href="https://www.youtube.com/watch?v=Ch5VhJzaoaI&amp;t=3600" target="_blank">Kafka Consumers — Conduktor</a> — Consumer section</li><li><a href="https://www.youtube.com/watch?v=lAdG16KaHLs" target="_blank">Consumer Groups — Stephane Maarek</a> — Rebalancing and offset commits</li><li><a href="https://www.youtube.com/watch?v=Ch5VhJzaoaI&amp;t=5400" target="_blank">Topics &amp; Partitions — Conduktor</a> — Partitioning deep dive</li><li><a href="https://www.youtube.com/watch?v=_q1IjK5jjyU" target="_blank">Kafka Partitions — Stephane Maarek</a> — Replication and fault tolerance</li><li><a href="https://www.youtube.com/watch?v=Ch5VhJzaoaI&amp;t=7200" target="_blank">Kafka Connect — Conduktor</a> — Connect section</li><li><a href="https://www.youtube.com/watch?v=GcQ-YMzPWLA" target="_blank">Schema Registry — Stephane Maarek</a> — Avro schemas and evolution</li><li><a href="https://www.youtube.com/watch?v=qi7uR3ixkao" target="_blank">Real-Time Pipeline — Seattle Data Guy</a> — Production streaming architecture</li>
+</ul>
+</div>
+<div class="card">
+<div class="card-title"><i aria-hidden="true" class="fa-solid fa-screwdriver-wrench"></i> Tools</div>
+<ul class="res-list">
+<li><a href="https://kafka.apache.org/downloads" target="_blank">Kafka Downloads</a> — Download and install Kafka</li><li><a href="https://www.confluent.io/confluent-cloud/tryfree/" target="_blank">Confluent Cloud</a> — Managed Kafka free tier</li><li><a href="https://github.com/dpkp/kafka-python" target="_blank">kafka-python</a> — pip install kafka-python</li><li><a href="https://www.conduktor.io/" target="_blank">Conduktor</a> — Kafka GUI for consumer monitoring</li><li><a href="https://kafka.apache.org/documentation/#basic_ops_add_topic" target="_blank">kafka-topics.sh</a> — CLI topic management</li><li><a href="https://www.confluent.io/hub/" target="_blank">Confluent Hub</a> — Browse 200+ pre-built connectors</li><li><a href="https://docs.confluent.io/platform/current/schema-registry/develop/api.html" target="_blank">Schema Registry API</a> — Schema CRUD operations</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-05.html">← Day 5</a><a class="btn btn-primary next-btn" href="../phase-16_Data_Quality/index.html">Phase 16: Data Quality →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "Spark Kafka read syntax?", "a": "spark.readStream.format('kafka').option('subscribe','topic').option('kafka.bootstrap.servers','host:9092').load()"}, {"q": "Kafka message format in Spark?", "a": "key (binary), value (binary), topic, partition, offset, timestamp — must cast value to string/parse JSON"}, {"q": "What is checkpointing?", "a": "Saving streaming query progress (offsets, state) to reliable storage for fault recovery"}, {"q": "How to monitor consumer lag?", "a": "kafka-consumer-groups --bootstrap-server host:9092 --describe --group group_id"}, {"q": "Why Delta Lake as streaming sink?", "a": "ACID writes, exactly-once with checkpoint, time travel, OPTIMIZE for read performance"}, {"q": "How to parse JSON from Kafka in Spark?", "a": "from_json(col('value').cast('string'), schema) with defined StructType schema"}, {"q": "What is a watermark in this context?", "a": "Threshold for late data — events arriving after watermark are dropped from stateful aggregations"}, {"q": "End-to-end latency optimization?", "a": "Short trigger interval, adequate partitions, properly-sized Spark cluster, minimal shuffle"}];
+</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-15';</script>
+</body>
+</html>

@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 26 Day 11 — Mini Project: GCP Data Platform | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 26 — GCP for Data Engineers</a><span class="sep">›</span><span class="current">Day 11</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-11" data-phase="cde-gcp" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 11 of 11</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Advanced</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 11 — Mini Project: GCP Data Platform</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">GCS → Dataflow → BigQuery orchestrated by Composer, with Pub/Sub streaming, governance and cost controls</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 8 min</span></div><p class="wl-hook-text">A retailer's nightly order files and live click events need to reach clean, queryable BigQuery tables every morning — reliably, cheaply, and without duplicating data on reruns. This lesson shows you how to wire every GCP service from this phase into one production-grade platform.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect GCS, Dataflow, BigQuery, Pub/Sub, and Composer into a single governed data platform.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a batch and streaming GCP architecture</strong>Knowing how the services connect helps you reason about failures and latency before writing a single line of code.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Build idempotent pipelines that survive reruns</strong>Idempotent pipelines let you safely reprocess any date without duplicating rows in your marts.</div></div>
+<div class="obj-item"><span class="obj-icon">🔒</span><div class="obj-text"><strong>Apply least-privilege IAM and PII policy tags</strong>Restricting access per component and masking sensitive columns protects customer data and satisfies compliance requirements.</div></div>
+<div class="obj-item"><span class="obj-icon">💰</span><div class="obj-text"><strong>Document and cap costs with labels and budgets</strong>Labelling jobs and setting byte limits turns invisible cloud spend into something you can measure and control.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🗺️ Platform Overview: Two Parallel Paths</div><p>Picture a post office with two doors. One is for big sacks of mail that arrive overnight. The other is for express envelopes that must move right now.</p><p>This retailer's platform works the same way. A batch path handles nightly order files. A streaming path handles live events. Both end up in BigQuery.</p><p>As a data engineer, you care because each path has different volume and speed needs, so each gets its own tools and loading pattern.</p>
+
+<ul class="wl-points"><li><strong>Batch path</strong> starts with raw JSON sitting in <code>gs://acme-lake-raw</code>. Dataflow cleans it, and Composer loads the partitioned marts.</li><li><strong>Streaming path</strong> listens for click and order events coming through Pub/Sub. It rolls them into one-minute windows and writes the totals to <code>marts.revenue_1m</code>.</li><li><strong>Staging layer</strong> is the holding shelf. Parquet files and a BigQuery staging table sit there until the data is merged into the final mart tables.</li><li><strong>Dead-letter table</strong> is the box for undeliverable mail. Malformed streaming messages land there, so bad data never vanishes quietly.</li><li><strong>Both paths converge</strong> in BigQuery. They still load differently, because nightly bulk files and live events need different handling for volume and latency.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Path</th><th>Trigger</th><th>Tool</th><th>Destination</th></tr><tr><td>Batch</td><td>Nightly schedule</td><td><code>Dataflow + Composer</code></td><td><code>marts.*</code> via MERGE</td></tr><tr><td>Streaming</td><td>Live events</td><td><code>Pub/Sub + Dataflow</code></td><td><code>marts.revenue_1m</code></td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of the batch path as the overnight parcel van: big, scheduled and reliable. The streaming path is the express courier. The analogy breaks down because both paths drop into the same BigQuery warehouse, while real couriers would run from entirely separate depots.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Idempotency: Safe Reruns Every Time</div><p>Imagine pressing the elevator button twice. The elevator still comes once. That is the behavior you want from a pipeline.</p><p>This is idempotency: running the same date twice gives exactly the same result, with no extra rows and no missing rows. A data engineer cares because pipelines fail and get rerun all the time.</p><ol class="wl-steps"><li>Wait until the upstream files are fully uploaded, using a marker file.</li><li>Deduplicate the incoming rows so each order appears once, in its latest version.</li><li>Merge into the target table, scoped to a single partition.</li><li>If anything fails, rerun the same date with no manual cleanup.</li></ol>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Deduplicate before loading: keep latest version of each order
+ROW_NUMBER() OVER (
+  PARTITION BY order_id
+  ORDER BY updated_at DESC
+) AS row_num
+-- Then filter WHERE row_num = 1
+
+-- Partition-scoped MERGE prevents blind appends
+MERGE target_table AS T
+USING staging_table AS S
+  ON T.order_id = S.order_id
+  AND T.run_date = S.run_date   -- scoped to one partition
+WHEN MATCHED THEN UPDATE SET ...
+WHEN NOT MATCHED THEN INSERT ...</pre></div>
+<ul class="wl-points"><li><strong>Idempotency</strong> means a rerun after a failure produces the same output as a clean run. You never get doubled or missing rows.</li><li><strong>Deduplication</strong> uses <code>ROW_NUMBER()</code> partitioned by <code>order_id</code>. Only the newest version of each order survives.</li><li><strong>Partition-scoped MERGE</strong> updates rows that already exist and inserts the new ones. It never blindly appends to the table.</li><li><strong>GCSObjectExistenceSensor</strong> sits in the Composer DAG and waits for a <code>_SUCCESS</code> marker file. That stops the pipeline from starting on a half-finished upload.</li><li><strong>Reprocessing safety</strong> means you can replay any date's pipeline and the target table needs no hand-cleaning first.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>The most common cause of duplicate rows in BigQuery is using <code>WRITE_APPEND</code> where a partition-scoped MERGE belongs. For fact tables that might be reprocessed, reach for MERGE first.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📡 Streaming: Pub/Sub to BigQuery</div><p>Think of a conveyor belt at a sorting station. Parcels keep arriving, and workers group them by minute and tally them up. Anything with an unreadable label goes into a separate bin.</p><p>That is the streaming path. Dataflow reads live events from a Pub/Sub topic, aggregates them in fixed windows, and writes results to BigQuery within about two minutes.</p><ol class="wl-steps"><li>Events arrive on a Pub/Sub topic and wait there.</li><li>Dataflow reads each message and tries to parse it.</li><li>Valid events are grouped into one-minute fixed windows and summed.</li><li>Results are written to BigQuery.</li><li>Messages that cannot be parsed are routed to the dead-letter table.</li></ol>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Beam pipeline: fixed windows + tagged dead-letter output
+import apache_beam as beam
+from apache_beam import window
+from apache_beam.pvalue import TaggedOutput
+
+with beam.Pipeline() as p:
+    raw = p | beam.io.ReadFromPubSub(topic=topic_name)
+
+    parsed = raw | beam.ParDo(
+        ParseEventFn(),          # emits (main, dead_letter) tagged outputs
+    ).with_outputs('dead_letter', main='valid')
+
+    (
+        parsed.valid
+        | beam.WindowInto(window.FixedWindows(60))  # one-minute windows
+        | beam.CombinePerKey(sum)                   # aggregate revenue
+        | beam.io.WriteToBigQuery(table='marts.revenue_1m')
+    )
+
+    (
+        parsed.dead_letter
+        | beam.io.WriteToBigQuery(table='ops.dead_letter')
+    )</pre></div>
+<ul class="wl-points"><li><strong>Pub/Sub topic</strong> is a managed queue. It keeps each event safe until Dataflow reads it and acknowledges it.</li><li><strong>One-minute fixed windows</strong> chop the stream into time slices. Dataflow can then total the revenue for each slice before writing it.</li><li><strong>Tagged outputs</strong> let one Beam step produce a second stream. Bad messages travel that side route to <code>ops.dead_letter</code>.</li><li><strong>Near-real-time visibility</strong> means analysts see revenue totals within about two minutes of the event happening.</li><li><strong>Dead-letter table</strong> keeps the messages that could not be parsed, such as those with the wrong schema or missing fields. You can investigate them later.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Treat the dead-letter table as your safety net. Query <code>ops.dead_letter</code> on a regular basis. You will catch upstream schema changes early, before they turn into silent gaps in your marts.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔒 Governance: IAM, Policy Tags, Dataplex</div><p>Think of an office building with key cards. Each person's card opens only the doors they need. Some filing cabinets inside have their own locks. A building manager keeps a map of what is where.</p><p>Governance on this platform works the same way. Each identity gets exactly the data it needs and nothing more. Three layers enforce that: IAM, policy tags and Dataplex.</p>
+
+<ul class="wl-points"><li><strong>Least-privilege service accounts</strong> hand each job only the roles it needs, such as <code>dataflow.worker</code> and <code>bigquery.dataEditor</code>. Broad Editor or Owner roles are never used.</li><li><strong>Separate accounts</strong> exist for the Dataflow batch job, the Dataflow streaming job and Composer. If one is compromised, the damage stays small.</li><li><strong>Policy tags</strong> protect PII columns like <code>customer_email</code>. Analysts without the Fine-Grained Reader role get <code>NULL</code> back, not a fake string like <code>XXXXX</code>.</li><li><strong>Masked columns still exist</strong> in the table. Authorised pipelines read the real value, and unauthorised users cannot.</li><li><strong>Dataplex</strong> groups GCS buckets and BigQuery datasets into one logical lake. It runs automated data quality scans and records data lineage.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Layer</th><th>Tool</th><th>What it controls</th><th>Example</th></tr><tr><td>Identity</td><td><code>IAM service accounts</code></td><td>Who can run jobs</td><td><code>dataflow.worker</code> role only</td></tr><tr><td>Column access</td><td><code>Policy tags</code></td><td>Who sees PII values</td><td><code>customer_email</code> returns <code>NULL</code> for unauthorized users</td></tr><tr><td>Data estate</td><td><code>Dataplex</code></td><td>Quality, lineage, organisation</td><td>Scan <code>acme-lake-raw</code> for nulls</td></tr></table></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💰 Cost Controls and Observability</div><p>Have you ever left a tap dripping and found a big water bill later? Cloud costs behave the same way when nobody is watching.</p><p>This platform puts four guardrails in place from day one. Together they limit spend, show where it goes, and warn you when something breaks.</p>
+
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Hard cap: cancel query if it would scan more than 50 GB
+-- maximumBytesBilled is a job-level configuration parameter set via the API,
+-- client library, or bq CLI flag (--maximum_bytes_billed), not an inline SQL OPTIONS clause.
+SELECT ...
+FROM mart_table
+WHERE run_date = run_date_value;
+
+-- Query cost per pipeline using job labels
+SELECT
+  labels.value        AS pipeline,
+  SUM(total_bytes_billed) / POW(2,40) AS tb_billed
+FROM `region-us`.INFORMATION_SCHEMA.JOBS
+WHERE labels.key = 'pipeline'
+GROUP BY 1;</pre></div>
+<ul class="wl-points"><li><strong>Job labels</strong> stick a name tag on every Dataflow and BigQuery job, for example <code>pipeline=batch-orders</code>. You can then ask what each pipeline costs.</li><li><strong>maximumBytesBilled</strong> is a hard scan cap, set to 50 GB in the example. If a query would go over, it is cancelled and you are not charged.</li><li><strong>GCP Budgets</strong> send a notification once monthly spend hits 80% of the threshold. You get time to investigate before the month closes.</li><li><strong>Cloud Monitoring alerts</strong> fire when the Composer DAG fails. On-call engineers hear within minutes, not at 09:00 when someone finds an empty mart.</li><li><strong>INFORMATION_SCHEMA.JOBS</strong> is the BigQuery system view that lists per-job details, including bytes billed and labels.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Guardrail</th><th>Tool</th><th>What it prevents</th><th>Example value</th></tr><tr><td>Scan cap</td><td><code>maximumBytesBilled</code></td><td>Runaway query charges</td><td><code>50 GB</code> hard limit</td></tr><tr><td>Cost attribution</td><td>Job labels</td><td>Unattributed spend</td><td><code>pipeline=streaming-revenue</code></td></tr><tr><td>Budget overrun</td><td>GCP Budgets</td><td>End-of-month surprise</td><td>Alert at 80% of threshold</td></tr><tr><td>Silent failures</td><td>Cloud Monitoring</td><td>Empty mart discovered late</td><td>Alert on DAG failure</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of <code>maximumBytesBilled</code> as a circuit breaker on a power board. It stops one runaway query from blowing the whole month's budget. The analogy stops there: a breaker trips and stays off, but a badly written query can still run again and again, each time up to the cap.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Idempotency</dt><dd>A pipeline property where running it multiple times for the same input produces the same result without duplicating data.</dd><dt>Dead-letter table</dt><dd>A BigQuery table that stores messages or rows that failed processing, so they can be inspected and reprocessed later.</dd><dt>Policy tag</dt><dd>A label applied to a BigQuery column that enforces access control, masking sensitive values for users without the required role.</dd><dt>Dataplex</dt><dd>A GCP service that organises data assets into logical lakes, runs quality scans, and tracks data lineage automatically.</dd><dt>maximumBytesBilled</dt><dd>A BigQuery query setting that cancels the query if it would scan more bytes than the specified limit, preventing runaway costs.</dd><dt>Flex Template</dt><dd>A packaged Dataflow pipeline stored in GCS as a container image, launchable on demand with custom parameters.</dd><dt>Tagged output</dt><dd>A secondary output stream in an Apache Beam pipeline that routes specific records (such as bad messages) to a separate destination.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg612dfbt dg612dfbd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg612dfbt">GCP Platform Data Flow</title><desc id="dg612dfbd">Batch files and streaming events follow separate paths but both land in governed BigQuery marts.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">GCS / Pub/Sub</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Raw files and live</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">events</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Dataflow</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">Clean, dedup, window</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">BQ Staging</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Parquet + staging</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">tables</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">BQ Marts</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">fct_orders,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">revenue_1m</text></g></svg><figcaption><strong>GCP Platform Data Flow.</strong> Batch files and streaming events follow separate paths but both land in governed BigQuery marts.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Platform architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">BATCH                                           STREAMING
+gs://acme-lake-raw/orders/dt=*/                 apps ──► Pub/Sub: events
+      │ (Composer: sensor)                                   │
+      ▼                                                       ▼
+Dataflow Flex Template (clean, dedup)          Dataflow streaming (1-min windows)
+      ├─► gs://acme-lake-staged (Parquet)              ├─► marts.revenue_1m
+      └─► BigQuery staging.orders                      └─► ops.dead_letter
+                 │ MERGE (Composer)
+                 ▼
+BigQuery marts.fct_orders (PARTITION BY date, CLUSTER BY customer_id)
+                 │
+          Looker Studio / BI
+Governance: Dataplex lake · policy tags · lineage     Ops: budgets · alerts · runbook</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why is a partition-scoped MERGE safer than WRITE_APPEND for the daily orders table?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>WRITE_APPEND adds rows every time the job runs, so a rerun doubles the data. A partition-scoped MERGE updates existing rows and inserts only genuinely new ones, so the result is the same no matter how many times you run it for the same date.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This SQL shows how the batch path achieves idempotency. The MERGE is scoped to a single partition date, so rerunning it for the same date updates existing rows rather than appending duplicates.</p><ol class="wl-steps"><li>A subquery uses ROW_NUMBER() partitioned by order_id to keep only the most recent version of each order for the given run_date.</li><li>The MERGE matches on both order_id and the partition date, so it only touches rows in that day's partition.</li><li>WHEN MATCHED updates the status, amount, and updated_at fields on existing rows.</li><li>WHEN NOT MATCHED inserts the row for the first time, making the operation safe to rerun.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · merge_orders.sql</span></div><pre><code>MERGE marts.fct_orders t
+USING (
+  SELECT * EXCEPT(rn) FROM (
+    SELECT *, ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY updated_at DESC) rn
+    FROM staging.orders WHERE DATE(order_ts) = @run_date)
+  WHERE rn = 1) s
+ON t.order_id = s.order_id AND DATE(t.order_ts) = @run_date
+WHEN MATCHED THEN UPDATE SET status = s.status, amount = s.amount, updated_at = s.updated_at
+WHEN NOT MATCHED THEN INSERT ROW;</code></pre></div><p>Restricting the target to the run date lets BigQuery prune partitions during the MERGE.</p><div class="wl-why"><p><strong>Why it matters:</strong> This Composer DAG wires the three batch steps together and shows how to pass the run date safely as a query parameter. It also demonstrates the maximumBytesBilled cost guardrail in practice.</p><ol class="wl-steps"><li>GCSObjectExistenceSensor waits for the _SUCCESS marker file before proceeding, preventing processing of incomplete uploads.</li><li>DataflowStartFlexTemplateOperator launches the packaged Dataflow job with the run date injected as a parameter via Airflow's {{ ds }} template variable.</li><li>BigQueryInsertJobOperator runs the MERGE SQL, passing run_date as a typed query parameter to avoid SQL injection and setting a 50 GB byte cap.</li><li>BigQueryCheckOperator runs a data quality assertion after the merge; if the check fails, the DAG task fails and the pipeline stops.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · dags/platform_daily.py</span></div><pre><code>from datetime import datetime
+from airflow import DAG
+from airflow.providers.google.cloud.sensors.gcs import GCSObjectExistenceSensor
+from airflow.providers.google.cloud.operators.dataflow import DataflowStartFlexTemplateOperator
+from airflow.providers.google.cloud.operators.bigquery import BigQueryInsertJobOperator, BigQueryCheckOperator
+
+with DAG("platform_daily", start_date=datetime(2026, 12, 1), schedule="0 2 * * *", catchup=False) as dag:
+    wait = GCSObjectExistenceSensor(task_id="wait", bucket="acme-lake-raw",
+                                    object="orders/dt={{ ds }}/_SUCCESS", deferrable=True)
+    clean = DataflowStartFlexTemplateOperator(task_id="clean", location="europe-west2", body={
+        "launchParameter": {"jobName": "clean-orders-{{ ds_nodash }}",
+            "containerSpecGcsPath": "gs://acme-templates/clean_orders.json",
+            "parameters": {"input": "gs://acme-lake-raw/orders/dt={{ ds }}/*.json",
+                           "output_table": "acme-data-prod:staging.orders"}}})
+    merge = BigQueryInsertJobOperator(task_id="merge", configuration={"query": {
+        "query": "{% include 'sql/merge_orders.sql' %}", "useLegacySql": False,
+        "queryParameters": [{"name": "run_date", "parameterType": {"type": "DATE"},
+                             "parameterValue": {"value": "{{ ds }}"}}],
+        "maximumBytesBilled": str(50 * 1024**3)}})
+    check = BigQueryCheckOperator(task_id="dq", use_legacy_sql=False, sql="""
+        SELECT COUNTIF(amount &lt; 0) = 0 AND COUNT(*) &gt; 0
+        FROM marts.fct_orders WHERE DATE(order_ts) = '{{ ds }}'""")
+    wait &gt;&gt; clean &gt;&gt; merge &gt;&gt; check</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This SQL queries BigQuery's INFORMATION_SCHEMA to show approximate cost per pipeline label over the last 24 hours, turning invisible cloud spend into a measurable metric.</p><ol class="wl-steps"><li>UNNEST(labels) extracts the pipeline label value from each job's metadata array.</li><li>total_bytes_billed is converted to terabytes and multiplied by the on-demand price ($6.25 per TB) to give an approximate USD cost.</li><li>Results are grouped by pipeline label so you can compare the cost of the batch job versus the streaming job at a glance.</li><li>The WHERE clause limits the scan to the last 24 hours, keeping the monitoring query itself cheap.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · monitoring.sql</span></div><pre><code>-- Daily cost by label/pipeline
+SELECT (SELECT value FROM UNNEST(labels) WHERE key = 'pipeline') AS pipeline,
+       ROUND(SUM(total_bytes_billed) / POW(1024, 4) * 6.25, 2) AS approx_usd
+FROM `region-europe-west2`.INFORMATION_SCHEMA.JOBS
+WHERE creation_time &gt;= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)
+GROUP BY 1 ORDER BY 2 DESC;</code></pre></div><p>The 6.25 USD per TiB figure is the on-demand list price at the time of writing; check current pricing for your region.</p><h3 class="mt-16">Try it in your browser — Idempotent Upsert: Dedup and Merge Orders</h3><p>This console uses standard SQLite SQL to show the same idea as BigQuery's partition-scoped MERGE. Watch how INSERT OR REPLACE deduplicates incoming rows and safely reruns without creating duplicates.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE IF NOT EXISTS fct_orders (
+  order_id  TEXT,
+  run_date  TEXT,
+  status    TEXT,
+  amount    REAL,
+  PRIMARY KEY (order_id, run_date)
+);
+
+CREATE TABLE IF NOT EXISTS staging_orders (
+  order_id    TEXT,
+  run_date    TEXT,
+  status      TEXT,
+  amount      REAL,
+  updated_seq INTEGER
+);
+
+INSERT INTO staging_orders VALUES
+  ('O001', '2026-12-01', 'placed',    49.99,  1),
+  ('O002', '2026-12-01', 'placed',   120.00,  1),
+  ('O001', '2026-12-01', 'confirmed', 49.99,  2),
+  ('O003', '2026-12-01', 'placed',    75.50,  1),
+  ('O003', '2026-12-01', 'cancelled', 75.50,  2),
+  ('O004', '2026-12-01', 'placed',    33.00,  1);" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- Step 1: inspect the raw staging rows, including duplicates
+SELECT *
+FROM staging_orders
+ORDER BY order_id, updated_seq;
+
+-- Step 2: dedup — keep only the latest version of each order (mirrors ROW_NUMBER in BigQuery MERGE)
+SELECT order_id, run_date, status, amount
+FROM staging_orders
+WHERE updated_seq = (
+  SELECT MAX(s2.updated_seq)
+  FROM staging_orders s2
+  WHERE s2.order_id = staging_orders.order_id
+    AND s2.run_date = staging_orders.run_date
+);
+
+-- Step 3: upsert deduped rows into the fact table (INSERT OR REPLACE is SQLite's MERGE equivalent)
+INSERT OR REPLACE INTO fct_orders (order_id, run_date, status, amount)
+SELECT order_id, run_date, status, amount
+FROM staging_orders
+WHERE updated_seq = (
+  SELECT MAX(s2.updated_seq)
+  FROM staging_orders s2
+  WHERE s2.order_id = staging_orders.order_id
+    AND s2.run_date = staging_orders.run_date
+);
+
+-- Step 4: rerun the exact same upsert to prove idempotency — row count must not change
+INSERT OR REPLACE INTO fct_orders (order_id, run_date, status, amount)
+SELECT order_id, run_date, status, amount
+FROM staging_orders
+WHERE updated_seq = (
+  SELECT MAX(s2.updated_seq)
+  FROM staging_orders s2
+  WHERE s2.order_id = staging_orders.order_id
+    AND s2.run_date = staging_orders.run_date
+);
+
+-- Step 5: verify the final fact table — four distinct orders, latest status each
+SELECT order_id, run_date, status, amount
+FROM fct_orders
+ORDER BY order_id;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a new staging row for O002 with status 'shipped' and updated_seq 2, then rerun the upsert to see the status update</li><li>Create a view called v_daily_revenue that sums amount from fct_orders grouped by run_date</li><li>Insert a row for a second run_date such as 2026-12-02 and confirm both partitions coexist without overwriting each other</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Step 1: Foundations</div><p>Create projects, service accounts, buckets, datasets and the Pub/Sub topic with least-privilege roles.</p></div><div class="card mb-12"><div class="card-title">Step 2: Batch path</div><p>Build the Flex Template and DAG; run for two dates and rerun one to prove idempotency.</p></div><div class="card mb-12"><div class="card-title">Step 3: Streaming path</div><p>Deploy the streaming pipeline and verify 1-minute revenue and the dead-letter table.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Step 4: Governance and ops</div><p>Add the Dataplex lake, policy tags, a quality scan, budgets and an alert on DAG failure.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Stretch 1: Terraform</div><p>Express all infrastructure in Terraform with separate dev and prod workspaces.</p></div><div class="card mb-12"><div class="card-title">Stretch 2: BigLake + Iceberg</div><p>Expose the staged Parquet data as BigLake Iceberg tables and compare query cost with native tables.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Skipping idempotency</div><p>Rerunning a date must not duplicate rows. Use partition-scoped MERGE or overwrite.</p></div><div class="card mb-12"><div class="card-title">Over-privileged pipelines</div><p>A single Editor service account for everything is a security risk. One account per component.</p></div><div class="card mb-12"><div class="card-title">No cost visibility</div><p>Label jobs and track bytes billed per pipeline from day one.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What makes the daily MERGE safe to rerun?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) WRITE_APPEND</div><div class="quiz-opt" data-correct="true">B) Dedup and MERGE on order_id scoped to the run date</div><div class="quiz-opt" data-correct="false">C) Bigger slots</div><div class="quiz-opt" data-correct="false">D) Streaming inserts</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Which service orchestrates the batch path?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Pub/Sub</div><div class="quiz-opt" data-correct="true">B) Cloud Composer</div><div class="quiz-opt" data-correct="false">C) Dataplex</div><div class="quiz-opt" data-correct="false">D) KMS</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Where do malformed streaming messages go?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Dropped</div><div class="quiz-opt" data-correct="true">B) ops.dead_letter via tagged outputs</div><div class="quiz-opt" data-correct="false">C) marts.fct_orders</div><div class="quiz-opt" data-correct="false">D) Cloud KMS</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">maximumBytesBilled in the MERGE job protects against:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Late data</div><div class="quiz-opt" data-correct="true">B) Runaway query cost</div><div class="quiz-opt" data-correct="false">C) IAM errors</div><div class="quiz-opt" data-correct="false">D) Schema drift</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">How are analysts prevented from seeing customer emails?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Deleting the column</div><div class="quiz-opt" data-correct="true">B) Policy tags with masking</div><div class="quiz-opt" data-correct="false">C) Row access policy only</div><div class="quiz-opt" data-correct="false">D) VPC peering</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: What makes the daily MERGE safe to rerun?</div><div class="answer-correct">B) Dedup and MERGE on order_id scoped to the run date</div><p>Deterministic upserts per date are idempotent.</p><div class="answer-explain">Option B is correct because the MERGE deduplicates rows using ROW_NUMBER() on order_id and then matches on both order_id and the partition date, so rerunning it updates existing rows rather than adding new ones. Option A (WRITE_APPEND) is wrong because it blindly adds rows on every run, which would double the data on a rerun.</div></div><div class="answer-item"><div class="answer-q">Q2: Which service orchestrates the batch path?</div><div class="answer-correct">B) Cloud Composer</div><p>Composer runs the DAG.</p><div class="answer-explain">Option B is correct because Cloud Composer (managed Apache Airflow) is the orchestration layer that sequences the sensor, Dataflow job, MERGE, and quality check tasks. Option A (Pub/Sub) is a messaging service, not an orchestrator — it has no concept of task dependencies or scheduling.</div></div><div class="answer-item"><div class="answer-q">Q3: Where do malformed streaming messages go?</div><div class="answer-correct">B) ops.dead_letter via tagged outputs</div><p>Tagged outputs route them to a dead-letter table.</p><div class="answer-explain">Option B is correct because the Dataflow streaming pipeline uses Beam tagged outputs to route unparseable messages to ops.dead_letter rather than discarding them. Option A (dropped) is wrong — silently dropping bad messages would create invisible data gaps that are very hard to diagnose later.</div></div><div class="answer-item"><div class="answer-q">Q4: maximumBytesBilled in the MERGE job protects against:</div><div class="answer-correct">B) Runaway query cost</div><p>The job fails instead of scanning too much.</p><div class="answer-explain">Option B is correct because maximumBytesBilled tells BigQuery to cancel the query and return an error if it would scan more than the specified number of bytes, preventing a single large query from generating an unexpectedly large bill. Option A (late data) is unrelated — that is handled by windowing and watermarks in the streaming pipeline.</div></div><div class="answer-item"><div class="answer-q">Q5: How are analysts prevented from seeing customer emails?</div><div class="answer-correct">B) Policy tags with masking</div><p>Policy tags restrict and mask the column.</p><div class="answer-explain">Option B is correct because policy tags applied to columns like customer_email enforce column-level security: users without the Fine-Grained Reader role see a masked value instead of the real data. Option A (deleting the column) would break pipelines that legitimately need the data, so masking is the correct approach for selective access.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Walk me through your GCP platform.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Files land in GCS; Composer triggers a Dataflow template that cleans data into BigQuery staging; a MERGE builds partitioned marts; a streaming Dataflow job computes real-time revenue from Pub/Sub; Dataplex governs and monitors it.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How did you secure it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Per-component service accounts with predefined roles, policy tags and masking for PII, CMEK on sensitive datasets, and a VPC-SC perimeter around production projects.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>What would you change at 10x scale?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Move to BigQuery editions with reservations, use Storage Write API streaming, cluster and partition large facts carefully, add BigLake for lake data, autoscale Dataflow, and add SLO-based monitoring.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Batch: GCS → Dataflow → BigQuery, orchestrated by Composer</li><li class="obj-item">Streaming: Pub/Sub → Dataflow → BigQuery</li><li class="obj-item">Partition-scoped MERGE makes reruns idempotent</li><li class="obj-item">Dead-letter outputs and quality checks expose bad data</li><li class="obj-item">Least-privilege identities, policy tags and perimeters secure data</li><li class="obj-item">Labels, budgets and byte caps control cost</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>GCSObjectExistenceSensor(deferrable=True)</code></td><td>Wait for files</td></tr><tr><td><code>DataflowStartFlexTemplateOperator</code></td><td>Launch template</td></tr><tr><td><code>MERGE ... WHEN NOT MATCHED THEN INSERT ROW</code></td><td>Upsert</td></tr><tr><td><code>maximumBytesBilled</code></td><td>Job cost cap</td></tr><tr><td><code>BigQueryCheckOperator</code></td><td>Quality gate</td></tr><tr><td><code>Pub/Sub → Dataflow streaming</code></td><td>Real-time path</td></tr><tr><td><code>Dataplex quality scan</code></td><td>Managed DQ rules</td></tr><tr><td><code>INFORMATION_SCHEMA.JOBS labels</code></td><td>Cost per pipeline</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="tab-pane" id="resources"><div class="section-heading">Phase resources</div><p class="text-muted">Reference material for all 11 days of this phase, collected in one place.</p><div class="grid-2"><div class="card"><div class="card-title"><i aria-hidden="true" class="fa-solid fa-book"></i> Official documentation</div><ul class="res-list"><li><a href="https://cloud.google.com/docs" rel="noopener" target="_blank">Google Cloud documentation</a></li><li><a href="https://cloud.google.com/iam/docs/overview" rel="noopener" target="_blank">IAM overview</a></li><li><a href="https://cloud.google.com/storage/docs" rel="noopener" target="_blank">Cloud Storage</a></li><li><a href="https://cloud.google.com/bigquery/docs" rel="noopener" target="_blank">BigQuery</a></li><li><a href="https://cloud.google.com/bigquery/docs/partitioned-tables" rel="noopener" target="_blank">Partitioned tables</a></li><li><a href="https://cloud.google.com/pubsub/docs" rel="noopener" target="_blank">Pub/Sub</a></li><li><a href="https://cloud.google.com/dataflow/docs" rel="noopener" target="_blank">Dataflow</a></li><li><a href="https://beam.apache.org/documentation/programming-guide/" rel="noopener" target="_blank">Apache Beam programming guide</a></li><li><a href="https://cloud.google.com/dataproc/docs" rel="noopener" target="_blank">Dataproc</a></li><li><a href="https://cloud.google.com/composer/docs" rel="noopener" target="_blank">Cloud Composer</a></li><li><a href="https://cloud.google.com/run/docs" rel="noopener" target="_blank">Cloud Run</a></li><li><a href="https://cloud.google.com/workflows/docs" rel="noopener" target="_blank">Workflows</a></li><li><a href="https://cloud.google.com/dataplex/docs" rel="noopener" target="_blank">Dataplex</a></li><li><a href="https://cloud.google.com/vpc-service-controls/docs" rel="noopener" target="_blank">VPC Service Controls</a></li></ul></div><div class="card"><div class="card-title"><i aria-hidden="true" class="fa-solid fa-graduation-cap"></i> Free learning</div><ul class="res-list"><li><a href="https://www.cloudskillsboost.google/" rel="noopener" target="_blank">Google Cloud Skills Boost</a></li><li><a href="https://cloud.google.com/learn/certification/data-engineer" rel="noopener" target="_blank">Professional Data Engineer certification</a></li><li><a href="https://cloud.google.com/free" rel="noopener" target="_blank">Google Cloud free tier</a></li></ul></div><div class="card"><div class="card-title"><i aria-hidden="true" class="fa-solid fa-screwdriver-wrench"></i> Tools</div><ul class="res-list"><li><a href="https://cloud.google.com/sdk/docs/install" rel="noopener" target="_blank">Google Cloud CLI (gcloud, bq)</a></li><li><a href="https://cloud.google.com/python/docs/reference" rel="noopener" target="_blank">Python client libraries</a></li><li><a href="https://registry.terraform.io/providers/hashicorp/google/latest/docs" rel="noopener" target="_blank">Terraform Google provider</a></li></ul></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-10.html">← Day 10</a><a class="btn btn-primary next-btn" href="../index.html">Complete → Dashboard</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Batch landing bucket?", "a": "gs://acme-lake-raw with dt= partitions."}, {"q": "Signal that files are complete?", "a": "A _SUCCESS marker object."}, {"q": "Mart table design?", "a": "Partition by order date, cluster by customer_id."}, {"q": "Streaming latency target?", "a": "About 2 minutes."}, {"q": "How is cost tracked?", "a": "Job labels and INFORMATION_SCHEMA.JOBS."}, {"q": "How are reruns handled?", "a": "Partition-scoped MERGE by business key."}, {"q": "Where is lineage visible?", "a": "Dataplex / BigQuery lineage view."}, {"q": "Infrastructure as code tool?", "a": "Terraform."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/sqlrunner.js?v=2"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-gcp';</script>
+</body></html>

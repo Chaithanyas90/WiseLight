@@ -1,0 +1,75 @@
+{
+ "examples": [
+  {
+   "title": "Write a class decorator and a factory",
+   "why": "A class decorator is a function that receives a class when it is defined. A decorator factory is a function that returns a decorator, so you can pass settings like a selector name.",
+   "steps": [
+    "Turn on `experimentalDecorators` in your compiler options first. Without it, TypeScript reports an error on every `@` line.",
+    "`sealed` is a plain class decorator. It receives the class constructor and calls `Object.seal` on it and on its prototype, so nobody can add new members later.",
+    "`Component` is a factory. You call it with options, and it returns the real decorator that receives the class.",
+    "`@Component({ ... })` runs the factory first. The decorator it returns then runs on `GreetingComponent` and saves the template in the registry.",
+    "Class decorators run when the class is defined, before any code that uses the class."
+   ],
+   "lang": "typescript",
+   "code": "function sealed(constructor: Function): void {\n  Object.seal(constructor);\n  Object.seal(constructor.prototype);\n  console.log(`sealed ${constructor.name}`);\n}\n\nconst registry = new Map<string, string>();\n\nfunction Component(options: { selector: string; template: string }) {\n  return function (constructor: Function): void {\n    registry.set(options.selector, `${options.template} (${constructor.name})`);\n    console.log(`registered <${options.selector}>`);\n  };\n}\n\n@sealed\nclass Report {\n  title = \"Monthly\";\n}\n\nconsole.log(Object.isSealed(Report));\n\n@Component({ selector: \"app-greeting\", template: \"Hello from WiseLight\" })\nclass GreetingComponent {}\n\nconsole.log(registry.get(\"app-greeting\"));",
+   "output": "sealed Report\ntrue\nregistered <app-greeting>\nHello from WiseLight (GreetingComponent)"
+  },
+  {
+   "title": "Create a useful logging method decorator",
+   "why": "A method decorator can wrap a method with extra behaviour, such as logging, without changing the method itself. Every method you mark gets the same behaviour.",
+   "steps": [
+    "A method decorator receives three things: the class prototype, the method name, and a descriptor. The descriptor is an object that holds the method in its `value` property.",
+    "Save the original method in `original`. Then replace `descriptor.value` with a new function that wraps it.",
+    "The wrapper logs the arguments, calls the original with `original.apply(this, args)`, logs the result and returns it.",
+    "Put `@log` above `total`. Calling `cart.total(4, 3)` now runs the wrapper, not the bare method.",
+    "The method code stays clean. All the logging lives in one place."
+   ],
+   "lang": "typescript",
+   "code": "function log(target: object, key: string, descriptor: PropertyDescriptor): void {\n  const original = descriptor.value as (this: unknown, ...args: unknown[]) => unknown;\n  descriptor.value = function (this: unknown, ...args: unknown[]) {\n    console.log(`calling ${key}(${args.join(\", \")})`);\n    const result = original.apply(this, args);\n    console.log(`${key} returned ${result}`);\n    return result;\n  };\n}\n\nclass Cart {\n  @log\n  total(price: number, quantity: number): number {\n    return price * quantity;\n  }\n}\n\nconst cart = new Cart();\ncart.total(4, 3);",
+   "output": "calling total(4, 3)\ntotal returned 12"
+  },
+  {
+   "title": "Stack multiple decorators and watch the order",
+   "why": "You can put several decorators on one member. Knowing the order helps you avoid surprises when decorators depend on each other.",
+   "steps": [
+    "`tag` is a factory. Its own body prints `evaluate`, so you can see when the factory is called.",
+    "The decorator it returns prints `apply`, so you can see when the decorator runs on the method.",
+    "TypeScript evaluates the factories from top to bottom: A, then B.",
+    "It then applies the decorators from bottom to top: B, then A. Think of it as `A(B(run))`.",
+    "All of this happens when the class is defined. That is why `class defined` prints after the decorator lines and before any call."
+   ],
+   "lang": "typescript",
+   "code": "function tag(name: string) {\n  console.log(`evaluate ${name}`);\n  return function (target: object, key: string, descriptor: PropertyDescriptor): void {\n    console.log(`apply ${name} to ${key}`);\n  };\n}\n\nclass Demo {\n  @tag(\"A\")\n  @tag(\"B\")\n  run(): void {}\n}\n\nconsole.log(\"class defined\");\nnew Demo().run();",
+   "output": "evaluate A\nevaluate B\napply B to run\napply A to run\nclass defined"
+  }
+ ],
+ "tryit": {
+  "title": "Validate a product with decorators",
+  "intro": "This program uses a property decorator `@Required`, a parameter decorator `@Positive` and a method decorator `@Validate` on a `Product` class. Look at the line that lists missing fields, and at the error message for a bad argument. This try-it turns on `experimentalDecorators` in its tsconfig.",
+  "code": "const requiredFields = new Map<string, string[]>();\nconst positiveParams = new Map<string, number[]>();\n\nfunction Required(target: object, key: string): void {\n  const name = target.constructor.name;\n  const list = requiredFields.get(name) ?? [];\n  list.push(key);\n  requiredFields.set(name, list);\n}\n\nfunction Positive(target: object, key: string | symbol, index: number): void {\n  const id = `${target.constructor.name}.${String(key)}`;\n  const list = positiveParams.get(id) ?? [];\n  list.push(index);\n  positiveParams.set(id, list);\n}\n\nfunction Validate(target: object, key: string, descriptor: PropertyDescriptor): void {\n  const original = descriptor.value as (this: unknown, ...args: number[]) => unknown;\n  const id = `${target.constructor.name}.${key}`;\n  descriptor.value = function (this: unknown, ...args: number[]) {\n    for (const index of positiveParams.get(id) ?? []) {\n      if (!(args[index] > 0)) {\n        throw new Error(`Argument ${index} of ${key} must be positive`);\n      }\n    }\n    return original.apply(this, args);\n  };\n}\n\nfunction missingFields(obj: object): string[] {\n  const fields = requiredFields.get(obj.constructor.name) ?? [];\n  return fields.filter((f) => Reflect.get(obj, f) === \"\");\n}\n\nclass Product {\n  @Required title = \"\";\n  @Required category = \"\";\n  price = 0;\n\n  @Validate\n  discount(@Positive percent: number, @Positive base: number): number {\n    return base - (base * percent) / 100;\n  }\n}\n\nconst p = new Product();\np.title = \"Notebook\";\nconsole.log(\"Missing:\", missingFields(p).join(\", \"));\nconsole.log(p.discount(10, 200));\ntry {\n  p.discount(-5, 200);\n} catch (e) {\n  console.log((e as Error).message);\n}",
+  "tsconfig": {
+   "experimentalDecorators": true
+  },
+  "expect": "Argument 0 of discount must be positive",
+  "try_next": [
+   {
+    "text": "Fill in the missing category before checking, and show `none` when nothing is missing. The first line will now print `Missing: none`.",
+    "pane": "code",
+    "code": "const requiredFields = new Map<string, string[]>();\nconst positiveParams = new Map<string, number[]>();\n\nfunction Required(target: object, key: string): void {\n  const name = target.constructor.name;\n  const list = requiredFields.get(name) ?? [];\n  list.push(key);\n  requiredFields.set(name, list);\n}\n\nfunction Positive(target: object, key: string | symbol, index: number): void {\n  const id = `${target.constructor.name}.${String(key)}`;\n  const list = positiveParams.get(id) ?? [];\n  list.push(index);\n  positiveParams.set(id, list);\n}\n\nfunction Validate(target: object, key: string, descriptor: PropertyDescriptor): void {\n  const original = descriptor.value as (this: unknown, ...args: number[]) => unknown;\n  const id = `${target.constructor.name}.${key}`;\n  descriptor.value = function (this: unknown, ...args: number[]) {\n    for (const index of positiveParams.get(id) ?? []) {\n      if (!(args[index] > 0)) {\n        throw new Error(`Argument ${index} of ${key} must be positive`);\n      }\n    }\n    return original.apply(this, args);\n  };\n}\n\nfunction missingFields(obj: object): string[] {\n  const fields = requiredFields.get(obj.constructor.name) ?? [];\n  return fields.filter((f) => Reflect.get(obj, f) === \"\");\n}\n\nclass Product {\n  @Required title = \"\";\n  @Required category = \"\";\n  price = 0;\n\n  @Validate\n  discount(@Positive percent: number, @Positive base: number): number {\n    return base - (base * percent) / 100;\n  }\n}\n\nconst p = new Product();\np.title = \"Notebook\";\np.category = \"Stationery\";\nconsole.log(\"Missing:\", missingFields(p).join(\", \") || \"none\");\nconsole.log(p.discount(10, 200));\ntry {\n  p.discount(-5, 200);\n} catch (e) {\n  console.log((e as Error).message);\n}",
+    "expect": "Missing: none"
+   },
+   {
+    "text": "Change the first discount call to `p.discount(10, 0)`. The second parameter has `@Positive`, so the program throws and the catch block prints a message about argument 1.",
+    "pane": "code",
+    "code": "const requiredFields = new Map<string, string[]>();\nconst positiveParams = new Map<string, number[]>();\n\nfunction Required(target: object, key: string): void {\n  const name = target.constructor.name;\n  const list = requiredFields.get(name) ?? [];\n  list.push(key);\n  requiredFields.set(name, list);\n}\n\nfunction Positive(target: object, key: string | symbol, index: number): void {\n  const id = `${target.constructor.name}.${String(key)}`;\n  const list = positiveParams.get(id) ?? [];\n  list.push(index);\n  positiveParams.set(id, list);\n}\n\nfunction Validate(target: object, key: string, descriptor: PropertyDescriptor): void {\n  const original = descriptor.value as (this: unknown, ...args: number[]) => unknown;\n  const id = `${target.constructor.name}.${key}`;\n  descriptor.value = function (this: unknown, ...args: number[]) {\n    for (const index of positiveParams.get(id) ?? []) {\n      if (!(args[index] > 0)) {\n        throw new Error(`Argument ${index} of ${key} must be positive`);\n      }\n    }\n    return original.apply(this, args);\n  };\n}\n\nfunction missingFields(obj: object): string[] {\n  const fields = requiredFields.get(obj.constructor.name) ?? [];\n  return fields.filter((f) => Reflect.get(obj, f) === \"\");\n}\n\nclass Product {\n  @Required title = \"\";\n  @Required category = \"\";\n  price = 0;\n\n  @Validate\n  discount(@Positive percent: number, @Positive base: number): number {\n    return base - (base * percent) / 100;\n  }\n}\n\nconst p = new Product();\np.title = \"Notebook\";\nconsole.log(\"Missing:\", missingFields(p).join(\", \"));\ntry {\n  console.log(p.discount(10, 0));\n} catch (e) {\n  console.log((e as Error).message);\n}",
+    "expect": "Argument 1 of discount must be positive"
+   },
+   {
+    "text": "Add a third required property, `@Required email = \"\";`, to `Product`. The decorators run in declaration order, so the first line now lists `category, email`.",
+    "pane": "code",
+    "code": "const requiredFields = new Map<string, string[]>();\nconst positiveParams = new Map<string, number[]>();\n\nfunction Required(target: object, key: string): void {\n  const name = target.constructor.name;\n  const list = requiredFields.get(name) ?? [];\n  list.push(key);\n  requiredFields.set(name, list);\n}\n\nfunction Positive(target: object, key: string | symbol, index: number): void {\n  const id = `${target.constructor.name}.${String(key)}`;\n  const list = positiveParams.get(id) ?? [];\n  list.push(index);\n  positiveParams.set(id, list);\n}\n\nfunction Validate(target: object, key: string, descriptor: PropertyDescriptor): void {\n  const original = descriptor.value as (this: unknown, ...args: number[]) => unknown;\n  const id = `${target.constructor.name}.${key}`;\n  descriptor.value = function (this: unknown, ...args: number[]) {\n    for (const index of positiveParams.get(id) ?? []) {\n      if (!(args[index] > 0)) {\n        throw new Error(`Argument ${index} of ${key} must be positive`);\n      }\n    }\n    return original.apply(this, args);\n  };\n}\n\nfunction missingFields(obj: object): string[] {\n  const fields = requiredFields.get(obj.constructor.name) ?? [];\n  return fields.filter((f) => Reflect.get(obj, f) === \"\");\n}\n\nclass Product {\n  @Required title = \"\";\n  @Required category = \"\";\n  @Required email = \"\";\n  price = 0;\n\n  @Validate\n  discount(@Positive percent: number, @Positive base: number): number {\n    return base - (base * percent) / 100;\n  }\n}\n\nconst p = new Product();\np.title = \"Notebook\";\nconsole.log(\"Missing:\", missingFields(p).join(\", \"));\nconsole.log(p.discount(10, 200));\ntry {\n  p.discount(-5, 200);\n} catch (e) {\n  console.log((e as Error).message);\n}",
+    "expect": "Missing: category, email"
+   }
+  ]
+ }
+}

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 26 Day 3 — BigQuery Hands-on | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 26 — GCP for Data Engineers</a><span class="sep">›</span><span class="current">Day 3</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-03" data-phase="cde-gcp" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 3 of 11</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 3 — BigQuery Hands-on</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Datasets, loading and querying, external tables, slots and on-demand pricing, the bq CLI and Python client</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline drops a folder of Parquet files into Cloud Storage every night. This lesson shows you how to load those files into BigQuery, query them efficiently, and avoid surprise bills.</p><p class="wl-bigidea"><strong>Big idea:</strong> BigQuery separates storage from compute, so how you write queries directly controls what you pay.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🗂️</span><div class="obj-text"><strong>Create datasets and tables in correct location</strong>Location must match your data sources or cross-region queries will fail.</div></div>
+<div class="obj-item"><span class="obj-icon">📥</span><div class="obj-text"><strong>Load GCS files and query them efficiently</strong>Batch load jobs are free; selecting only needed columns keeps query costs low.</div></div>
+<div class="obj-item"><span class="obj-icon">🔗</span><div class="obj-text"><strong>Query external and BigLake tables over GCS</strong>External tables let you query raw lake files without copying data into BigQuery storage.</div></div>
+<div class="obj-item"><span class="obj-icon">💻</span><div class="obj-text"><strong>Use the bq CLI and Python client</strong>Both tools let you automate loads, run queries, and inspect job cost metadata.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🏗️ BigQuery three-level hierarchy</div>
+<p>BigQuery organises every resource as project.dataset.table — three nested levels that control location, billing, and access.</p>
+<ul class="wl-points"><li><strong>Project</strong> is the top-level organisational container for resources. A separate <em>Billing Account</em> is linked to the project to control costs.</li><li><strong>Dataset</strong> fixes the geographic region (e.g. <code>europe-west2</code>), sets default table expiration, and is the main access-control unit.</li><li><strong>Table</strong> lives inside a dataset and holds the actual rows and columns.</li><li><strong>Location is permanent</strong> — you cannot move a dataset to a different region after creation, so choose carefully.</li><li><strong>Serverless</strong> means you send a query and BigQuery allocates compute automatically; no servers to provision or manage.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a project as a company account, a dataset as a labelled filing cabinet inside it, and a table as a folder of documents inside the cabinet. The analogy stops working because real filing cabinets cannot enforce row-level security or expire automatically.</div></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Datasets in different locations cannot be joined in a single query. Always align your dataset location with the Cloud Storage bucket that feeds it.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📦 Columnar storage and billing</div>
+<p>BigQuery stores each column as a separate file on disk, so queries that touch only a few columns skip the rest entirely.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Good: read only the columns you need
+SELECT column_a, column_b
+FROM project.dataset.table_name
+WHERE filter_column = 'value';
+
+-- Bad: forces BigQuery to read every column
+SELECT *
+FROM project.dataset.table_name;</pre></div>
+<ul class="wl-points"><li><strong>Columnar format</strong> means only the columns referenced in your query are read from disk.</li><li><strong><code>SELECT *</code> is expensive</strong> because it forces BigQuery to read every column in the table.</li><li><strong><code>LIMIT</code> does not reduce scan cost</strong> — BigQuery scans full column data before applying the row limit.</li><li><strong>Storage and compute are billed separately</strong> — bytes stored per month, and bytes scanned per query (on-demand).</li><li><strong>Always select only the columns you need</strong> to minimise bytes scanned and query cost.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Adding <code>LIMIT 10</code> to a query does not reduce the bytes scanned or the cost. BigQuery scans the full column data first, then applies the limit.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📥 Loading data: batch vs streaming</div>
+<p>You can load data into BigQuery either as batch files from Cloud Storage or as a real-time stream via the Storage Write API.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Batch load from Cloud Storage using the CLI
+bq load \
+  --source_format=FILE_FORMAT \
+  project:dataset.table_name \
+  gs://bucket_name/file_path \
+  schema_file_or_autodetect</pre></div>
+<ul class="wl-points"><li><strong>Batch load jobs</strong> read files from Cloud Storage (CSV, JSON, Avro, Parquet, ORC) and are <em>free</em> to run.</li><li><strong>Streaming via the Storage Write API</strong> sends rows in near-real time. The default stream has no per-byte ingestion fee; only the legacy <code>tabledata.insertAll</code> API charges per byte.</li><li><strong>Parquet and Avro</strong> are the safest batch formats because they carry the schema inside the file, reducing type-mismatch errors.</li><li><strong>CSV and JSON</strong> require you to declare or detect the schema separately.</li><li><strong><code>bq load</code></strong> (CLI) and <strong><code>LOAD DATA</code></strong> (SQL) are the two commands for batch loading.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Method</th><th>Cost</th><th>Best for</th><th>Example command</th></tr><tr><td>Batch load job</td><td>Free (pay storage only)</td><td>Nightly or large-volume loads</td><td><code>bq load</code> or <code>LOAD DATA</code></td></tr><tr><td>Storage Write API (streaming)</td><td>Per-byte charge</td><td>Pipelines that cannot wait for a batch window</td><td>Storage Write API client library</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not use the Streaming API for nightly bulk loads. Load jobs are free and more reliable for large volumes.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔗 External tables and BigLake</div>
+<p>An external table points to files in Cloud Storage instead of copying them in, letting you query lake data without duplicating storage.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Create an external table pointing to Cloud Storage files
+CREATE EXTERNAL TABLE project.dataset.table_name
+OPTIONS (
+  format = 'file_format',        -- e.g. PARQUET, CSV
+  uris = ['gs://bucket_name/file_path']
+);</pre></div>
+<ul class="wl-points"><li><strong>External table</strong> is a BigQuery table definition that reads files from Cloud Storage on the fly — no data is copied.</li><li><strong>BigLake table</strong> extends external tables with fine-grained row- and column-level security policies.</li><li><strong>BigLake caching</strong> speeds up repeated queries on the same external files.</li><li><strong>BigLake supports open formats</strong> such as Apache Iceberg, letting other engines like Spark read the same files.</li><li><strong>Use native BigQuery tables</strong> when query performance and reliability matter most — native storage is faster and more predictable than reading raw GCS files each time.</li><li><strong>Use external or BigLake tables</strong> when data lives in your lake and you do not want to pay for a second copy.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Table type</th><th>Data location</th><th>Best for</th></tr><tr><td>Native BigQuery table</td><td>Managed BigQuery storage</td><td>High-performance, reliable production queries</td></tr><tr><td>External table</td><td>Cloud Storage files</td><td>Exploring raw lake data without duplicating it</td></tr><tr><td>BigLake table</td><td>Cloud Storage files</td><td>Lake data needing row/column security or Iceberg support</td></tr></table></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💰 Pricing models and dry runs</div>
+<p>BigQuery offers two compute pricing models — on-demand per terabyte scanned, or capacity-based reserved slots — plus a free dry-run to estimate cost before running.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">bash · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Dry run on the CLI: validates SQL and reports bytes scanned, no charge
+bq query \
+  --dry_run \
+  --use_legacy_sql=false \
+  'SELECT column_a FROM project.dataset.table_name WHERE filter_column = value'</pre></div>
+<ul class="wl-points"><li><strong>On-demand pricing</strong> charges per terabyte of data scanned; no upfront commitment, good for unpredictable or low-volume workloads.</li><li><strong>Capacity (Editions) pricing</strong> reserves a number of slots — one slot is one unit of query processing power — and charges per slot-hour.</li><li><strong>Slots</strong> suit large, predictable workloads where you want cost certainty regardless of bytes scanned.</li><li><strong>Dry run</strong> validates SQL and reports bytes the query <em>would</em> scan without running it or charging anything.</li><li><strong>Python client dry run</strong> is set with <code>job_config.dry_run = True</code> before submitting the query job.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Model</th><th>You pay for</th><th>Best for</th></tr><tr><td>On-demand</td><td>Bytes scanned per query (per TB)</td><td>Unpredictable or low-volume workloads</td></tr><tr><td>Capacity (Editions)</td><td>Slot-hours reserved</td><td>Large, predictable workloads needing cost certainty</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Always dry-run unfamiliar queries on large tables before executing them. A single accidental <code>SELECT *</code> on a multi-terabyte table can cost more than a day's budget.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Dataset</dt><dd>A named container inside a GCP project that holds tables, fixes the data location, and is the main access-control boundary.</dd><dt>Columnar storage</dt><dd>A format where each column is stored separately, so queries that touch few columns read far less data.</dd><dt>Load job</dt><dd>A free BigQuery operation that reads files from Cloud Storage and writes them into a native table.</dd><dt>External table</dt><dd>A BigQuery table that queries files stored in Cloud Storage directly, without copying the data in.</dd><dt>BigLake table</dt><dd>An external table with added row/column security, caching, and support for open formats like Iceberg.</dd><dt>Slot</dt><dd>One unit of BigQuery query-processing capacity; reserved in advance under the capacity pricing model.</dd><dt>Dry run</dt><dd>A query execution mode that validates SQL and reports bytes that would be scanned, without running the query or charging you.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgf45204t dgf45204d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgf45204t">BigQuery load and query flow</title><desc id="dgf45204d">Files move from Cloud Storage into native columnar storage for free; queries then pay only for the columns they touch.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">GCS bucket</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">*.parquet files in</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">lake</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">bq load / SQL</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">Free batch load job</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">BQ table</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Columnar, billed by</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">GB</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Query result</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Billed by bytes</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">scanned</text></g></svg><figcaption><strong>BigQuery load and query flow.</strong> Files move from Cloud Storage into native columnar storage for free; queries then pay only for the columns they touch.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Load and query flow</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">gs://acme-lake-staged/orders/*.parquet
+        │ bq load / LOAD DATA (free)
+        ▼
+acme-data-dev.staging.orders  (columnar storage)
+        │ SELECT store_id, SUM(amount) ...  → bytes scanned = only referenced columns
+        ▼
+ query job  ──► slots (on-demand pool or reservation) ──► results / destination table</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does adding LIMIT 10 to a BigQuery query not reduce the bytes scanned or the cost?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>BigQuery uses columnar storage and scans entire column segments before applying row filters or limits. The LIMIT clause cuts the rows returned to you, but the full column data has already been read from storage and billed.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This shell script shows the three most common bq CLI operations a data engineer runs daily: creating a dataset in a specific location, loading a Parquet file from GCS, and dry-running a query to check cost before executing it.</p><ol class="wl-steps"><li>The first command creates a dataset called &lt;code&gt;staging&lt;/code&gt; inside the project &lt;code&gt;acme-data-dev&lt;/code&gt;, pinned to the &lt;code&gt;europe-west2&lt;/code&gt; region.</li><li>The second command loads all Parquet files from a date-partitioned GCS path into the &lt;code&gt;staging.orders&lt;/code&gt; table; the &lt;code&gt;--source_format=PARQUET&lt;/code&gt; flag tells BigQuery to infer the schema from the file.</li><li>The third command runs a dry run on a GROUP BY query, which prints the bytes that would be processed without executing the query or incurring any charge.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash · bq_cli.sh</span></div><pre><code>bq --location=europe-west2 mk --dataset acme-data-dev:staging
+bq load --source_format=PARQUET staging.orders \
+  "gs://acme-lake-staged/orders/dt=2026-12-27/*.parquet"
+bq query --use_legacy_sql=false --dry_run \
+  'SELECT store_id, SUM(amount) FROM staging.orders GROUP BY store_id'
+# dry run prints bytes that would be processed</code></pre></div><div class="output-block"><div class="output-label">OUTPUT</div>Query successfully validated. Assuming the tables are not modified, running this query will process 18874368 bytes of data.</div><div class="wl-why"><p><strong>Why it matters:</strong> This SQL file demonstrates three patterns that appear constantly in real BigQuery pipelines: creating an external table, flattening nested arrays with UNNEST, and deduplicating rows with a window function.</p><ol class="wl-steps"><li>&lt;code&gt;CREATE OR REPLACE EXTERNAL TABLE&lt;/code&gt; defines a table that reads JSON files from GCS on every query — no data is copied into BigQuery storage.</li><li>The &lt;code&gt;UNNEST(o.items)&lt;/code&gt; call expands each element of the &lt;code&gt;items&lt;/code&gt; array into its own row, which is how you query nested repeated fields in GoogleSQL.</li><li>The deduplication block uses &lt;code&gt;ROW_NUMBER()&lt;/code&gt; partitioned by &lt;code&gt;order_id&lt;/code&gt; to keep only the most recently updated version of each order, a common pattern for handling late-arriving updates.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · queries.sql</span></div><pre><code>CREATE OR REPLACE EXTERNAL TABLE staging.orders_raw_ext
+OPTIONS (format = 'JSON', uris = ['gs://acme-lake-raw/orders/*']);
+
+SELECT o.order_id, item.sku, item.qty
+FROM staging.orders o, UNNEST(o.items) AS item
+WHERE o.order_date = '2026-12-27';
+
+SELECT * EXCEPT(rn) FROM (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY updated_at DESC) rn
+  FROM staging.orders) WHERE rn = 1;</code></pre></div><div class="wl-why"><p><strong>Why it matters:</strong> This Python snippet shows how to run a query programmatically and then inspect the job metadata — specifically the bytes processed — which is essential for cost monitoring in automated pipelines.</p><ol class="wl-steps"><li>&lt;code&gt;bigquery.Client()&lt;/code&gt; creates an authenticated client using the environment's Application Default Credentials.</li><li>&lt;code&gt;client.query()&lt;/code&gt; submits the SQL and returns a &lt;code&gt;QueryJob&lt;/code&gt; object; calling &lt;code&gt;.result()&lt;/code&gt; blocks until the job finishes and returns an iterable of rows.</li><li>After the job completes, &lt;code&gt;job.total_bytes_processed&lt;/code&gt; exposes the actual bytes scanned, which you can log or alert on to catch unexpectedly expensive queries.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · bq_client.py</span></div><pre><code>from google.cloud import bigquery
+client = bigquery.Client()
+job = client.query("SELECT store_id, SUM(amount) revenue FROM staging.orders GROUP BY 1")
+for row in job.result():
+    print(row.store_id, row.revenue)
+print("bytes processed:", job.total_bytes_processed)</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate BigQuery columnar cost with SQLite</h3><p>This simulation uses an in-memory SQLite database to show how selecting fewer columns reduces the data scanned — the same principle that drives BigQuery on-demand pricing. Change the column list in the SELECT statements to see how the byte estimate changes.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: BigQuery columnar scanning cost
+# Uses sqlite3 to model how column selection affects bytes scanned.
+# In real BigQuery, only referenced columns are read from disk.
+
+import sqlite3
+import random
+import json
+
+random.seed(42)
+
+# --- Build an in-memory orders table ---
+conn = sqlite3.connect(":memory:")
+conn.execute("""
+    CREATE TABLE orders (
+        order_id    TEXT,
+        store_id    TEXT,
+        amount      REAL,
+        customer    TEXT,
+        notes       TEXT,
+        updated_at  TEXT
+    )
+""")
+
+stores = ["LON", "MAN", "BIR", "EDI"]
+rows = [
+    (f"ORD{i:04d}", random.choice(stores),
+     round(random.uniform(5, 500), 2),
+     f"customer_{random.randint(1,100)}",
+     "some long notes field " * 3,
+     f"2026-12-{random.randint(1,27):02d}")
+    for i in range(200)
+]
+conn.executemany("INSERT INTO orders VALUES (?,?,?,?,?,?)", rows)
+conn.commit()
+
+# --- Simulate column byte sizes (BigQuery bills per column scanned) ---
+COL_BYTES = {
+    "order_id": 8,   # short text
+    "store_id": 4,
+    "amount":   8,   # float
+    "customer": 12,
+    "notes":    66,  # wide text column
+    "updated_at": 10
+}
+ROW_COUNT = 200
+
+def estimated_bytes(columns):
+    return sum(COL_BYTES[c] * ROW_COUNT for c in columns)
+
+# --- Query 1: SELECT * (all columns) ---
+cursor = conn.execute("SELECT * FROM orders LIMIT 5")
+all_cols = [d[0] for d in cursor.description]
+print("=== SELECT * (first 5 rows) ===")
+for row in cursor:
+    print(dict(zip(all_cols, row)))
+bytes_all = estimated_bytes(all_cols)
+print(f"\nEstimated bytes scanned (SELECT *): {bytes_all:,} bytes")
+
+# --- Query 2: SELECT only needed columns ---
+cursor2 = conn.execute(
+    "SELECT store_id, SUM(amount) AS revenue FROM orders GROUP BY store_id"
+)
+print("\n=== SELECT store_id, SUM(amount) ===")
+for row in cursor2:
+    print(f"  store={row[0]}  revenue={row[1]:.2f}")
+bytes_narrow = estimated_bytes(["store_id", "amount"])
+print(f"\nEstimated bytes scanned (narrow select): {bytes_narrow:,} bytes")
+
+savings = 100 * (1 - bytes_narrow / bytes_all)
+print(f"\nColumn pruning saves ~{savings:.0f}% of data scanned.")
+print("In BigQuery on-demand pricing, fewer bytes = lower cost.")
+
+conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Remove 'notes' from COL_BYTES selections and watch the byte estimate drop sharply.</li><li>Add a third query selecting only 'order_id' and observe the minimum possible scan cost.</li><li>Double ROW_COUNT to 400 and see how estimated bytes scale linearly with table size.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Public data</div><p>Query bigquery-public-data.samples.shakespeare and check bytes processed for SELECT * versus one column.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Load</div><p>Load a Parquet file from GCS into a new table and inspect the inferred schema.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: External table</div><p>Create an external table over JSON in GCS and query it.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Nested data</div><p>Use UNNEST to flatten an array of order items.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Dataset design</div><p>Design datasets for raw, staging and marts with locations, expiration and access groups.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Pricing</div><p>Estimate monthly cost for 200 analysts running 50 queries a day at 2 GB each under on-demand pricing, and compare with a reservation.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">SELECT * on wide tables</div><p>You pay for every column scanned. Select only what you need; LIMIT does not reduce bytes scanned.</p></div><div class="card mb-12"><div class="card-title">Ignoring location</div><p>Datasets cannot be queried together across locations; choose the location up front.</p></div><div class="card mb-12"><div class="card-title">Using streaming for batch</div><p>Load jobs are free; use streaming only when latency requires it.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">On-demand BigQuery queries are billed by:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Rows returned</div><div class="quiz-opt" data-correct="true">B) Bytes scanned</div><div class="quiz-opt" data-correct="false">C) Query duration only</div><div class="quiz-opt" data-correct="false">D) Number of users</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Batch load jobs from GCS are:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) Free (storage billed)</div><div class="quiz-opt" data-correct="false">B) Billed per row</div><div class="quiz-opt" data-correct="false">C) Billed per slot-hour always</div><div class="quiz-opt" data-correct="false">D) Not supported</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Does LIMIT reduce bytes scanned on a normal table?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Yes, always</div><div class="quiz-opt" data-correct="true">B) No</div><div class="quiz-opt" data-correct="false">C) Only for JSON</div><div class="quiz-opt" data-correct="false">D) Only for views</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Which function flattens arrays?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) FLATTEN</div><div class="quiz-opt" data-correct="true">B) UNNEST</div><div class="quiz-opt" data-correct="false">C) EXPLODE</div><div class="quiz-opt" data-correct="false">D) SPLIT</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">A dry run tells you:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Query results</div><div class="quiz-opt" data-correct="true">B) Bytes the query would process</div><div class="quiz-opt" data-correct="false">C) Slot usage history</div><div class="quiz-opt" data-correct="false">D) Table owners</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: On-demand BigQuery queries are billed by:</div><div class="answer-correct">B) Bytes scanned</div><p>On-demand charges per TB scanned.</p><div class="answer-explain">On-demand BigQuery pricing charges for the volume of data read from storage, measured in bytes scanned per query — not rows returned, not time taken, and not the number of users. Option A (rows returned) is wrong because BigQuery reads full column segments regardless of how many rows come back.</div></div><div class="answer-item"><div class="answer-q">Q2: Batch load jobs from GCS are:</div><div class="answer-correct">A) Free (storage billed)</div><p>Load jobs do not incur query charges.</p><div class="answer-explain">Batch load jobs from GCS are free in BigQuery; you pay only for the storage the resulting table occupies. Option C is wrong because slot-hour billing applies to query compute under the capacity model, not to load jobs.</div></div><div class="answer-item"><div class="answer-q">Q3: Does LIMIT reduce bytes scanned on a normal table?</div><div class="answer-correct">B) No</div><p>LIMIT does not reduce scanning for non-clustered tables.</p><div class="answer-explain">LIMIT does not reduce bytes scanned on a native BigQuery table because BigQuery reads entire column segments from storage before applying any row-level filter or limit. The scan cost is determined by which columns you reference, not how many rows you return.</div></div><div class="answer-item"><div class="answer-q">Q4: Which function flattens arrays?</div><div class="answer-correct">B) UNNEST</div><p>UNNEST turns array elements into rows.</p><div class="answer-explain">UNNEST is the GoogleSQL function that expands an ARRAY column into individual rows, one per element. EXPLODE is the equivalent in Spark SQL, not BigQuery; FLATTEN and SPLIT serve different purposes and do not produce the row-per-element expansion that UNNEST does.</div></div><div class="answer-item"><div class="answer-q">Q5: A dry run tells you:</div><div class="answer-correct">B) Bytes the query would process</div><p>Dry runs validate and estimate bytes.</p><div class="answer-explain">A dry run validates the SQL syntax and reports the number of bytes the query would scan if executed, without actually running the query or charging anything. It does not return query results (option A) and does not show historical slot usage (option C).</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What makes BigQuery serverless?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>No clusters to manage; compute (slots) is allocated automatically per query and storage is managed.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>External table vs native table?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Native tables store data in BigQuery storage for best performance; external/BigLake tables query files in GCS in place, avoiding copies but with fewer optimisations.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>On-demand vs editions?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>On-demand charges per byte scanned, good for spiky usage; editions reserve slots with autoscaling for predictable cost and workload isolation.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">project.dataset.table; datasets set location and access</li><li class="obj-item">Storage and compute are billed separately</li><li class="obj-item">Load jobs are free; streaming has a cost</li><li class="obj-item">External and BigLake tables query GCS in place</li><li class="obj-item">Select only needed columns; use dry runs</li><li class="obj-item">GoogleSQL supports ARRAY, STRUCT, UNNEST and QUALIFY</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>bq mk --dataset p:ds</code></td><td>Create dataset</td></tr><tr><td><code>bq load --source_format=PARQUET</code></td><td>Load from GCS</td></tr><tr><td><code>bq query --dry_run</code></td><td>Estimate bytes</td></tr><tr><td><code>LOAD DATA INTO t FROM FILES(...)</code></td><td>SQL load</td></tr><tr><td><code>CREATE EXTERNAL TABLE</code></td><td>Query GCS in place</td></tr><tr><td><code>UNNEST(arr)</code></td><td>Array to rows</td></tr><tr><td><code>QUALIFY ROW_NUMBER() OVER(...)=1</code></td><td>Dedup</td></tr><tr><td><code>INFORMATION_SCHEMA.JOBS</code></td><td>Job history and cost</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-02.html">← Day 2</a><a class="btn btn-primary next-btn" href="day-04.html">Day 4 — BigQuery Advanced: Partitioning, Clustering &amp; Cost Controls →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "BigQuery naming hierarchy?", "a": "project.dataset.table."}, {"q": "What is a slot?", "a": "A unit of BigQuery compute."}, {"q": "Are load jobs billed?", "a": "No query charge; you pay for storage."}, {"q": "Best file formats to load?", "a": "Parquet or Avro (self-describing schema)."}, {"q": "What is BigLake?", "a": "Tables over open-format files with fine-grained security."}, {"q": "How to estimate cost?", "a": "Dry run or the query validator."}, {"q": "Does LIMIT save cost?", "a": "Not on unclustered tables."}, {"q": "Where is job history?", "a": "region-xx.INFORMATION_SCHEMA.JOBS."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/pyrunner.js?v=4"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-gcp';</script>
+</body></html>

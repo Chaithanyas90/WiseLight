@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 11 Day 6 — Streams &amp; Tasks: CDC Pipelines in Snowflake | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 11 — Snowflake</a><span class="sep">›</span><span class="current">Day 6</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-06" data-phase="cde-snowflake" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 6 of 7</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Advanced</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 6 — Streams &amp; Tasks: CDC Pipelines in Snowflake</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Change tracking with streams, scheduled and triggered tasks, task graphs and MERGE</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your source database changes every minute — rows are inserted, updated, and deleted — but your analytics tables stay stale unless something detects and applies those changes automatically. Snowflake Streams and Tasks let you build that pipeline without writing a single line of application code.</p><p class="wl-bigidea"><strong>Big idea:</strong> Streams capture every change; Tasks apply those changes on a schedule.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">📌</span><div class="obj-text"><strong>Explain what a stream offset records</strong>Understanding the offset tells you exactly which changes will appear when you query a stream.</div></div>
+<div class="obj-item"><span class="obj-icon">🔀</span><div class="obj-text"><strong>Use metadata columns to classify changes</strong>METADATA$ACTION and METADATA$ISUPDATE let your MERGE statement handle inserts, updates, and deletes correctly.</div></div>
+<div class="obj-item"><span class="obj-icon">⏱️</span><div class="obj-text"><strong>Schedule tasks with CRON and AFTER</strong>CRON schedules and AFTER dependencies let you build ordered pipelines that run without manual intervention.</div></div>
+<div class="obj-item"><span class="obj-icon">💰</span><div class="obj-text"><strong>Skip empty runs with STREAM_HAS_DATA</strong>Checking whether a stream has data before starting a warehouse avoids unnecessary credit spend.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">📖 What a Stream Records</div><p>Imagine a shared notebook where people keep scribbling changes. You want to know what was added or crossed out since you last looked, without rereading everything. That is the job of a stream in Snowflake.</p><p>A stream is a change-tracking cursor attached to a table. From the moment you create it, it records every insert, update, or delete. A data engineer cares because it lets a pipeline process only what changed instead of the whole table.</p>
+<ul class="wl-points"><li><strong>Cursor, not a copy</strong>: the stream does not hold your data. It keeps references to changes in Snowflake's micro-partition history, so it stays light.</li><li><strong>METADATA$ACTION</strong>: this metadata column says <code>INSERT</code> or <code>DELETE</code>. There is no native UPDATE action, so updates have to be expressed some other way.</li><li><strong>METADATA$ISUPDATE</strong>: this column is <code>TRUE</code> when the row is one half of an update pair (a DELETE row plus an INSERT row). It is <code>FALSE</code> for plain inserts and genuine deletes.</li><li><strong>METADATA$ROW_ID</strong>: Snowflake adds this unique identifier automatically so each changed row can be pinpointed.</li><li><strong>Append-only stream</strong>: this kind tracks inserts only. It costs less and fits tables that just keep growing, like event logs.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Hidden Column</th><th>Possible Values</th><th>Purpose</th></tr><tr><td><code>METADATA$ACTION</code></td><td><code>INSERT</code> or <code>DELETE</code></td><td>Type of change</td></tr><tr><td><code>METADATA$ISUPDATE</code></td><td><code>TRUE</code> or <code>FALSE</code></td><td>Flags update pairs</td></tr><tr><td><code>METADATA$ROW_ID</code></td><td>unique string</td><td>Identifies the changed row</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Picture a bookmark in a novel. It remembers where you stopped without photocopying a single page. A stream works like that, but the analogy has a limit: the stream points to references in the change history, and it never holds the content itself.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⏩ How the Stream Offset Advances</div><p>Think of a mail clerk who only ticks a delivery off the list once the parcel is actually signed for. Looking at the parcel is not enough. A stream's offset behaves the same way.</p><p>The offset marks how far the stream has been consumed. It moves forward only when a DML statement that reads the stream commits successfully.</p><ol class="wl-steps"><li>Run a plain <code>SELECT</code> on the stream to peek at the changes. The offset stays put.</li><li>Run a DML statement that reads the stream, such as <code>INSERT</code>, <code>MERGE</code>, or <code>UPDATE</code>.</li><li>When that statement commits, the offset moves forward.</li><li>The stream now looks empty, and new changes pile up for the next run.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- inspect changes without advancing the offset
+SELECT * FROM stream_name;
+
+-- advance the offset (offset moves only on successful commit)
+MERGE INTO target_table
+USING stream_name ON target_table.id = stream_name.id
+WHEN MATCHED THEN UPDATE SET ...
+WHEN NOT MATCHED THEN INSERT ...;</pre></div>
+<ul class="wl-points"><li><strong>SELECT alone</strong>: a plain <code>SELECT</code> never moves the offset, so you can look as often as you like and the rows stay visible.</li><li><strong>DML commit required</strong>: only a committed <code>INSERT</code>, <code>MERGE</code>, or <code>UPDATE</code> that uses the stream consumes it.</li><li><strong>After commit</strong>: the stream appears empty. Anything that changes afterwards waits there for the next run.</li><li><strong>Stale streams</strong>: if nobody consumes a stream within the table's data retention period, it goes stale. You then have to recreate it.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Don't count on <code>SELECT</code> to consume a stream. Only a committed DML statement advances the offset. If you forget, the same changes get processed again and again.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Updates Appear as Two Rows</div><p>Suppose you fix a typo on a form. A strict clerk might say, "Cross out the old line, write the new one." That is how Snowflake reports an update in a stream.</p><p>One updated row shows up as two rows: a DELETE row holding the old values and an INSERT row holding the new values. Both carry METADATA$ISUPDATE = TRUE. A data engineer must handle this carefully, or a simple edit can look like a deletion.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- filter out the DELETE half of update pairs before MERGE
+SELECT *
+FROM stream_name
+WHERE NOT (METADATA$ACTION = 'DELETE' AND METADATA$ISUPDATE);
+-- keeps: INSERT half of updates (new values)
+-- keeps: genuine deletes (METADATA$ISUPDATE = FALSE)</pre></div>
+<ul class="wl-points"><li><strong>Two-row pattern</strong>: each update gives you one <code>DELETE</code> row with the old values and one <code>INSERT</code> row with the new values.</li><li><strong>Both rows flagged</strong>: <code>METADATA$ISUPDATE = TRUE</code> appears on both halves of the pair, which is how you recognise them as belonging together.</li><li><strong>Genuine deletes</strong>: a real delete has <code>METADATA$ACTION = 'DELETE'</code> and <code>METADATA$ISUPDATE = FALSE</code>. Always read both columns together.</li><li><strong>MERGE safety</strong>: before merging, drop the DELETE half of update pairs. Otherwise you may remove rows from the target that should stay.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Scenario</th><th>METADATA$ACTION</th><th>METADATA$ISUPDATE</th></tr><tr><td>New row inserted</td><td><code>INSERT</code></td><td><code>FALSE</code></td></tr><tr><td>Update — old values</td><td><code>DELETE</code></td><td><code>TRUE</code></td></tr><tr><td>Update — new values</td><td><code>INSERT</code></td><td><code>TRUE</code></td></tr><tr><td>Row deleted</td><td><code>DELETE</code></td><td><code>FALSE</code></td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you treat the DELETE row of an update pair as a real delete, rows quietly vanish from your target table. Filter with <code>NOT (METADATA$ACTION = 'DELETE' AND METADATA$ISUPDATE)</code> before your MERGE.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Tasks: Scheduling SQL Automatically</div><p>Think of an alarm clock that, when it rings, does one chore for you. A Snowflake task is like that. It runs exactly one SQL statement or stored procedure on a schedule you set.</p><p>You can set the schedule as a CRON expression or as a fixed interval. This lets a data engineer automate pipeline steps without anyone clicking run.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE OR REPLACE TASK task_name
+  WAREHOUSE = warehouse_name          -- or SERVERLESS
+  SCHEDULE = 'USING CRON 0 * * * * UTC'  -- every hour on the hour
+  -- SCHEDULE = '5 MINUTE'            -- fixed interval alternative
+AS
+  sql_statement_or_stored_procedure_call;
+
+-- tasks start suspended; resume child tasks first, then root
+ALTER TASK child_task RESUME;
+ALTER TASK root_task  RESUME;</pre></div>
+<ul class="wl-points"><li><strong>CRON expression</strong>: a value like <code>'USING CRON 0 * * * * UTC'</code> means every hour on the hour.</li><li><strong>Fixed interval</strong>: a value like <code>'5 MINUTE'</code> runs the task every five minutes.</li><li><strong>Task graph (DAG)</strong>: link tasks with <code>AFTER parent_task</code> and you get a directed acyclic graph. A child task runs only once its parent succeeds.</li><li><strong>Suspended by default</strong>: every new task starts suspended. Nothing runs until you call <code>ALTER TASK ... RESUME</code>.</li><li><strong>Resume order</strong>: wake the child tasks first and the root task last, which avoids errors.</li><li><strong>Compute options</strong>: a task can use a named virtual warehouse, or Snowflake's serverless compute, which sizes itself automatically.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you resume the root task before its children are ready, the graph can hit execution errors. Resume the children first and the root last.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🏗️ Combining Streams and Tasks for CDC</div><p>Picture a mailroom that, instead of re-sorting the whole warehouse each day, only handles the new envelopes. That idea is Change Data Capture (CDC): detect and apply only the rows that changed.</p><p>In Snowflake, streams collect the changes and tasks apply them on a schedule. Together they form a simple, cost-aware pipeline.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE OR REPLACE TASK cdc_task
+  WAREHOUSE = warehouse_name
+  SCHEDULE  = '5 MINUTE'
+  WHEN SYSTEM$STREAM_HAS_DATA('stream_name')  -- skip run if stream is empty
+AS
+  MERGE INTO analytics_table
+  USING (
+    SELECT * FROM stream_name
+    WHERE NOT (METADATA$ACTION = 'DELETE' AND METADATA$ISUPDATE)
+  ) AS changes
+  ON analytics_table.id = changes.id
+  WHEN MATCHED AND changes.METADATA$ACTION = 'DELETE'
+    THEN DELETE
+  WHEN MATCHED
+    THEN UPDATE SET ...
+  WHEN NOT MATCHED
+    THEN INSERT ...;</pre></div>
+<ul class="wl-points"><li><strong>Standard CDC pattern</strong>: a stream sits on a raw table and gathers changes. A task then merges those changes into an analytics table.</li><li><strong>SYSTEM$STREAM_HAS_DATA</strong>: if the stream is empty, the task skips the run entirely. No warehouse starts and no credits are spent.</li><li><strong>Fine-grained control</strong>: pick streams and tasks when deletes must go somewhere different from inserts, or when downstream tasks should fire after a successful merge.</li><li><strong>Dynamic tables</strong>: a simpler, declarative option. You write a query and set a <code>TARGET_LAG</code>, and Snowflake handles the refresh for you.</li><li><strong>When to choose each</strong>: dynamic tables suit straightforward transformations. Streams and tasks suit complex routing or conditional logic.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Approach</th><th>You Define</th><th>Best For</th></tr><tr><td>Streams + Tasks</td><td>Stream, task schedule, MERGE logic</td><td>Complex CDC, conditional routing, multi-step DAGs</td></tr><tr><td>Dynamic Tables</td><td>Query + <code>TARGET_LAG</code></td><td>Straightforward incremental transformations</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Put <code>WHEN SYSTEM$STREAM_HAS_DATA('stream_name')</code> on every CDC task. It is the easiest way to stop paying for runs that have nothing to do.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Stream</dt><dd>A change-tracking cursor on a table that records inserted, updated, and deleted rows since its last offset.</dd><dt>Offset</dt><dd>The position in the change history up to which a stream has been consumed; advances only on committed DML.</dd><dt>METADATA$ACTION</dt><dd>A stream column showing whether a change row represents an INSERT or a DELETE.</dd><dt>METADATA$ISUPDATE</dt><dd>A stream column that is TRUE when the row is part of an update pair, not a standalone insert or delete.</dd><dt>Task</dt><dd>A Snowflake object that runs one SQL statement or procedure on a CRON schedule or after a parent task.</dd><dt>Task graph (DAG)</dt><dd>A set of tasks linked by AFTER dependencies, forming an ordered pipeline where each step runs after the previous one succeeds.</dd><dt>SYSTEM$STREAM_HAS_DATA</dt><dd>A function used in a task's WHEN clause that returns FALSE when the stream is empty, preventing a wasteful warehouse start.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg2bf4bbt dg2bf4bbd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg2bf4bbt">CDC Pipeline: Stream to Target</title><desc id="dg2bf4bbd">Changes flow from the raw orders table through a stream into a scheduled merge task, which then triggers a downstream aggregation task.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">RAW.ORDERS</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Source table</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">(inserts/updates/deletes)</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">ORDERS_STREAM</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Captures changes</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">since offset</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">MERGE_ORDERS</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Task: MERGE into</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">DIM_ORDERS</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">DAILY_SALES</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Child task:</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">aggregation output</text></g></svg><figcaption><strong>CDC Pipeline: Stream to Target.</strong> Changes flow from the raw orders table through a stream into a scheduled merge task, which then triggers a downstream aggregation task.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">CDC pipeline</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">RAW.ORDERS  ──(stream ORDERS_STREAM: changes since last offset)──┐
+                                                                  ▼
+ TASK MERGE_ORDERS  (every 5 min, WHEN SYSTEM$STREAM_HAS_DATA)
+      MERGE INTO ANALYTICS.DIM_ORDERS ... USING ORDERS_STREAM
+                                                                  │ AFTER
+                                                                  ▼
+ TASK REFRESH_DAILY_SALES  →  ANALYTICS.DAILY_SALES</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">You run a plain SELECT on a stream and see 50 change rows. Does the stream offset move? What must happen for it to move?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>No, a plain SELECT does not move the offset. The offset only advances when the stream is read inside a DML statement — such as a MERGE or INSERT — that commits successfully.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This example builds a complete CDC pipeline: a stream on the raw orders table, a merge task that consumes it, and a child task that refreshes a daily summary. It shows how all three objects work together and how to resume them in the correct order.</p><ol class="wl-steps"><li>CREATE STREAM creates a change cursor on RAW.SALES.ORDERS; it starts recording all changes from this moment forward.</li><li>The MERGE task uses WHEN SYSTEM$STREAM_HAS_DATA to skip the run entirely if no changes exist, saving warehouse credits.</li><li>The USING clause filters out the DELETE half of update pairs so that updates do not accidentally delete target rows.</li><li>REFRESH_DAILY_SALES is declared with AFTER MERGE_ORDERS, making it a child task; child tasks are resumed before the root task.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · cdc.sql</span></div><pre><code>CREATE STREAM RAW.SALES.ORDERS_STREAM ON TABLE RAW.SALES.ORDERS;
+
+CREATE TASK ANALYTICS.MERGE_ORDERS
+  WAREHOUSE = ELT_WH
+  SCHEDULE = '5 MINUTE'
+  WHEN SYSTEM$STREAM_HAS_DATA('RAW.SALES.ORDERS_STREAM')
+AS
+MERGE INTO ANALYTICS.DIM_ORDERS t
+USING (SELECT * FROM RAW.SALES.ORDERS_STREAM
+       WHERE NOT (METADATA$ACTION = 'DELETE' AND METADATA$ISUPDATE)) s
+ON t.order_id = s.order_id
+WHEN MATCHED AND s.METADATA$ACTION = 'DELETE' THEN DELETE
+WHEN MATCHED THEN UPDATE SET t.status = s.status, t.amount = s.amount
+WHEN NOT MATCHED AND s.METADATA$ACTION = 'INSERT' THEN
+  INSERT (order_id, status, amount) VALUES (s.order_id, s.status, s.amount);
+
+CREATE TASK ANALYTICS.REFRESH_DAILY_SALES WAREHOUSE = ELT_WH AFTER ANALYTICS.MERGE_ORDERS
+AS INSERT OVERWRITE INTO ANALYTICS.DAILY_SALES
+   SELECT DATE(created_at), SUM(amount) FROM ANALYTICS.DIM_ORDERS GROUP BY 1;
+
+ALTER TASK ANALYTICS.REFRESH_DAILY_SALES RESUME;   -- resume children first
+ALTER TASK ANALYTICS.MERGE_ORDERS RESUME;</code></pre></div><p>An update appears in a stream as a DELETE plus an INSERT, both with METADATA$ISUPDATE = TRUE; the filter keeps only the new version.</p><div class="wl-why"><p><strong>Why it matters:</strong> This query retrieves the recent execution history of all tasks so you can confirm they ran, check for errors, and measure how long each run took.</p><ol class="wl-steps"><li>INFORMATION_SCHEMA.TASK_HISTORY is a table function that returns metadata about recent task executions.</li><li>The RESULT_LIMIT parameter caps the number of rows returned; ordering by scheduled_time DESC shows the most recent runs first.</li><li>The state column shows values such as SUCCEEDED, FAILED, or SKIPPED — SKIPPED means STREAM_HAS_DATA returned FALSE.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · task_history.sql</span></div><pre><code>SELECT name, state, scheduled_time, completed_time, error_message
+FROM TABLE(INFORMATION_SCHEMA.TASK_HISTORY(RESULT_LIMIT =&gt; 20))
+ORDER BY scheduled_time DESC;</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate CDC Streams and MERGE in SQLite</h3><p>This console uses standard SQLite SQL to show the same idea as Snowflake Streams and Tasks: capture row-level changes, filter the update-pair noise, then upsert or delete into a target table. Try changing the stream rows to add a new order or cancel an existing one.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE dim_orders (
+  order_id INTEGER PRIMARY KEY,
+  status   TEXT,
+  amount   REAL
+);
+
+INSERT INTO dim_orders VALUES
+  (1, 'pending',  99.00),
+  (2, 'pending', 150.00),
+  (3, 'shipped', 220.00);
+
+-- Simulated stream: holds changes since the last offset advance.
+-- meta_action : 'INSERT' or 'DELETE'
+-- meta_isupdate: 1 = this row is one half of an UPDATE pair
+CREATE TABLE orders_stream (
+  order_id      INTEGER,
+  status        TEXT,
+  amount        REAL,
+  meta_action   TEXT,
+  meta_isupdate INTEGER
+);
+
+INSERT INTO orders_stream VALUES
+  (2, 'pending', 150.00, 'DELETE', 1),
+  (2, 'shipped', 150.00, 'INSERT', 1),
+  (4, 'pending', 310.00, 'INSERT', 0),
+  (3, 'shipped', 220.00, 'DELETE', 0);" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- 1. Inspect the raw stream before any processing
+SELECT *
+FROM orders_stream;
+
+-- 2. Filter out the DELETE half of update pairs, just like Snowflake MERGE USING
+SELECT *
+FROM orders_stream
+WHERE NOT (meta_action = 'DELETE' AND meta_isupdate = 1);
+
+-- 3. Apply genuine deletes from the stream to the target table
+DELETE FROM dim_orders
+WHERE order_id IN (
+  SELECT order_id
+  FROM orders_stream
+  WHERE meta_action = 'DELETE'
+    AND meta_isupdate = 0
+);
+
+-- 4. Upsert INSERT rows (new orders and the new half of updates)
+INSERT OR REPLACE INTO dim_orders (order_id, status, amount)
+SELECT order_id, status, amount
+FROM orders_stream
+WHERE meta_action = 'INSERT';
+
+-- 5. Inspect dim_orders after the CDC apply — order 2 updated, 3 deleted, 4 added
+SELECT *
+FROM dim_orders
+ORDER BY order_id;
+
+-- 6. Simulate offset advance: clear the stream so the next task run sees only new changes
+DELETE FROM orders_stream;
+SELECT COUNT(*) AS rows_remaining_in_stream
+FROM orders_stream;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a row to orders_stream that cancels order 4 (meta_action = 'DELETE', meta_isupdate = 0) and re-run the delete step</li><li>Create a view called stream_clean that always filters out update-pair DELETE rows, then SELECT from it</li><li>Insert two more orders into orders_stream as an UPDATE pair and verify INSERT OR REPLACE updates the existing row correctly</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Stream basics</div><p>Create a stream on a table, insert, update and delete rows, and query the stream to see the metadata columns.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Offset behaviour</div><p>Run a SELECT on the stream (offset does not move), then consume it in an INSERT and query again.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Task graph</div><p>Build a root task and two child tasks, resume them, and view the graph in Snowsight.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Dynamic table</div><p>Rewrite the daily sales task as a dynamic table with TARGET_LAG = '10 minutes'.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: SCD Type 2</div><p>Implement a Type 2 customer dimension using a stream and a task, with valid_from, valid_to and is_current columns.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Compare approaches</div><p>Compare streams + tasks with dynamic tables for a five-step transformation chain: control, cost, latency and operations.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Forgetting to resume tasks</div><p>Tasks are created suspended. Resume child tasks before the root.</p></div><div class="card mb-12"><div class="card-title">Stale streams</div><p>If a stream is not consumed within the retention period it becomes stale and must be recreated.</p></div><div class="card mb-12"><div class="card-title">Ignoring the update pair</div><p>Updates produce DELETE + INSERT rows; MERGE logic must handle METADATA$ISUPDATE.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">A stream returns:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) All rows in the table</div><div class="quiz-opt" data-correct="true">B) Changes since its current offset</div><div class="quiz-opt" data-correct="false">C) Query history</div><div class="quiz-opt" data-correct="false">D) Only deleted rows</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">When does a stream offset advance?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) On any SELECT</div><div class="quiz-opt" data-correct="true">B) When consumed in a committed DML statement</div><div class="quiz-opt" data-correct="false">C) Every hour</div><div class="quiz-opt" data-correct="false">D) Never</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What does WHEN SYSTEM$STREAM_HAS_DATA do in a task?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Forces a run</div><div class="quiz-opt" data-correct="true">B) Skips the run when the stream is empty</div><div class="quiz-opt" data-correct="false">C) Deletes the stream</div><div class="quiz-opt" data-correct="false">D) Resizes the warehouse</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">New tasks are created in which state?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Started</div><div class="quiz-opt" data-correct="true">B) Suspended</div><div class="quiz-opt" data-correct="false">C) Failed</div><div class="quiz-opt" data-correct="false">D) Running</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">An UPDATE appears in a standard stream as:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) One UPDATE row</div><div class="quiz-opt" data-correct="true">B) DELETE and INSERT rows with ISUPDATE = TRUE</div><div class="quiz-opt" data-correct="false">C) Nothing</div><div class="quiz-opt" data-correct="false">D) Two INSERTs</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: A stream returns:</div><div class="answer-correct">B) Changes since its current offset</div><p>Streams expose changes since the offset.</p><div class="answer-explain">A stream only exposes rows that changed after its current offset, not all rows in the table. Option A is wrong because querying a stream does not return a full table scan — it returns only the pending change entries.</div></div><div class="answer-item"><div class="answer-q">Q2: When does a stream offset advance?</div><div class="answer-correct">B) When consumed in a committed DML statement</div><p>Only committed DML that reads the stream advances it.</p><div class="answer-explain">The offset advances only when the stream is read inside a DML statement that commits successfully. A plain SELECT (option A) reads the stream without consuming it, so the offset stays in place and the same changes remain visible for the next read.</div></div><div class="answer-item"><div class="answer-q">Q3: What does WHEN SYSTEM$STREAM_HAS_DATA do in a task?</div><div class="answer-correct">B) Skips the run when the stream is empty</div><p>Empty streams skip the run, saving warehouse credits.</p><div class="answer-explain">SYSTEM$STREAM_HAS_DATA returns FALSE when there are no pending changes, causing the task to skip that scheduled run without starting a warehouse. Option A is wrong because the function does the opposite — it prevents a forced run, not triggers one.</div></div><div class="answer-item"><div class="answer-q">Q4: New tasks are created in which state?</div><div class="answer-correct">B) Suspended</div><p>You must RESUME a task before it runs.</p><div class="answer-explain">Snowflake creates every task in a suspended state to prevent accidental execution before the pipeline is fully configured. You must explicitly run ALTER TASK ... RESUME to activate it, making option B correct.</div></div><div class="answer-item"><div class="answer-q">Q5: An UPDATE appears in a standard stream as:</div><div class="answer-correct">B) DELETE and INSERT rows with ISUPDATE = TRUE</div><p>Updates show as a delete/insert pair flagged as updates.</p><div class="answer-explain">Snowflake represents an UPDATE as a DELETE row (old values) plus an INSERT row (new values), both with METADATA$ISUPDATE = TRUE. Option A is wrong because there is no native UPDATE action in a standard stream — updates are always decomposed into this DELETE-INSERT pair.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What are streams and tasks?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Streams track table changes; tasks schedule SQL. Together they implement incremental pipelines inside Snowflake.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you build a task DAG?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Create a scheduled root task and child tasks using AFTER, resume children then root, and monitor with TASK_HISTORY.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Streams/tasks vs dynamic tables?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Dynamic tables are declarative with automatic refresh and dependency handling; streams and tasks allow custom MERGE logic, procedures and side effects but need more operations work.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Streams record changes since an offset</li><li class="obj-item">Offsets move only when consumed in committed DML</li><li class="obj-item">Updates appear as DELETE + INSERT pairs</li><li class="obj-item">Tasks schedule SQL with CRON or AFTER dependencies</li><li class="obj-item">SYSTEM$STREAM_HAS_DATA avoids empty runs</li><li class="obj-item">Dynamic tables are a declarative alternative</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>CREATE STREAM s ON TABLE t</code></td><td>Track changes</td></tr><tr><td><code>APPEND_ONLY = TRUE</code></td><td>Inserts only</td></tr><tr><td><code>METADATA$ACTION / $ISUPDATE</code></td><td>Change type columns</td></tr><tr><td><code>CREATE TASK ... SCHEDULE='5 MINUTE'</code></td><td>Scheduled task</td></tr><tr><td><code>AFTER parent_task</code></td><td>Task graph dependency</td></tr><tr><td><code>ALTER TASK t RESUME</code></td><td>Enable a task</td></tr><tr><td><code>EXECUTE TASK t</code></td><td>Run now</td></tr><tr><td><code>TASK_HISTORY()</code></td><td>Run status and errors</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-05.html">← Day 5</a><a class="btn btn-primary next-btn" href="day-07.html">Day 7 — Mini Project: Incremental ELT Pipeline →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "What is a stream offset?", "a": "The point in the table version history from which changes are returned."}, {"q": "Does SELECT on a stream consume it?", "a": "No, only committed DML does."}, {"q": "Stream metadata columns?", "a": "METADATA$ACTION, METADATA$ISUPDATE, METADATA$ROW_ID."}, {"q": "How to run a task immediately?", "a": "EXECUTE TASK name."}, {"q": "Order to resume a DAG?", "a": "Children first, then the root task."}, {"q": "Serverless task?", "a": "Omit WAREHOUSE and Snowflake manages compute."}, {"q": "What is a stale stream?", "a": "One not consumed within the retention window; it must be recreated."}, {"q": "Declarative alternative?", "a": "Dynamic tables with TARGET_LAG."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/sqlrunner.js?v=2"></script>
+
+<script>window.CDE_ACTIVE_PAGE = 'cde-snowflake';</script>
+</body></html>

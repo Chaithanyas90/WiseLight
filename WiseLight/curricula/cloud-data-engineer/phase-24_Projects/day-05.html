@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 24 Day 5 — Streaming Platform — Implementation | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 24 — End-to-End Projects</a><span class="sep">›</span><span class="current">Day 5</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-05" data-phase="phase-24" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item">📅 <span>Day 5 of 18</span></div><div class="meta-item">⏱️ <span>~3 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>Project Day</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Streaming Platform — Implementation</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Kafka producers/consumers, Spark Streaming transforms, and real-time sink writes</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Project Brief</button>
+<button class="tab-btn" data-tab="visual">🎨 Architecture</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Steps</button>
+<button class="tab-btn" data-tab="assignments">📝 Stretch Goals</button>
+<button class="tab-btn" data-tab="quiz">📊 Review Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your clickstream events are arriving every millisecond, but your pipeline has no producer, no windowing logic, and no way to write results to both a dashboard cache and a durable store at the same time. This lesson shows you how to wire every piece together.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect Kafka producers, Spark Structured Streaming transforms, and dual sinks into one working real-time pipeline.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">📤</span><div class="obj-text"><strong>Build an idempotent Kafka producer for clickstream</strong>Idempotent producers prevent duplicate messages on retry, which keeps downstream counts accurate.</div></div>
+<div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Implement Spark Structured Streaming with windowing</strong>Sliding and session windows let you compute rolling metrics like active users over the last five minutes.</div></div>
+<div class="obj-item"><span class="obj-icon">💾</span><div class="obj-text"><strong>Write results to Redis and Delta Lake simultaneously</strong>The foreachBatch pattern lets one micro-batch update both a fast cache and a durable history store atomically.</div></div>
+<div class="obj-item"><span class="obj-icon">🔀</span><div class="obj-text"><strong>Handle Avro schema evolution safely</strong>Adding optional fields with defaults means old consumers keep working when the schema changes.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">📤 Building the Kafka Producer</div><p>Picture a mail room clerk who packs each letter into an envelope, writes the address on it, and drops it into the right bin. A Kafka producer does that job for your events. Your code turns each event into bytes and sends it to a named Kafka topic.</p><p>As a data engineer, you care about two things here: events for one user must stay in order, and a flaky network must not inflate your counts. The settings below handle both.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>producer = KafkaProducer(
+    bootstrap_servers='broker:9092',
+    key_serializer=lambda k: k.encode(),   # partition by user_id
+    value_serializer=lambda v: json.dumps(v).encode(),
+    enable_idempotence=True                # deduplicates retries
+)
+producer.send(topic_name, key=user_id, value=event_dict)</pre></div>
+<ul class="wl-points"><li><strong>Event fields</strong> describe one click. For clickstream data you send <code>user_id</code>, <code>page</code>, <code>timestamp</code>, and <code>event_type</code>.</li><li><strong>Partition by <code>user_id</code></strong> means you use the user as the message key. Every event from one user goes to the same partition, so their clicks stay in order.</li><li><strong>Idempotent flag</strong> gives each message a sequence number. If a retry sends the same message twice, Kafka spots the repeat and throws it away, so your counts stay right.</li><li><strong>Load-test metrics</strong> tell you if the producer holds up. At your target rate, for example 100 events/sec, watch the produce rate, the end-to-end latency, and the error count.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of idempotency as a stamped envelope. If two identical envelopes carry the same stamp number, the post office delivers only one. The analogy stops working at restarts: Kafka removes duplicate retries only within a single producer session, not across restarts.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you forget <code>enable_idempotence=True</code>, a network retry can send the same event twice. Set it whenever accurate counts matter.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔄 Spark Structured Streaming Transforms</div><p>Imagine a conveyor belt at a sorting center. Parcels arrive all day, and you grab them in small handfuls to sort. Spark Structured Streaming treats Kafka like that belt: it reads the stream as continuous micro-batches.</p><p>You transform those batches with the same SQL-style API you already know. The new parts are deciding how long to wait for late parcels and how to group events over time.</p><ol class="wl-steps"><li>Call <code>readStream</code> to read from Kafka.</li><li>Cast the raw bytes of the value to a string.</li><li>Parse the JSON with <code>from_json</code> and a schema you declare.</li><li>Add a watermark, then group the events into windows and aggregate.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df = (
+    spark.readStream
+    .format('kafka')
+    .option('kafka.bootstrap.servers', 'broker:9092')
+    .option('subscribe', topic_name)
+    .load()
+)
+parsed = df.select(
+    from_json(col('value').cast('string'), schema).alias('data')
+).select('data.*')
+
+windowed = (
+    parsed
+    .withWatermark('timestamp', '1 hour')          # drop events that arrive more than 1 hour late
+    .groupBy(window('timestamp', '5 minutes', '1 minute'))  # sliding window
+    .agg(
+        countDistinct('user_id').alias('active_users'),
+        count('*').alias('total_events')
+    )
+)</pre></div>
+<ul class="wl-points"><li><strong>Pipeline steps</strong> go in a fixed order: read with <code>readStream</code>, turn bytes into a string, then parse with <code>from_json</code> and your declared schema.</li><li><strong>Watermark</strong> is a tolerance that tells Spark how late an event can arrive. With a one-hour watermark, Spark holds state for one hour so stragglers within that time can still be counted.</li><li><strong>Sliding window</strong> means overlapping time slices. A 5-minute window with a 1-minute slide gives a fresh result every minute, so dashboards look smooth and continuous.</li><li><strong><code>flatMapGroupsWithState</code></strong> lets you keep your own state for each key across micro-batches. That is how you build session logic, grouping a user's page views until they go idle.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Concept</th><th>Setting / API</th><th>Purpose</th></tr><tr><td>Watermark</td><td><code>withWatermark('ts', '1 hour')</code></td><td>Drop events arriving more than 1 hour late</td></tr><tr><td>Sliding window</td><td><code>window('ts', '5 minutes', '1 minute')</code></td><td>Overlapping 5-min aggregation, updated every minute</td></tr><tr><td>Per-key state</td><td><code>flatMapGroupsWithState</code></td><td>Custom session logic across micro-batches</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you leave out <code>withWatermark</code>, Spark never knows when it can forget old state. It keeps everything, and memory grows without limit in long-running jobs.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">💾 Dual Sink: Redis and Delta Lake</div><p>Think of a shop that writes every sale on a whiteboard by the till for the staff, and also files a copy in the back-office cabinet. The whiteboard is quick to read, and the cabinet keeps the full history. The <code>foreachBatch</code> pattern lets one streaming job do both writes for each micro-batch.</p><p>Here the quick board is Redis and the cabinet is Delta Lake. You get a live dashboard and a durable record from a single job.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>def write_to_both(batch_df, batch_id):
+    # Fast cache — live dashboard
+    for row in batch_df.collect():
+        redis_client.set('dashboard:active_users', row['active_users'])
+
+    # Durable store — full history
+    batch_df.write.format('delta').mode('append').save(delta_path)
+
+query = (
+    windowed.writeStream
+    .foreachBatch(write_to_both)
+    .option('checkpointLocation', checkpoint_path)
+    .start()
+)</pre></div>
+<ul class="wl-points"><li><strong><code>foreachBatch</code></strong> hands you each micro-batch as an ordinary DataFrame. From there you can write it to as many sinks as you like.</li><li><strong>Not atomic across sinks</strong> means one write can succeed while the other fails. Spark then retries the whole function. Make each write <em>idempotent</em>, for example by deduplicating on <code>batch_id</code>, so a retry creates no duplicates.</li><li><strong>Redis</strong> is an in-memory key-value store. Reads take under one millisecond, which is fast enough for a dashboard that refreshes every second.</li><li><strong>Delta Lake append mode</strong> only adds new rows and never touches existing ones. That suits event streams, because events never change after they happen.</li><li><strong>Key pattern</strong> matters in Redis. Use descriptive names like <code>dashboard:active_users</code> so different pieces of data do not collide.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Sink</th><th>Type</th><th>Use case</th><th>Example key / path</th></tr><tr><td>Redis</td><td>In-memory cache</td><td>Live dashboard, sub-millisecond reads</td><td><code>dashboard:active_users</code></td></tr><tr><td>Delta Lake</td><td>Durable columnar store</td><td>Historical queries, BI tools</td><td><code>s3://bucket/events/</code></td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>In Delta Lake, append mode only adds new rows. Existing rows are never changed, which is exactly what you want for immutable event streams.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔀 Avro Serialization and Schema Evolution</div><p>Imagine two friends who send each other notes. If every note spells out the full field names again and again, it gets bulky. If they agree on a shared codebook, the notes can be short. Avro works like that: a compact binary format that uses a Schema Registry as the codebook.</p><p>With that shared codebook, producers and consumers can change at different times without stepping on each other. That is why data engineers like it for long-lived streams.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">json · syntax</span><button class="code-copy">📋 Copy</button></div><pre>{
+  "type": "record",
+  "name": "ClickEvent",
+  "fields": [
+    {"name": "user_id",    "type": "string"},
+    {"name": "page",       "type": "string"},
+    {"name": "timestamp",  "type": "long"},
+    {"name": "event_type", "type": "string"},
+    {"name": "referrer",   "type": ["null", "string"], "default": null}  // optional new field
+  ]
+}</pre></div>
+<ul class="wl-points"><li><strong>Avro vs JSON</strong> comes down to size and speed. Avro messages are smaller because they do not repeat field names, and they are faster to parse.</li><li><strong>Schema ID</strong> travels with each message as a 5-byte prefix in the value. The consumer looks that ID up in the registry to decode the message correctly.</li><li><strong>Schema evolution</strong> means you can change a schema without breaking the consumers that already exist.</li><li><strong>Safe change</strong> is adding an optional field with a default value. This is backward-compatible. When a consumer on the new schema reads old data, the default fills the missing field.</li><li><strong>Breaking changes</strong> are removing a field or changing a field's type. Either one breaks consumers, so check the compatibility mode first.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Change type</th><th>Example</th><th>Safe?</th></tr><tr><td>Add optional field with default</td><td><code>"referrer": null</code></td><td>✅ Backward-compatible</td></tr><tr><td>Remove existing field</td><td>Drop <code>page</code></td><td>❌ Breaking</td></tr><tr><td>Change field type</td><td><code>user_id</code>: string → int</td><td>❌ Breaking</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Before you deploy a new schema version, check the compatibility mode in your Schema Registry. Removing a field or changing its type is a breaking change, and it will crash consumers.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🛡️ Checkpointing and Fault Tolerance</div><p>Think of a video game save point. If the game crashes, you reload and carry on from the last save instead of starting over. Checkpointing does this for a streaming job.</p><p>Spark saves its processing state and the Kafka offsets together. After a crash, the job restarts without losing data or counting anything twice.</p><ol class="wl-steps"><li>At each checkpoint interval, Spark writes the window accumulators, session data, and Kafka offsets together.</li><li>The job crashes or is stopped.</li><li>On restart, Spark reads the checkpoint and resumes from the saved offsets.</li><li>You check the Delta Lake counts for duplicates and gaps.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>query = (
+    parsed.writeStream
+    .format('delta')
+    .outputMode('append')
+    .option('checkpointLocation', 's3://bucket/checkpoints/job_name/')  # durable location
+    .start(delta_path)
+)</pre></div>
+<ul class="wl-points"><li><strong>What is saved</strong> is everything needed to resume. At each interval, for example every 60 seconds, Spark atomically writes the window accumulators, session data, and Kafka offsets.</li><li><strong>Durable location</strong> means the checkpoint directory lives on S3 or HDFS, not local disk. Then it survives even if the node dies.</li><li><strong>Exactly-once semantics</strong> come from saving offsets and state together. Spark knows which messages it has already processed and does not count them again.</li><li><strong>Recovery time</strong> follows the interval. With a 60-second checkpoint interval, a restart reprocesses at most 60 seconds of data.</li><li><strong>Test deliberately</strong> by killing the job mid-window and restarting it. Then check that the Delta Lake counts have no duplicates and no gaps.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never point two different streaming jobs at the same checkpoint directory. They will corrupt each other's state. Give every query its own unique checkpoint path.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Idempotent producer</dt><dd>A Kafka producer setting that assigns sequence numbers to messages so retries never create duplicates in the topic.</dd><dt>Spark Structured Streaming</dt><dd>A Spark engine that processes a continuous data stream as a sequence of small DataFrames using the standard DataFrame API.</dd><dt>Sliding window</dt><dd>A time window that advances in steps smaller than its size, producing overlapping results — for example a 5-minute window that slides every 1 minute.</dd><dt>flatMapGroupsWithState</dt><dd>A Spark Structured Streaming operator that maintains arbitrary per-key state across micro-batches, used for session logic.</dd><dt>foreachBatch</dt><dd>A Spark Structured Streaming sink pattern that hands each micro-batch to a custom function, enabling writes to multiple sinks atomically.</dd><dt>Schema Registry</dt><dd>A service that stores and versions Avro schemas; producers and consumers look up schema IDs to serialize and deserialize messages correctly.</dd><dt>Watermark</dt><dd>A threshold that tells Spark how late an event can arrive before it is excluded from window calculations, bounding the state Spark must keep.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgfcab41t dgfcab41d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgfcab41t">Streaming Pipeline: End-to-End Flow</title><desc id="dgfcab41d">Clickstream events flow from a Kafka topic through Spark Structured Streaming transforms and land in both Redis and Delta Lake.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Kafka Topic</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Avro events,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">partitioned by user…</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Spark Stream</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Parse, watermark,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">sliding window</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Redis Cache</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Live dashboard</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">metrics &lt;1ms</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Delta Lake</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Full history, append</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">mode</text></g></svg><figcaption><strong>Streaming Pipeline: End-to-End Flow.</strong> Clickstream events flow from a Kafka topic through Spark Structured Streaming transforms and land in both Redis and Delta Lake.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────── Streaming Platform — Implementation ───────────────────┐
+│                                                                │
+│  Flink Job: Clickstream Analytics                             │
+│  ┌───────────────────────────────────────────────────────┐   │
+│  │                                                         │   │
+│  │  Source         Transform          Windowing    Sink   │   │
+│  │  ┌─────────┐   ┌─────────┐   ┌───────────┐  ┌──────┐ │   │
+│  │  │Kafka    │   │Filter   │   │5-min      │  │Delta │ │   │
+│  │  │clickstm │──▶│Map      │──▶│tumbling   │─▶│Lake  │ │   │
+│  │  │topic    │   │Enrich   │   │window     │  │      │ │   │
+│  │  └─────────┘   └─────────┘   │COUNT users│  └──────┘ │   │
+│  │                               │TOP pages  │  ┌──────┐ │   │
+│  │                               └───────────┘  │Redis │ │   │
+│  │                                              │cache │ │   │
+│  │                                              └──────┘ │   │
+│  └─────────────────────────────────────────────────────┘   │
+│                                                                │
+│  State Management:                                             │
+│  - Checkpoint interval: 60 seconds                            │
+│  - State backend: RocksDB (embedded key-value store)          │
+│  - Savepoint: manual snapshot for version upgrades            │
+│                                                                │
+│  Fault Tolerance:                                              │
+│  - Exactly-once: Kafka offsets + state checkpointed together  │
+│  - Restart strategy: fixed-delay (3 attempts, 10s delay)      │
+└────────────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why must the checkpoint save Kafka offsets and processing state together rather than separately?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Saving them together ensures that on restart, Spark knows exactly which messages it already counted. If they were saved at different times, a crash between the two saves could cause some messages to be counted twice or missed entirely.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This PyFlink example shows the full structure of a streaming job: Kafka source, JSON parsing, a 5-minute tumbling window, and dual sinks to Delta Lake and Redis. It demonstrates how checkpointing is enabled at the environment level before any processing begins.</p><ol class="wl-steps"><li>Create the execution environment and enable checkpointing every 60 seconds so state and offsets are saved together.</li><li>Attach a FlinkKafkaConsumer as the source, pointing it at the 'clickstream' topic and a consumer group ID.</li><li>Parse each raw JSON string into a Python dict with a map lambda, then key the stream by user_id and apply a 5-minute tumbling window to count active users.</li><li>Add two sinks — DeltaSink writes durable history to S3 and RedisSink updates the live dashboard key — then call env.execute() to start the job.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · Flink Streaming Job (Python PyFlink)</span><button class="code-copy">📋 Copy</button></div><pre><code>from pyflink.datastream import StreamExecutionEnvironment
+from pyflink.datastream.connectors.kafka import FlinkKafkaConsumer
+from pyflink.common.serialization import SimpleStringSchema
+from pyflink.datastream.functions import WindowFunction
+import json
+
+env = StreamExecutionEnvironment.get_execution_environment()
+env.enable_checkpointing(60000)  # 60s checkpoint interval
+
+# Kafka source
+kafka_source = FlinkKafkaConsumer(
+    topics="clickstream",
+    deserialization_schema=SimpleStringSchema(),
+    properties={
+        "bootstrap.servers": "localhost:9092",
+        "group.id": "flink-consumer",
+    }
+)
+
+# Read and parse events
+stream = env.add_source(kafka_source)     .map(lambda x: json.loads(x))
+
+# 5-minute tumbling window: count active users
+from pyflink.datastream.window import TumblingEventTimeWindows
+from pyflink.common.time import Time
+
+active_users = stream     .key_by(lambda x: x["user_id"])     .window(TumblingEventTimeWindows.of(Time.minutes(5)))     .apply(CountUsers())
+
+# Sink to Delta + Redis (pseudo-code)
+active_users.add_sink(DeltaSink("s3://lake/streaming/active_users"))
+active_users.add_sink(RedisSink("dashboard:active_users"))
+
+env.execute("Clickstream Analytics")</code></pre></div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This PySpark example shows the Spark Structured Streaming equivalent: reading from Kafka, deserializing JSON with a declared schema, computing a sliding window aggregation with a watermark, and writing results to Delta Lake in append mode.</p><ol class="wl-steps"><li>Call readStream with the Kafka format, cast the binary value column to a string, then use from_json with a declared schema to produce typed columns.</li><li>Apply a one-hour watermark on the timestamp column so Spark knows how long to wait for late events before closing a window.</li><li>Group by a sliding window (5-minute window, 1-minute slide) and aggregate countDistinct of user_id and count of all events.</li><li>Write the result stream to Delta Lake in append mode, providing a checkpoint location so the job can recover exactly-once after a failure.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python · Spark Structured Streaming (alternative)</span><button class="code-copy">📋 Copy</button></div><pre><code>from pyspark.sql import SparkSession
+from pyspark.sql.functions import *
+
+spark = SparkSession.builder.appName("Streaming").getOrCreate()
+
+# Read from Kafka
+events = spark.readStream     .format("kafka")     .option("kafka.bootstrap.servers", "localhost:9092")     .option("subscribe", "clickstream")     .load()     .selectExpr("CAST(value AS STRING) as json")     .select(from_json("json", schema).alias("data"))     .select("data.*")
+
+# 5-minute sliding window aggregations
+windowed = events     .withWatermark("timestamp", "1 hour")     .groupBy(window("timestamp", "5 minutes", "1 minute"))     .agg(
+        countDistinct("user_id").alias("active_users"),
+        count("*").alias("total_events")
+    )
+
+# Write to Delta (append) + Redis (complete mode via foreachBatch)
+query = windowed.writeStream     .format("delta")     .outputMode("append")     .option("checkpointLocation", "/tmp/checkpoint")     .start("s3://lake/streaming/metrics")
+
+query.awaitTermination()</code></pre></div><h3 class="mt-16">Try it in your browser — Simulate Sliding Window Aggregation</h3><p>This simulation generates synthetic clickstream events and computes sliding-window active-user counts the same way Spark Structured Streaming would. Change WINDOW_SECONDS or SLIDE_SECONDS to see how window size and slide interval affect the output.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Spark Structured Streaming sliding window aggregation
+# Runs entirely in Python standard library — no Spark required.
+
+import random
+import json
+from collections import defaultdict
+from datetime import datetime, timedelta
+
+random.seed(42)
+
+# --- Config (change these to experiment) ---
+WINDOW_SECONDS = 300   # 5-minute window
+SLIDE_SECONDS  = 60    # 1-minute slide
+TOTAL_EVENTS   = 120
+NUM_USERS      = 8
+PAGES          = ["/home", "/product", "/cart", "/checkout"]
+
+# --- Generate synthetic clickstream events ---
+base_time = datetime(2024, 6, 1, 12, 0, 0)
+events = []
+for i in range(TOTAL_EVENTS):
+    ts = base_time + timedelta(seconds=random.randint(0, 360))
+    events.append({
+        "user_id": f"u{random.randint(1, NUM_USERS)}",
+        "page":    random.choice(PAGES),
+        "ts":      ts
+    })
+events.sort(key=lambda e: e["ts"])
+
+print(f"Generated {len(events)} events across {NUM_USERS} users.\n")
+
+# --- Compute sliding windows ---
+# Find the range of timestamps
+min_ts = events[0]["ts"]
+max_ts = events[-1]["ts"]
+
+results = []
+window_start = min_ts
+while window_start + timedelta(seconds=WINDOW_SECONDS) &lt;= max_ts + timedelta(seconds=SLIDE_SECONDS):
+    window_end = window_start + timedelta(seconds=WINDOW_SECONDS)
+    # Collect events inside this window
+    in_window = [e for e in events if window_start &lt;= e["ts"] &lt; window_end]
+    active_users  = len(set(e["user_id"] for e in in_window))
+    total_events  = len(in_window)
+    results.append({
+        "window_start": window_start.strftime("%H:%M:%S"),
+        "window_end":   window_end.strftime("%H:%M:%S"),
+        "active_users": active_users,
+        "total_events": total_events
+    })
+    window_start += timedelta(seconds=SLIDE_SECONDS)
+
+# --- Print results (simulates Delta Lake append + Redis update) ---
+print(f"{'Window':&gt;22}  {'Active Users':&gt;12}  {'Total Events':&gt;12}")
+print("-" * 52)
+for r in results:
+    window_label = f"{r['window_start']} - {r['window_end']}"
+    print(f"{window_label:&gt;22}  {r['active_users']:&gt;12}  {r['total_events']:&gt;12}")
+
+print("\n[Redis] Latest window active_users:", results[-1]["active_users"])
+print("[Delta] Total rows appended:", len(results))</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set WINDOW_SECONDS to 60 and observe how smaller windows capture fewer users per window.</li><li>Increase NUM_USERS to 50 and watch active_user counts grow closer to total possible users.</li><li>Set SLIDE_SECONDS equal to WINDOW_SECONDS to create non-overlapping tumbling windows instead.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Steps</div>
+<div class="card mb-12"><div class="card-title">Step 1: Implement Kafka Producer</div><p>Write producer.py: generate synthetic clickstream events (user_id, page, timestamp, event_type). Publish to Kafka topic at 100 events/sec. Include: random delays, occasional duplicates (to test deduplication).</p></div>
+<div class="card mb-12"><div class="card-title">Step 2: Implement Streaming Job</div><p>Choose Flink (PyFlink) or Spark Streaming. Implement: read from Kafka, parse JSON, 5-min tumbling window, aggregate (count active users, top 5 pages). Configure checkpointing. Test locally with embedded Kafka.</p></div>
+<div class="card mb-12"><div class="card-title">Step 3: Add Sinks (Delta + Redis)</div><p>Sink 1: write windowed results to Delta Lake (append mode). Sink 2: write latest window to Redis (key: dashboard:active_users, value: JSON). Test: verify no duplicates in Delta, Redis updates every 5 min.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Step 4: Test Fault Tolerance</div><p>Kill the Flink/Spark job mid-window. Restart from checkpoint. Verify: exactly-once (no duplicate counts), no data loss, watermark resumes correctly. Document recovery time and any data gaps.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Stretch 1: Session Windows</div><p>Replace fixed 5-min window with session window (gap: 10 min inactivity). Count: how many sessions per user per day? Average session duration? Implement using Flink ProcessFunction or Spark arbitrary stateful processing.</p></div><div class="card mb-12"><div class="card-title">Stretch 2: Side Outputs for Late Data</div><p>Configure watermark (1 hour late). Send late data (&gt;1h) to a side output topic (late-events). Monitor: how many events arrive late? What % are beyond the watermark? Tune watermark based on observations.</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Idempotent Kafka producer:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Duplicates on retry</div><div class="quiz-opt" data-correct="true">B) Ensures exactly-once delivery even on retries (dedup by sequence number)</div><div class="quiz-opt" data-correct="false">C) Loses messages</div><div class="quiz-opt" data-correct="false">D) Slows down</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">flatMapGroupsWithState:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Simple filter</div><div class="quiz-opt" data-correct="true">B) Stateful processing per key — maintains session state across micro-batches</div><div class="quiz-opt" data-correct="false">C) Joins tables</div><div class="quiz-opt" data-correct="false">D) Writes to disk</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">foreachBatch pattern:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Processes one row</div><div class="quiz-opt" data-correct="true">B) Executes custom logic on each micro-batch (atomic multi-sink writes)</div><div class="quiz-opt" data-correct="false">C) Replaces Kafka</div><div class="quiz-opt" data-correct="false">D) Is deprecated</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Avro over JSON for streaming:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) No difference</div><div class="quiz-opt" data-correct="true">B) Compact binary format + schema evolution + Schema Registry integration</div><div class="quiz-opt" data-correct="false">C) Slower</div><div class="quiz-opt" data-correct="false">D) Harder to debug</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Redis for real-time because:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Cheap storage</div><div class="quiz-opt" data-correct="true">B) Sub-millisecond reads for dashboard queries (in-memory key-value)</div><div class="quiz-opt" data-correct="false">C) Transactional</div><div class="quiz-opt" data-correct="false">D) Supports SQL</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div> <div class="answer-item"><div class="answer-q">Q1: Idempotent Kafka producer:</div><div class="answer-correct">✅ B) Ensures exactly-once delivery even on retries (dedup by sequence number)</div><div class="answer-explain">An idempotent Kafka producer assigns a monotonically increasing sequence number to each message; if the broker receives a retry with the same sequence number it discards the duplicate, so counts downstream are never inflated. Option A is wrong because without idempotency, retries do produce duplicates.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: flatMapGroupsWithState:</div><div class="answer-correct">✅ B) Stateful processing per key — maintains session state across micro-batches</div><div class="answer-explain">flatMapGroupsWithState maintains a user-defined state object per key across every micro-batch, which is exactly what session tracking requires — you accumulate page views per user until an inactivity gap closes the session. It is not a simple filter (A) because it can emit zero or many output rows per input row and carries state between batches.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: foreachBatch pattern:</div><div class="answer-correct">✅ B) Executes custom logic on each micro-batch (atomic multi-sink writes)</div><div class="answer-explain">foreachBatch receives the entire micro-batch DataFrame as a standard (non-streaming) DataFrame, so you can call any DataFrame write operation inside it — including writing to Redis and Delta Lake in the same function call, making the multi-sink write behave atomically per batch. It does not process one row at a time (A) and is an actively recommended pattern, not deprecated (D).</div></div>
+<div class="answer-item"><div class="answer-q">Q4: Avro over JSON for streaming:</div><div class="answer-correct">✅ B) Compact binary format + schema evolution + Schema Registry integration</div><div class="answer-explain">Avro encodes data as compact binary (no repeated field names like JSON), integrates natively with Schema Registry for versioned schema lookups, and supports backward-compatible evolution by adding optional fields with defaults. It is not slower than JSON (C) — it is typically faster to serialize and deserialize at scale.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: Redis for real-time because:</div><div class="answer-correct">✅ B) Sub-millisecond reads for dashboard queries (in-memory key-value)</div><div class="answer-explain">Redis stores all data in RAM, so a key lookup completes in under one millisecond regardless of dataset size, making it ideal for dashboard queries that must return instantly. It is not chosen for cheap storage (A) — RAM is expensive — and it does not support SQL (D).</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain your design<span class="iq-arrow">▶</span></div><div class="iq-body">Walk through architecture decisions.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Trade-offs?<span class="iq-arrow">▶</span></div><div class="iq-body">Alternatives considered and why rejected.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Scale &amp; failure?<span class="iq-arrow">▶</span></div><div class="iq-body">How would you handle 10x load or region failure?</div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Mistake 1</div><p>Common pitfall.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 2</div><p>Anti-pattern.</p></div><div class="card mb-12"><div class="card-title">🚫 Mistake 3</div><p>Oversight.</p></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Streaming job structure: Kafka source → map/filter transforms → windowed aggregations → Delta + Redis sinks</li><li class="obj-item">Checkpointing ensures exactly-once: state + Kafka offsets saved together, recovery resumes from last checkpoint</li><li class="obj-item">Windowing: tumbling (non-overlapping 5-min) vs sliding (overlapping) vs session (gap-based inactivity)</li><li class="obj-item">Sinks: Delta for durable storage (append), Redis for low-latency serving (&lt;1ms reads for dashboards)</li><li class="obj-item">Fault tolerance testing is critical: kill job mid-stream, verify no duplicates, no data loss, recovery &lt;60s</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Operation</th><th>Flink / Spark</th></tr><tr><td>Checkpointing</td><td>env.enableCheckpointing(60000)</td></tr><tr><td>Tumbling window</td><td>TumblingEventTimeWindows.of(Time.minutes(5))</td></tr><tr><td>Sliding window</td><td>SlidingEventTimeWindows.of(Time.minutes(5), Time.minutes(1))</td></tr><tr><td>Watermark</td><td>withWatermark("timestamp", "1 hour")</td></tr><tr><td>Key by</td><td>keyBy(lambda x: x["user_id"])</td></tr><tr><td>Aggregate</td><td>countDistinct, sum, avg</td></tr><tr><td>State backend</td><td>RocksDB (Flink) / HDFS (Spark)</td></tr><tr><td>Kafka source</td><td>FlinkKafkaConsumer / readStream.format("kafka")</td></tr><tr><td>Delta sink</td><td>writeStream.format("delta")</td></tr><tr><td>Restart strategy</td><td>fixed-delay (3, 10s)</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div>
+<div class="fc-item" data-back="Checkpoint = snapshot of state + Kafka offsets. On failure: restore state, resume from last committed offset. Interval: 60s (trade: shorter = lower data loss, higher overhead). Stored: HDFS/S3. Enables exactly-once." data-front="Checkpointing in Flink/Spark?"></div>
+<div class="fc-item" data-back="Tumbling: fixed, non-overlapping (00:00-00:05, 00:05-00:10). Sliding: fixed, overlapping (00:00-00:05, 00:01-00:06). Session: gap-based (user inactive 10 min → window closes). Use tumbling for counts, sliding for trends, session for behavior." data-front="Tumbling vs sliding vs session windows?"></div>
+<div class="fc-item" data-back="Custom RedisSink: implement SinkFunction, override invoke(). Inside invoke: redis.set(key, json.dumps(value)). Use Redis connection pool. Idempotent: SET always overwrites (safe for at-least-once). Async sink for higher throughput." data-front="How to write to Redis from Flink?"></div>
+<div class="fc-item" data-back="Embedded Kafka (testcontainers) + Flink MiniCluster or Spark local[2]. Produce test events → run job → consume outputs → assert. Test: normal flow, late data, duplicates, job restart. Use fixed event-time for deterministic windows." data-front="Testing streaming jobs locally?"></div>
+<div class="fc-item" data-back="Short watermark (5 min): low latency but drops more late data. Long watermark (1 hour): accepts more late data but higher latency and state size. Choose based on: actual late-data %, user tolerance for stale data. Monitor side outputs." data-front="Watermark configuration trade-off?"></div>
+<div class="fc-item" data-back="Delta: durable storage, queryable history, analytics, compliance. Redis: low-latency serving (&lt;1ms), dashboard reads, ephemeral (can rebuild from Delta). Pattern: write to Delta first (source of truth), then Redis (cache)." data-front="Why write to both Delta and Redis?"></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-04.html">← Day 4</a><a class="btn btn-primary next-btn" href="day-06.html">Day 6 →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Idempotent producer config?", "a": "enable.idempotence=true, acks=all, retries=MAX_INT — dedup by producer ID + sequence"}, {"q": "Structured Streaming trigger?", "a": "processingTime='5 seconds' for near-real-time, or continuous for lowest latency"}, {"q": "Session state management?", "a": "GroupState stores session data; timeout events close sessions after 30-min gap"}, {"q": "foreachBatch?", "a": "Write to Redis AND Delta in same micro-batch — both succeed or both fail"}, {"q": "Avro schema evolution?", "a": "Add fields with defaults (backward compat), never remove required fields"}, {"q": "Watermark?", "a": "withWatermark('event_time', '10 minutes') — drop events later than watermark"}, {"q": "Checkpoint?", "a": "checkpointLocation for exactly-once — stores offsets and state between restarts"}, {"q": "Monitoring streaming?", "a": "Input rate, processing time, batch duration, state size, watermark delay"}];</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-24';</script>
+</body></html>

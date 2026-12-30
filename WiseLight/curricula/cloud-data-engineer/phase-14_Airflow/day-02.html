@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 14 Day 2 — DAGs &amp; Task Definitions | CDE</title>
+<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 14 — Apache Airflow</a><span class="sep">›</span><span class="current">Day 2</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-02" data-phase="phase-14" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 2 of 7</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 2 — DAGs &amp; Task Definitions</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Writing DAGs, @task decorator, TaskFlow API, scheduling, catchup, and backfill</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Without a reliable schedule, your data pipeline either runs too early, misses days of history, or floods the system with hundreds of catch-up jobs the moment you deploy it. This lesson shows you how to define DAGs correctly so Airflow runs exactly the right jobs at exactly the right times.</p><p class="wl-bigidea"><strong>Big idea:</strong> A well-written DAG is a precise, repeatable contract between your code and the scheduler.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Write DAGs in classic and TaskFlow styles</strong>Knowing both styles lets you read any Airflow codebase and choose the right approach for each project.</div></div>
+<div class="obj-item"><span class="obj-icon">🕐</span><div class="obj-text"><strong>Configure cron, timedelta, and preset schedules</strong>Precise scheduling prevents duplicate runs and ensures your pipeline processes each data interval exactly once.</div></div>
+<div class="obj-item"><span class="obj-icon">📅</span><div class="obj-text"><strong>Explain logical_date versus actual run time</strong>Misunderstanding this offset is the most common cause of off-by-one errors in daily ETL pipelines.</div></div>
+<div class="obj-item"><span class="obj-icon">🔁</span><div class="obj-text"><strong>Control catchup and backfill safely</strong>Incorrect catchup settings can trigger hundreds of unintended runs and overwhelm your data warehouse.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🏗️ Two Ways to Define a DAG</div><p>Imagine writing down a recipe: which steps exist, and which must happen before others. A DAG in Airflow is that recipe, written as a Python file. Airflow reads the file on a schedule and uses it to decide what to run and in what order.</p><p>You can write that recipe in two styles. As a data engineer you will see both in real projects, so it helps to recognize each one on sight.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Classic style
+with DAG(dag_id, schedule=schedule, start_date=start_date) as dag:
+    task_a = SomeOperator(task_id='task_a')  # create operator objects
+    task_b = SomeOperator(task_id='task_b')
+    task_a &gt;&gt; task_b                          # wire with &gt;&gt;
+
+# TaskFlow style
+@dag(schedule=schedule, start_date=start_date)
+def my_dag():
+    @task
+    def extract(): ...
+
+    @task
+    def transform(data): ...
+
+    transform(extract())  # dependency inferred from call</pre></div>
+<ul class="wl-points"><li><strong>Classic style</strong> opens a <code>with DAG(...) as dag:</code> block. Inside it you create each operator as an object, then connect them with <code>&gt;&gt;</code>, like drawing arrows between boxes.</li><li><strong>TaskFlow API</strong> puts <code>@dag</code> on one function and <code>@task</code> on the smaller functions inside it. You never draw arrows. Airflow works out the order from how you call the functions.</li><li><strong>Same result</strong>: Airflow builds the same DAG structure from either style. Only the way you type the Python changes.</li><li><strong>Why pick TaskFlow</strong>: for Python-heavy pipelines, it gives you shorter code that reads almost like a normal script.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Feature</th><th>Classic Style</th><th>TaskFlow API</th></tr><tr><td>Entry point</td><td><code>with DAG(...) as dag:</code></td><td><code>@dag</code> decorator on a function</td></tr><tr><td>Task definition</td><td><code>PythonOperator(...)</code> object</td><td><code>@task</code> decorator on a function</td></tr><tr><td>Wiring</td><td><code>task_a &gt;&gt; task_b</code></td><td>Inferred from function calls</td></tr><tr><td>Best for</td><td>Mixed operator pipelines</td><td>Python-heavy pipelines</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Classic style is like building furniture from separate panels and bolts, where you fit every piece yourself. TaskFlow is a snap-together kit where the connections are implied. The analogy stops working because the finished piece is not different here: both styles give you an identical DAG, and only the Python syntax changes.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚡ TaskFlow API and @task</div><p>Say you already have a normal Python function that pulls some data. Would you want to wrap it in a separate operator object just so Airflow can run it? Probably not.</p><p>The <code>@task</code> decorator removes that chore. Put it above your function and Airflow turns it into a <code>PythonOperator</code> task for you.</p><ol class="wl-steps"><li>Write a normal Python function for one job, such as extract or transform.</li><li>Put <code>@task</code> on top of it.</li><li>Call those functions inside a function marked with <code>@dag</code>.</li><li>Pass the result of one call into the next call, and Airflow records the order.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>@dag(schedule='@daily', start_date=datetime(2024, 1, 1))
+def my_pipeline():
+
+    @task
+    def extract() -&gt; dict:      # return value stored as XCom
+        return {'rows': 100}
+
+    @task
+    def transform(data: dict):  # receives XCom from extract
+        ...
+
+    transform(extract())        # Airflow records extract → transform</pre></div>
+<ul class="wl-points"><li><strong><code>@task</code></strong> wraps your function and registers it as a <code>PythonOperator</code> task. You don't build any operator object by hand.</li><li><strong>Return value</strong>: whatever the function returns is saved automatically as an <code>XCom</code>. That is a small piece of data Airflow saves so one task can hand it to the next.</li><li><strong>Dependency inference</strong>: when you feed one task's result into another call, Airflow understands that the first must finish before the second starts.</li><li><strong>Typical flow</strong>: decorate, call inside the <code>@dag</code> function, then hand each result to the next step, like passing a baton in a relay.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>An <code>XCom</code> is a sticky note, not a moving truck. It is meant for small metadata. If you return a large DataFrame, you will overload the Airflow metadata database, so pass something small, like a file path or a row count.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🕐 Scheduling: Cron, Timedelta, Presets</div><p>How often should your pipeline run? Every morning, every hour, or only when you press a button? The <code>schedule</code> parameter answers that question.</p><p>Airflow accepts it in three formats, from the friendliest to the most precise. Think of it like setting an alarm: a quick preset, an exact time, or a repeating gap.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from datetime import timedelta
+
+DAG(
+    dag_id='example',
+    schedule='@daily',            # preset string
+    # schedule='0 6 * * *',       # cron: every day at 06:00 UTC
+    # schedule=timedelta(hours=6),# fixed duration from previous run
+    # schedule=None,              # manual trigger only
+)</pre></div>
+<ul class="wl-points"><li><strong>Preset strings</strong> such as <code>'@daily'</code>, <code>'@hourly'</code> and <code>'@weekly'</code> are readable shortcuts for common intervals. They are the quickest to write and the easiest to read.</li><li><strong>Cron expressions</strong> have five fields: minute, hour, day-of-month, month and day-of-week. Use them for precise scheduling, for example <code>'0 6 * * *'</code> for every day at 06:00.</li><li><strong><code>timedelta</code> objects</strong> mean a fixed gap between runs, such as every six hours. The gap is measured from the previous run's logical date, not from the actual wall-clock execution time.</li><li><strong><code>schedule=None</code></strong> turns off automatic scheduling. The DAG then runs only when someone triggers it by hand.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Format</th><th>Example</th><th>Meaning</th></tr><tr><td>Preset</td><td><code>'@daily'</code></td><td>Once per day at midnight UTC</td></tr><tr><td>Preset</td><td><code>'@hourly'</code></td><td>Once per hour</td></tr><tr><td>Cron</td><td><code>'0 6 * * *'</code></td><td>Every day at 06:00 UTC</td></tr><tr><td>timedelta</td><td><code>timedelta(hours=6)</code></td><td>Every 6 hours from last run</td></tr><tr><td>None</td><td><code>None</code></td><td>Manual trigger only</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>Cron expressions are evaluated in UTC by default. If your business reports follow a local timezone, set the <code>timezone</code> parameter on the DAG, or use a custom timetable.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📅 Logical Date vs. Actual Execution Time</div><p>Picture a bakery that counts Monday's sales. It can only add them up on Tuesday morning, after the shop has closed. The report is about Monday, yet it is produced on Tuesday.</p><p>Airflow thinks the same way. The logical date is the start of the data interval a run is about. It is not the moment the task actually executes. Getting this straight saves you from many confusing off-by-one-day bugs.</p><ol class="wl-steps"><li>Airflow defines a data interval, for example the whole of Jan 1.</li><li>It waits until that interval has finished.</li><li>Only then does it fire the run, so a <code>@daily</code> run for Jan 1 executes at midnight on Jan 2.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Inside a classic operator, access logical date via Jinja template
+# {{ ds }} → logical date as 'YYYY-MM-DD' string
+
+BashOperator(
+    task_id='print_date',
+    bash_command='echo {{ ds }}',  # prints the data interval start date
+)
+
+# In TaskFlow, use the context argument
+@task
+def show_date(**context):
+    print(context['ds'])           # same logical date string</pre></div>
+<ul class="wl-points"><li><strong>Logical date</strong> marks the <em>start</em> of the data interval being processed. Older Airflow versions called it <code>execution_date</code>.</li><li><strong>Trigger timing</strong>: a run starts only <em>after</em> its interval has ended. That is why the Jan 1 run happens at the start of Jan 2.</li><li><strong><code>{{ ds }}</code></strong> gives you the logical date as a string inside a task. It tells you which day's data to handle, not what today's date is.</li><li><strong>Practical rule</strong>: filter source data with <code>{{ ds }}</code> and never with <code>datetime.now()</code>. That way a rerun gives the same answer, which is what idempotent means.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a newspaper. The January 1st edition is printed and delivered on January 2nd, once the whole day's news is in. The analogy stops working because Airflow can be set up to run in the middle of an interval, using sensors, while a newspaper always waits for the full day.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If a task calls <code>datetime.now()</code> instead of using <code>{{ ds }}</code>, idempotency breaks. Rerun it on a different day and it will pick up the wrong data.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🔁 Catchup, Backfill, and default_args</div><p>What should Airflow do about days it missed? Maybe your DAG was switched off for a week, or maybe you gave it a start date long ago. Catchup and backfill decide how the past gets handled.</p><p>Alongside that, <code>default_args</code> lets you set shared task settings once, so you don't repeat them on every task.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>default_args = {
+    'owner': 'data_team',
+    'retries': 3,
+    'retry_delay': timedelta(minutes=5),
+    'email_on_failure': True,
+}
+
+with DAG(
+    dag_id='etl_daily_sales',
+    default_args=default_args,   # all tasks inherit these
+    catchup=False,               # skip missed intervals
+    schedule='@daily',
+    start_date=datetime(2024, 1, 1),
+) as dag:
+    ...</pre></div>
+<ul class="wl-points"><li><strong>catchup=True</strong> is the default. Airflow queues a run for every missed interval, so a daily DAG with a two-year-old <code>start_date</code> instantly creates 730 runs.</li><li><strong><code>catchup=False</code></strong> skips the missed intervals and schedules only the most recent one. Most production DAGs should use it.</li><li><strong>Backfill</strong> is the deliberate, controlled way to reprocess a specific historical date range. You start it from the command line.</li><li><strong><code>default_args</code></strong> is a dictionary you pass to the DAG. Every task inherits its keys, unless a task overrides one with its own value.</li><li><strong>Common keys</strong> in <code>default_args</code> are <code>retries</code>, <code>retry_delay</code>, <code>owner</code> and <code>email_on_failure</code>.</li></ul>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>To backfill one specific range, run <code>airflow dags backfill -s 2024-01-01 -e 2024-01-31 etl_daily_sales</code>. Airflow creates runs only for those dates and still respects all task dependencies.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>If you leave <code>catchup=True</code> on a new DAG with an old <code>start_date</code>, hundreds of runs can pile up. That floods your scheduler and can overwhelm your workers.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>DAG</dt><dd>A Python file describing tasks and their dependencies; Airflow uses it to schedule and run your pipeline.</dd><dt>Operator</dt><dd>A template for one unit of work, such as running a Python function or a Bash command.</dd><dt>TaskFlow API</dt><dd>A modern Airflow style using @dag and @task decorators to define pipelines as plain Python functions.</dd><dt>logical_date</dt><dd>The start of the data interval a DAG run is processing; not the clock time when the task actually executes.</dd><dt>catchup</dt><dd>A DAG setting that controls whether Airflow automatically runs all missed intervals since start_date.</dd><dt>backfill</dt><dd>A manual command to reprocess a specific historical date range for a DAG.</dd><dt>default_args</dt><dd>A dictionary of shared settings (retries, owner, email) inherited by every task in the DAG.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg9cb5e9t dg9cb5e9d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg9cb5e9t">From DAG File to Task Run</title><desc id="dg9cb5e9d">Airflow parses your Python file, creates a scheduled DAG run, and moves each task through a fixed set of states.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">DAG File</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">Python defines tasks</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">&amp; deps</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Scheduler</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Parses file, queues</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">runs</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Task Instance</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">queued → running →</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">done</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Metadata DB</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Stores states &amp;</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">XComs</text></g></svg><figcaption><strong>From DAG File to Task Run.</strong> Airflow parses your Python file, creates a scheduled DAG run, and moves each task through a fixed set of states.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Visual</div>
+<div class="card"><div class="card-title">DAG Lifecycle &amp; Task States</div>
+<pre class="ascii-art">
+  DAG FILE (Python)                    DAG RUN
+  ┌──────────────────┐                ┌──────────────────────────┐
+  │ with DAG(...):   │   Scheduler    │  Run ID: scheduled__...  │
+  │   task_a         │──────────────▶│  State: running          │
+  │   task_b         │   parses &amp;    │                          │
+  │   task_a &gt;&gt; task_b│   schedules   │  task_a: ✅ success      │
+  └──────────────────┘                │  task_b: 🔄 running      │
+                                       └──────────────────────────┘
+
+  TASK INSTANCE STATES:
+  ┌────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐
+  │  none  │─▶│scheduled│─▶│ queued  │─▶│ running │─▶│ success │
+  └────────┘  └─────────┘  └─────────┘  └─────────┘  └─────────┘
+                                              │
+                                              ▼
+                                         ┌─────────┐  ┌──────────┐
+                                         │  failed │─▶│up_for    │
+                                         └─────────┘  │retry     │
+                                                       └──────────┘
+</pre></div>
+<div class="card"><div class="card-title">Task Dependency Patterns</div>
+<pre class="ascii-art">
+  LINEAR:          FAN-OUT:          FAN-IN:          DIAMOND:
+  A → B → C       A ──┬── B        A ──┐             A ──┬── B
+                       ├── C        B ──┼── D              │
+                       └── D        C ──┘              A ──┴── C
+                                                           │
+                                                           D
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">A daily DAG has start_date=datetime(2024, 3, 1) and catchup=False. You deploy it on 2024-03-15. Which interval does Airflow run first, and when does it execute?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>With catchup=False, Airflow skips all missed intervals and only runs the most recent one: the interval 2024-03-14 to 2024-03-15. It executes at the end of that interval, which is 2024-03-15 at midnight UTC.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+<h3 class="mt-16">Example 1 — DAG with Multiple Tasks &amp; Dependencies</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows a complete, production-style classic DAG for a daily sales ETL job. It demonstrates how default_args, scheduling, catchup, and task dependencies all work together in one file.</p><ol class="wl-steps"><li>default_args sets retries, retry_delay, and email alerts once; every task in the DAG inherits these values automatically.</li><li>The DAG is configured with a cron schedule ('0 6 * * *' means 6 AM daily), a fixed start_date, and catchup=False to prevent backfill on first deploy.</li><li>Four tasks are created — two BashOperators and one PythonOperator — and chained with &gt;&gt; to form a linear pipeline: extract → transform → load → notify.</li><li>The {{ ds }} template variable injects the logical date into each Bash command so each run processes only its own day of data.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
+<pre>from airflow import DAG
+from airflow.operators.python import PythonOperator
+from airflow.operators.bash import BashOperator
+from datetime import datetime, timedelta
+
+default_args = {
+    'owner': 'analytics',
+    'retries': 1,
+    'retry_delay': timedelta(minutes=3),
+    'email_on_failure': True,
+    'email': ['team@company.com'],
+}
+
+with DAG(
+    dag_id='etl_daily_sales',
+    default_args=default_args,
+    schedule_interval='0 6 * * *',  # Daily at 6 AM
+    start_date=datetime(2024, 1, 1),
+    catchup=False,
+    tags=['etl', 'sales'],
+    max_active_runs=1,
+) as dag:
+
+    extract = BashOperator(
+        task_id='extract_data',
+        bash_command='python /scripts/extract.py --date {{ ds }}',
+    )
+
+    def transform_fn(**kwargs):
+        exec_date = kwargs['ds']
+        print(f"Transforming data for {exec_date}")
+        # transformation logic here
+
+    transform = PythonOperator(
+        task_id='transform_data',
+        python_callable=transform_fn,
+    )
+
+    load = BashOperator(
+        task_id='load_warehouse',
+        bash_command='python /scripts/load.py --date {{ ds }}',
+    )
+
+    notify = BashOperator(
+        task_id='send_notification',
+        bash_command='echo "ETL complete for {{ ds }}"',
+    )
+
+    # Dependencies
+    extract &gt;&gt; transform &gt;&gt; load &gt;&gt; notify
+</pre></div>
+<h3 class="mt-16">Example 2 — Task Groups &amp; Dynamic Tasks</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to group related tasks visually using TaskGroup and how to generate tasks dynamically with a for-loop, both essential patterns for real multi-source pipelines.</p><ol class="wl-steps"><li>A for-loop inside a TaskGroup creates one PythonOperator per data source (orders, customers, products), keeping the DAG definition concise.</li><li>A second TaskGroup wraps the clean and enrich tasks and sets a dependency between them with &gt;&gt;.</li><li>The groups themselves are chained with &gt;&gt; just like individual tasks: ingest_group &gt;&gt; transform_group &gt;&gt; publish.</li><li>TaskGroups only affect the Airflow UI — they collapse related tasks into a folder view — without changing how or when tasks execute.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
+<pre>from airflow.utils.task_group import TaskGroup
+
+with DAG('grouped_pipeline', ...):
+
+    with TaskGroup('ingestion') as ingest_group:
+        for source in ['orders', 'customers', 'products']:
+            PythonOperator(
+                task_id=f'ingest_{source}',
+                python_callable=ingest_source,
+                op_args=[source],
+            )
+
+    with TaskGroup('transformation') as transform_group:
+        clean = PythonOperator(task_id='clean', python_callable=clean_data)
+        enrich = PythonOperator(task_id='enrich', python_callable=enrich_data)
+        clean &gt;&gt; enrich
+
+    publish = PythonOperator(task_id='publish', python_callable=publish_results)
+
+    ingest_group &gt;&gt; transform_group &gt;&gt; publish
+</pre></div><h3 class="mt-16">Try it in your browser — Simulate DAG Scheduling and Catchup</h3><p>This simulation models how Airflow decides which intervals to run based on start_date, today's date, and the catchup flag. Change CATCHUP to True or adjust TODAY_DATE to see how the run list changes.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Airflow DAG scheduling logic (no Airflow installed)
+# Change these values to experiment:
+from datetime import date, timedelta
+
+DAG_ID = 'etl_daily_sales'
+START_DATE = date(2024, 3, 1)   # Fixed past date
+TODAY_DATE = date(2024, 3, 6)   # Simulated 'now'
+SCHEDULE_DAYS = 1               # Daily = 1, every 2 days = 2
+CATCHUP = False                 # Change to True to see all missed runs
+
+def get_intervals(start, today, step_days):
+    """Yield (interval_start, interval_end) pairs up to today."""
+    step = timedelta(days=step_days)
+    current = start
+    while current + step &lt;= today:
+        yield (current, current + step)
+        current += step
+
+all_intervals = list(get_intervals(START_DATE, TODAY_DATE, SCHEDULE_DAYS))
+
+if not all_intervals:
+    print("No complete intervals yet — today is before the first interval ends.")
+else:
+    if CATCHUP:
+        runs_to_execute = all_intervals
+        print(f"catchup=True: scheduling ALL {len(runs_to_execute)} missed intervals")
+    else:
+        runs_to_execute = [all_intervals[-1]]  # Only the most recent
+        print(f"catchup=False: scheduling only the LATEST interval")
+
+    print(f"\nDAG: {DAG_ID}")
+    print(f"start_date : {START_DATE}")
+    print(f"simulated now: {TODAY_DATE}")
+    print(f"\nRuns queued ({len(runs_to_execute)}):")
+    for i, (start, end) in enumerate(runs_to_execute, 1):
+        logical_date = start
+        actual_trigger = end  # Airflow triggers AFTER the interval ends
+        print(f"  Run {i}: logical_date={logical_date}  "
+              f"triggers_at={actual_trigger}")
+
+print("\nKey insight: logical_date is the START of the interval,")
+print("but the run is triggered at the END of the interval.")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set CATCHUP to True and watch Airflow queue all five missed daily intervals at once.</li><li>Change TODAY_DATE to date(2024, 3, 2) and observe that only one complete interval exists.</li><li>Set SCHEDULE_DAYS to 2 and notice fewer intervals appear because each interval spans two days.</li></ul><h3 class="mt-16">Try it in your browser — Dependencies, TaskGroups and cycle checks on the Airflow stand-in</h3><p>This box runs real Airflow 2 DAG code. The browser cannot install Airflow, so <code>import airflow</code> loads a small stand-in that implements the same classes (DAG, operators, sensors, hooks, XCom, TaskGroup, Variable, DagBag) and a <code>dag.test()</code> that runs each task once in dependency order. There is no scheduler or metadata database, sensors poke once instead of waiting, retries happen at once, and BashOperator only emulates <code>echo</code> and <code>exit</code>.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · dags/etl_daily_sales.py</span><button class="code-copy">📋 Copy</button></div><pre>from airflow import DAG
+from airflow.operators.python import PythonOperator
+from airflow.operators.bash import BashOperator
+from airflow.utils.task_group import TaskGroup
+from datetime import datetime, timedelta
+
+default_args = {'owner': 'analytics', 'retries': 1, 'retry_delay': timedelta(minutes=3)}
+
+with DAG(
+    dag_id='etl_daily_sales',
+    default_args=default_args,
+    schedule_interval='0 6 * * *',
+    start_date=datetime(2024, 1, 1),
+    catchup=False,
+    tags=['etl', 'sales'],
+    max_active_runs=1,
+) as dag:
+
+    extract = BashOperator(task_id='extract_data',
+                           bash_command='echo "extracted sales for {{ ds }}"')
+
+    def transform_fn(**kwargs):
+        print(f"Transforming data for {kwargs['ds']}")
+
+    with TaskGroup('quality') as quality:
+        for check in ['row_count', 'null_ids']:
+            PythonOperator(task_id=f'check_{check}',
+                           python_callable=lambda check=check: print('check passed:', check))
+
+    transform = PythonOperator(task_id='transform_data', python_callable=transform_fn)
+    notify = BashOperator(task_id='send_notification', bash_command='echo "ETL complete for {{ ds }}"')
+
+    extract &gt;&gt; transform &gt;&gt; quality &gt;&gt; notify
+
+if __name__ == '__main__':
+    for t in dag.topological_sort():
+        print(f'{t.task_id:28} upstream={sorted(t.upstream_task_ids)}')
+    dag.test()
+</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add <code>notify &gt;&gt; extract</code> at the end and run: <code>AirflowDagCycleException: Cycle detected in DAG</code>.</li><li>Pass <code>execution_date=datetime(2026, 1, 31)</code> to <code>dag.test()</code>: every <code>{{ ds }}</code> becomes 2026-01-31.</li><li>Create two tasks with the same <code>task_id</code>: <code>DuplicateTaskIdFound</code>.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<div class="card"><div class="card-title">Exercise 1: Build a 3-Task Linear DAG</div>
+<p>1. Create <code>dags/linear_pipeline.py</code></p>
+<p>2. Define 3 PythonOperator tasks: extract, transform, load</p>
+<p>3. Set <code>extract &gt;&gt; transform &gt;&gt; load</code> dependencies</p>
+<p>4. Trigger the DAG and verify all 3 tasks run in order</p>
+<p>5. Intentionally fail the transform task — observe that load is skipped</p>
+</div>
+<div class="card"><div class="card-title">Exercise 2: Fan-Out / Fan-In Pattern</div>
+<p>1. Create a DAG with 1 start task, 3 parallel tasks, then 1 end task</p>
+<p>2. Use <code>[task_a, task_b, task_c] &gt;&gt; end_task</code> syntax for fan-in</p>
+<p>3. Run the DAG and observe parallel execution in the Gantt chart</p>
+<p>4. Add a sleep(5) to one parallel task — confirm others don't wait</p>
+</div>
+<div class="card"><div class="card-title">Exercise 3: Dynamic Task Generation</div>
+<p>1. Create a DAG that generates tasks dynamically from a list</p>
+<p>2. Use a for-loop to create PythonOperator tasks for 5 tables</p>
+<p>3. Wrap them in a TaskGroup for clean UI visualization</p>
+<p>4. Verify all dynamically-created tasks appear in the Graph view</p>
+</div></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Assignment 1: DAG Configuration Reference (Mini)</div>
+<p>Create a reference document listing all important DAG parameters: schedule_interval (cron + presets), start_date, catchup, max_active_runs, default_args, tags, concurrency. Provide an example value and explanation for each.</p>
+</div><div class="card"><div class="card-title">Assignment 2: Multi-Source ETL DAG (Medium)</div>
+<p>Build a DAG that: (a) extracts data from 3 sources in parallel, (b) joins/transforms in a single task, (c) loads to a destination, (d) sends a Slack/email notification. Use proper default_args, retries, and tags.</p>
+</div><div class="card"><div class="card-title">Assignment 3: DAG Design Document (Advanced)</div>
+<p>For a scenario with 10 data sources, 3 transformation stages, and 2 output targets: design the DAG structure, decide on TaskGroup boundaries, set concurrency limits, and document the retry strategy for each stage. Include a visual DAG diagram.</p>
+</div></details>
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What does @task decorator do in the TaskFlow API?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Creates a BashOperator</div><div class="quiz-opt" data-correct="true">B) Wraps a Python function as a PythonOperator with automatic XCom</div><div class="quiz-opt" data-correct="false">C) Defines a DAG</div><div class="quiz-opt" data-correct="false">D) Schedules a task</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">When does a @daily DAG for 2024-01-01 actually execute?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 2024-01-01 00:00</div><div class="quiz-opt" data-correct="true">B) 2024-01-02 00:00 (after the interval ends)</div><div class="quiz-opt" data-correct="false">C) Immediately</div><div class="quiz-opt" data-correct="false">D) 2024-01-01 12:00</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What does catchup=False do?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Disables the DAG</div><div class="quiz-opt" data-correct="true">B) Only runs the most recent interval, skipping missed ones</div><div class="quiz-opt" data-correct="false">C) Prevents retries</div><div class="quiz-opt" data-correct="false">D) Stops backfill</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">How do you define a schedule that runs every 6 hours?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) schedule='@6h'</div><div class="quiz-opt" data-correct="true">B) schedule=timedelta(hours=6)</div><div class="quiz-opt" data-correct="false">C) schedule='6h'</div><div class="quiz-opt" data-correct="false">D) schedule=every(6)</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What are default_args used for?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Defining the DAG name</div><div class="quiz-opt" data-correct="true">B) Setting defaults (retries, timeout, owner) applied to all tasks</div><div class="quiz-opt" data-correct="false">C) Configuring the scheduler</div><div class="quiz-opt" data-correct="false">D) Database connection</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: What does @task decorator do in the TaskFlow API?</div><div class="answer-correct">✅ B) Wraps a Python function as a PythonOperator with automatic XCom</div><div class="answer-explain">The @task decorator automatically wraps a Python function as a PythonOperator and pushes its return value to XCom, so downstream tasks can receive it without any extra code. Option A is wrong because @task has nothing to do with BashOperator.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: When does a @daily DAG for 2024-01-01 actually execute?</div><div class="answer-correct">✅ B) 2024-01-02 00:00 (after the interval ends)</div><div class="answer-explain">Airflow triggers a DAG run only after its data interval is complete, so a @daily DAG for 2024-01-01 runs at the start of 2024-01-02. Option A is wrong because the interval has not finished yet at 2024-01-01 00:00.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: What does catchup=False do?</div><div class="answer-correct">✅ B) Only runs the most recent interval, skipping missed ones</div><div class="answer-explain">catchup=False tells Airflow to skip all intervals that were missed between start_date and now, and only queue the most recent interval. Option D is wrong because catchup=False does not affect the airflow dags backfill command, which is a separate manual operation.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: How do you define a schedule that runs every 6 hours?</div><div class="answer-correct">✅ B) schedule=timedelta(hours=6)</div><div class="answer-explain">timedelta(hours=6) is the correct Python object for a 6-hour interval between runs. Option A is wrong because '@6h' is not a valid Airflow preset string; valid presets use words like '@hourly' or '@daily'.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: What are default_args used for?</div><div class="answer-correct">✅ B) Setting defaults (retries, timeout, owner) applied to all tasks</div><div class="answer-explain">default_args is a dictionary passed to the DAG constructor whose key-value pairs (retries, retry_delay, owner, email_on_failure) are applied as defaults to every task in the DAG. Option A is wrong because the DAG name is set by the dag_id parameter, not default_args.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you apply this in production?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failure modes?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance implications and mitigation strategies.</div></div>
+</div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Setting start_date to datetime.now()</div><p>This creates a moving target — the scheduler can never determine when to trigger. Always use a fixed past date like <code>datetime(2024, 1, 1)</code>.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Forgetting catchup=False</div><p>With catchup=True (default), Airflow creates runs for every missed interval between start_date and now. A daily DAG with start_date 2 years ago creates 730 backfill runs instantly.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Circular Dependencies</div><p>A DAG must be acyclic — <code>a &gt;&gt; b &gt;&gt; a</code> causes an import error. Always verify the Graph view shows no cycles after editing dependencies.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 One Mega-Task Instead of Granular Tasks</div><p>Putting all logic in a single task loses visibility into which step failed. Break work into focused tasks so retries are granular and logs are clear.</p></div></details>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item">A DAG is defined in Python using the <code>with DAG(...)</code> context manager</li>
+<li class="obj-item">Tasks are operator instances; dependencies use <code>&gt;&gt;</code> (bitshift) or <code>set_downstream()</code></li>
+<li class="obj-item">schedule_interval accepts cron expressions or presets (@daily, @hourly, @weekly)</li>
+<li class="obj-item">start_date must be a fixed date; catchup=False prevents massive backfills</li>
+<li class="obj-item">TaskGroups visually organize related tasks without affecting execution semantics</li>
+<li class="obj-item">max_active_runs prevents resource overload from parallel DAG runs</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Concept / Command</th><th>Description</th></tr>
+<tr><td>with DAG(...) as dag:</td><td>Context manager defining a workflow</td></tr>
+<tr><td>task_a &gt;&gt; task_b</td><td>Set dependency: task_b runs after task_a</td></tr>
+<tr><td>[a, b] &gt;&gt; c</td><td>Fan-in: c waits for both a and b</td></tr>
+<tr><td>a &gt;&gt; [b, c]</td><td>Fan-out: b and c run in parallel after a</td></tr>
+<tr><td>schedule_interval</td><td>Cron or preset (@daily, @hourly, @once, None)</td></tr>
+<tr><td>start_date</td><td>Fixed datetime — first possible execution date</td></tr>
+<tr><td>catchup=False</td><td>Skip backfilling missed runs</td></tr>
+<tr><td>max_active_runs=1</td><td>Only 1 DAG run at a time (prevents overlap)</td></tr>
+<tr><td>TaskGroup('name')</td><td>Visual grouping of tasks in the UI</td></tr>
+<tr><td>{{ ds }}</td><td>Jinja template: execution date as YYYY-MM-DD string</td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-01.html">← Day 1</a><a class="btn btn-primary next-btn" href="day-03.html">Day 3 →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "Two DAG definition styles?", "a": "Classic: with DAG() + operators. TaskFlow: @dag + @task decorators (Airflow 2.0+)"}, {"q": "What is execution_date / logical_date?", "a": "The START of the data interval the DAG run processes — not when it actually executes"}, {"q": "What does catchup=True do?", "a": "Runs all missed DAG intervals between start_date and now on first enable"}, {"q": "How to manually run historical dates?", "a": "airflow dags backfill -s START_DATE -e END_DATE dag_id"}, {"q": "What are default_args?", "a": "Dict of defaults applied to all tasks: owner, retries, retry_delay, email_on_failure"}, {"q": "@daily schedule means?", "a": "Run once per day — specifically at midnight after each calendar day completes"}, {"q": "How does TaskFlow infer dependencies?", "a": "From function call chain: transform(extract()) means extract runs before transform"}, {"q": "What is a timetable?", "a": "Custom schedule logic (Airflow 2.2+) for non-cron patterns like business days only"}];
+</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-14';</script>
+</body>
+</html>

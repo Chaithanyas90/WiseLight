@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Phase 16 Day 5 — Anomaly Detection &amp; Drift | CDE</title><link rel="stylesheet" href="../assets/css/main.css?v=5"></head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 16 — Data Quality &amp; Observability</a><span class="sep">›</span><span class="current">Day 5</span></div>
+    <div class="topbar-right"><button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-16" data-day="day-05">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+  </div>
+  <div class="page">
+    <div class="meta-bar"><div class="meta-item">📅 <span>Day 5 of 8</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Intermediate</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 5 — Anomaly Detection &amp; Drift</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Z-scores, time-series anomalies, schema drift, volume drift</p>
+    <div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+      <button class="tab-btn" data-tab="resources">📚 Resources</button></div>
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Learning Objectives</h2><ul><li>Detect anomalies: Z-score, IQR, moving averages</li>
+        <li>Identify volume anomalies</li>
+        <li>Detect schema drift</li>
+        <li>Monitor distribution drift (PSI, KL)</li>
+        <li>Implement time-series detection</li>
+        <li>Build automated alerts</li></ul></div></div>
+    <div class="tab-pane" id="theory"><div class="section-block"><div class="section-heading">📚 Core Concepts</div><div class="card mb-12"><div class="card-title">Statistical Methods</div><p>Z-score > 3 = anomaly. IQR: outside Q1-1.5*IQR to Q3+1.5*IQR. Moving average comparison.</p></div>
+      <div class="card mb-12"><div class="card-title">Volume Drift</div><p>Monitor row counts. Alert if > 20% deviation from trailing 7-day average.</p></div>
+      <div class="card mb-12"><div class="card-title">Schema Drift</div><p>Track column additions/removals/type changes vs stored baseline.</p></div>
+      <div class="card mb-12"><div class="card-title">Distribution Drift</div><p>PSI > 0.2 = significant shift. KL divergence for information-theoretic measure.</p></div></div></div>
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 Visual</div>
+      <div class="card"><div class="card-title">Anomaly Detection &amp; Data Drift</div>
+<pre class="ascii-art">
+┌──────────────────────────────────────────────────────────────────┐
+│            ANOMALY DETECTION IN DATA PIPELINES                    │
+├──────────────────────────────────────────────────────────────────┤
+│                                                                    │
+│  VOLUME ANOMALY:        DISTRIBUTION DRIFT:     SCHEMA DRIFT:    │
+│  ┌───────────────┐     ┌───────────────┐      ┌────────────┐   │
+│  │ rows/day:     │     │  Before: N(50,5)│      │ v1: A,B,C  │   │
+│  │  Mon: 10K     │     │  After:  N(70,5)│      │ v2: A,B,C,D│   │
+│  │  Tue: 10K     │     │  ▲ DRIFT!      │      │ ▲ NEW COL! │   │
+│  │  Wed: 10K     │     └───────────────┘      └────────────┘   │
+│  │  Thu: 500 ◀ ! │                                               │
+│  └───────────────┘     FRESHNESS ANOMALY:     NULL SPIKE:        │
+│                         ┌───────────────┐      ┌────────────┐   │
+│  STATISTICAL METHODS:   │ Normal: 6am   │      │ email null%│   │
+│  • Z-score (> 3σ)      │ Today: no data │      │ Mon: 1%    │   │
+│  • IQR (1.5x IQR)      │ by 10am ◀ !   │      │ Tue: 1%    │   │
+│  • Moving average       └───────────────┘      │ Wed: 45% ◀!│   │
+│  • KS test (drift)                              └────────────┘   │
+│  • Prophet (seasonal)                                             │
+└──────────────────────────────────────────────────────────────────┘
+</pre></div></div></div>
+    <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+      <div class="code-block"><div class="code-header"><span class="code-label">Python — Statistical Anomaly Detection</span><button class="code-copy">📋 Copy</button></div>
+<pre>import numpy as np
+from scipy import stats
+
+def detect_volume_anomaly(daily_counts, threshold_zscore=3):
+    """Detect if today's row count is anomalous vs historical."""
+    mean = np.mean(daily_counts[:-1])  # Exclude today
+    std = np.std(daily_counts[:-1])
+    today = daily_counts[-1]
+    zscore = (today - mean) / std if std > 0 else 0
+    return {
+        'today': today,
+        'mean': round(mean, 1),
+        'zscore': round(zscore, 2),
+        'is_anomaly': abs(zscore) > threshold_zscore,
+        'direction': 'drop' if zscore < 0 else 'spike',
+    }
+
+def detect_distribution_drift(baseline, current, threshold=0.05):
+    """Detect distribution shift using Kolmogorov-Smirnov test."""
+    ks_stat, p_value = stats.ks_2samp(baseline, current)
+    return {
+        'ks_statistic': round(ks_stat, 4),
+        'p_value': round(p_value, 6),
+        'is_drift': p_value < threshold,
+        'severity': 'high' if p_value < 0.001 else 'medium' if p_value < threshold else 'none',
+    }
+
+def detect_null_spike(historical_null_rates, current_null_rate, multiplier=3):
+    """Alert if null rate spikes above historical norm."""
+    mean_rate = np.mean(historical_null_rates)
+    threshold = mean_rate * multiplier
+    return {
+        'current_rate': round(current_null_rate, 4),
+        'historical_mean': round(mean_rate, 4),
+        'threshold': round(threshold, 4),
+        'is_spike': current_null_rate > max(threshold, 0.05),
+    }
+
+# Example
+counts = [10000, 10200, 9800, 10100, 10050, 9900, 500]  # Today = 500
+print(detect_volume_anomaly(counts))
+# {'today': 500, 'mean': 10008.3, 'zscore': -68.12, 'is_anomaly': True, 'direction': 'drop'}
+</pre></div>
+      <div class="code-block"><div class="code-header"><span class="code-label">Python — Schema Drift Detection</span><button class="code-copy">📋 Copy</button></div>
+<pre>def detect_schema_drift(expected_schema, actual_schema):
+    """Compare expected vs actual schema and report changes."""
+    expected_cols = set(expected_schema.keys())
+    actual_cols = set(actual_schema.keys())
+    
+    added = actual_cols - expected_cols
+    removed = expected_cols - actual_cols
+    type_changes = {}
+    for col in expected_cols & actual_cols:
+        if expected_schema[col] != actual_schema[col]:
+            type_changes[col] = {
+                'expected': expected_schema[col],
+                'actual': actual_schema[col],
+            }
+    
+    return {
+        'has_drift': bool(added or removed or type_changes),
+        'added_columns': list(added),
+        'removed_columns': list(removed),
+        'type_changes': type_changes,
+        'severity': 'critical' if removed or type_changes else 'info' if added else 'none',
+    }
+</pre></div></div></div>
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+      <div class="card"><div class="card-title">Exercise 1: Volume Anomaly Detector</div>
+        <p>1. Collect 30 days of row counts from a table (or simulate realistic data)</p>
+        <p>2. Implement Z-score detection with threshold=3</p>
+        <p>3. Inject an anomaly (set one day to 10% of normal) and verify detection</p>
+        <p>4. Try IQR method: anomaly if value < Q1-1.5*IQR or > Q3+1.5*IQR</p>
+        <p>5. Compare sensitivity of Z-score vs IQR — which catches more edge cases?</p>
+      </div>
+      <div class="card"><div class="card-title">Exercise 2: Distribution Drift Detection</div>
+        <p>1. Generate two samples: baseline (normal, mean=50) and current (mean=55)</p>
+        <p>2. Run KS test and verify drift is detected (p < 0.05)</p>
+        <p>3. Gradually shift the mean (50→51→52...) and find the detection threshold</p>
+        <p>4. Apply to a real column: compare this week vs last week distributions</p>
+      </div>
+      <div class="card"><div class="card-title">Exercise 3: Automated Drift Monitor</div>
+        <p>1. Build a script that profiles key columns daily and stores the profile</p>
+        <p>2. Compare today vs yesterday: volume, null rates, distinct counts, distributions</p>
+        <p>3. Alert (print/log) when any metric exceeds its threshold</p>
+        <p>4. Generate a daily drift report summarizing all checked tables</p>
+      </div></div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Assignments</div>
+      <div class="card"><div class="card-title">Assignment 1: Detection Methods Comparison (Mini)</div>
+        <p>Compare anomaly detection methods: Z-score, IQR, moving average, Prophet, isolation forest. For each: strengths, weaknesses, when to use, and sensitivity to seasonality.</p>
+      </div>
+      <div class="card"><div class="card-title">Assignment 2: Multi-Metric Monitor (Medium)</div>
+        <p>Build a monitoring class that tracks 5 metrics per table (volume, null rate, distinct count, mean, freshness). Store 30 days of history. Alert on anomalies using adaptive thresholds (mean + 3*std of rolling 14-day window).</p>
+      </div>
+      <div class="card"><div class="card-title">Assignment 3: ML-Based Anomaly Detection (Advanced)</div>
+        <p>Implement seasonal anomaly detection using Facebook Prophet: train on 90 days of volume data, predict expected range, flag actuals outside the confidence interval. Compare with simple Z-score — when does ML add value?</p>
+      </div></div></div>
+    <div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Z-score > 3 means:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Normal</div><div class="quiz-opt" data-correct="true">B) Anomaly (3+ std devs from mean)</div><div class="quiz-opt" data-correct="false">C) Missing</div><div class="quiz-opt" data-correct="false">D) Duplicate</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Volume drift:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Schema change</div><div class="quiz-opt" data-correct="true">B) Unexpected row count changes</div><div class="quiz-opt" data-correct="false">C) Corruption</div><div class="quiz-opt" data-correct="false">D) Latency</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">PSI measures:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Performance</div><div class="quiz-opt" data-correct="true">B) Distribution shift over time</div><div class="quiz-opt" data-correct="false">C) Table size</div><div class="quiz-opt" data-correct="false">D) Nulls</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Schema drift:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Duplicates</div><div class="quiz-opt" data-correct="true">B) Column/type changes unexpectedly</div><div class="quiz-opt" data-correct="false">C) Slow queries</div><div class="quiz-opt" data-correct="false">D) Full disk</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">Significant PSI:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 0.01</div><div class="quiz-opt" data-correct="false">B) 0.1</div><div class="quiz-opt" data-correct="true">C) > 0.2</div><div class="quiz-opt" data-correct="false">D) 1.0</div></div></div>
+      <div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+      <div class="quiz-result" id="quizResult"></div></div>
+    <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>      <div class="answer-item"><div class="answer-q">Q1: Z-score > 3 means:</div><div class="answer-correct">✅ B) Anomaly (3+ std devs from mean)</div></div>
+      <div class="answer-item"><div class="answer-q">Q2: Volume drift:</div><div class="answer-correct">✅ B) Unexpected row count changes</div></div>
+      <div class="answer-item"><div class="answer-q">Q3: PSI measures:</div><div class="answer-correct">✅ B) Distribution shift over time</div></div>
+      <div class="answer-item"><div class="answer-q">Q4: Schema drift:</div><div class="answer-correct">✅ B) Column/type changes unexpectedly</div></div>
+      <div class="answer-item"><div class="answer-q">Q5: Significant PSI:</div><div class="answer-correct">✅ C) > 0.2</div></div>
+</div>
+    <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Screening-level explanation.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Production use?<span class="iq-arrow">▶</span></div><div class="iq-body">Trade-offs and practices.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases?<span class="iq-arrow">▶</span></div><div class="iq-body">Failures and mitigation.</div></div></div>
+    <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
+      <div class="card mb-12"><div class="card-title">🚫 Static Thresholds for Seasonal Data</div><p>A fixed "< 5000 rows" threshold triggers false alarms on weekends and holidays. Use adaptive thresholds (day-of-week baselines, rolling averages) that account for natural patterns.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Alerting on Every Drift</div><p>Statistical drift does not always mean a problem — seasonal shifts, legitimate business changes, and A/B tests all cause drift. Include context: is the drift expected? Has it happened before?</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Not Storing Historical Profiles</div><p>Without profile history, you cannot calculate baselines, detect trends, or investigate when a problem started. Store daily profiles for at least 90 days.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Ignoring Schema Drift</div><p>A new column seems harmless, but a removed or type-changed column breaks downstream consumers. Track schema changes and alert immediately — especially for critical tables.</p></div></div>
+    <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
+      <li class="obj-item">Anomaly detection catches unexpected changes: volume drops, null spikes, distribution shifts, schema changes</li>
+      <li class="obj-item">Z-score and IQR work for simple cases; KS test detects distribution drift statistically</li>
+      <li class="obj-item">Adaptive thresholds (day-of-week, rolling windows) reduce false alarms from seasonal patterns</li>
+      <li class="obj-item">Schema drift detection catches structural changes: new/dropped columns, type changes</li>
+      <li class="obj-item">Store profile history (30-90 days) to enable baselines, trends, and root cause investigation</li>
+      <li class="obj-item">Not all drift is bad — seasonal changes and business events cause legitimate shifts</li>
+    </ul></div></div>
+    <div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Method / Concept</th><th>Description</th></tr>
+      <tr><td>Z-score > 3</td><td>Value is more than 3 standard deviations from mean</td></tr>
+      <tr><td>IQR method</td><td>Anomaly if value < Q1-1.5*IQR or > Q3+1.5*IQR</td></tr>
+      <tr><td>KS test (p < 0.05)</td><td>Kolmogorov-Smirnov: distributions are statistically different</td></tr>
+      <tr><td>Moving average</td><td>Compare today vs rolling N-day average</td></tr>
+      <tr><td>Volume anomaly</td><td>Unexpected drop/spike in daily row counts</td></tr>
+      <tr><td>Null spike</td><td>Null rate jumps above historical baseline (3x mean)</td></tr>
+      <tr><td>Distribution drift</td><td>Column values shift to a different statistical pattern</td></tr>
+      <tr><td>Schema drift</td><td>Columns added, removed, or type-changed unexpectedly</td></tr>
+      <tr><td>Adaptive threshold</td><td>Threshold adjusts based on day-of-week or rolling history</td></tr>
+      <tr><td>Profile history</td><td>Store daily stats per column for 30-90 days as baseline</td></tr>
+    </table></div></div>
+    <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button></div></div>
+      <div class="fc-item" data-front="What is a Z-score anomaly?" data-back="A value more than 3 standard deviations from the mean of historical data — statistically unlikely to be normal"></div>
+      <div class="fc-item" data-front="What is the KS test used for?" data-back="Kolmogorov-Smirnov test: determines if two distributions are statistically different (p < 0.05 = drift detected)"></div>
+      <div class="fc-item" data-front="What is an adaptive threshold?" data-back="A threshold that adjusts based on patterns (day-of-week, seasonality, rolling window) instead of a static number"></div>
+      <div class="fc-item" data-front="What is schema drift?" data-back="Unexpected changes in table structure: new columns, removed columns, or column type changes"></div>
+      <div class="fc-item" data-front="Why store profile history?" data-back="Enables baseline calculation, trend detection, and root-cause investigation when anomalies are detected"></div>
+      <div class="fc-item" data-front="What is a null spike?" data-back="A sudden increase in null rate for a column above its historical baseline — often indicates upstream data source issues"></div>
+      <div class="fc-item" data-front="When is drift NOT a problem?" data-back="Seasonal changes, legitimate business events (promotions, launches), A/B tests, or intentional schema migrations"></div>
+      <div class="fc-item" data-front="IQR method formula?" data-back="Anomaly if value < Q1 - 1.5*IQR or > Q3 + 1.5*IQR, where IQR = Q3 - Q1"></div>
+      </div>
+    <div class="tab-pane" id="resources"><div class="section-heading"><span class="icon">📚</span>Resources</div><div class="grid-2" style="margin-top:16px"><div class="card"><div class="card-title" style="margin-bottom:10px">📖 Documentation</div><ul><li><a href="https://docs.scipy.org/doc/scipy/reference/stats.html" target="_blank">SciPy Statistics Reference</a></li><li><a href="https://facebook.github.io/prophet/" target="_blank">Prophet (Meta) — Time Series</a></li><li><a href="https://scikit-learn.org/stable/modules/outlier_detection.html" target="_blank">Scikit-learn Outlier Detection</a></li></ul></div><div class="card"><div class="card-title" style="margin-bottom:10px">🛠 Tools</div><ul><li><a href="https://github.com/whylabs/whylogs" target="_blank">whylogs (profile + drift)</a></li><li><a href="https://github.com/SeldonIO/alibi-detect" target="_blank">Alibi Detect (drift detection)</a></li><li><a href="https://github.com/evidentlyai/evidently" target="_blank">Evidently AI (data monitoring)</a></li></ul></div><div class="card"><div class="card-title" style="margin-bottom:10px">📺 Videos</div><ul><li><a href="https://www.youtube.com/results?search_query=anomaly+detection+data+pipeline" target="_blank">Anomaly Detection in Pipelines</a></li><li><a href="https://www.youtube.com/results?search_query=data+drift+detection" target="_blank">Data Drift Detection</a></li><li><a href="https://www.youtube.com/results?search_query=evidently+ai+tutorial" target="_blank">Evidently AI Tutorial</a></li></ul></div><div class="card"><div class="card-title" style="margin-bottom:10px">📝 Articles</div><ul><li><a href="https://www.montecarlodata.com/blog-data-anomaly-detection/" target="_blank">Data Anomaly Detection (Monte Carlo)</a></li><li><a href="https://evidentlyai.com/blog/data-drift-detection-large-datasets" target="_blank">Drift Detection at Scale</a></li><li><a href="https://towardsdatascience.com/tagged/anomaly-detection" target="_blank">Anomaly Detection on TDS</a></li></ul></div></div></div>
+    <div class="day-nav"><a href="day-04.html" class="btn btn-ghost prev-btn">← Day 4</a><a href="day-06.html" class="btn btn-primary next-btn">Day 6 →</a></div>
+  </div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Z-score anomaly?", "a": "Value > 3 std devs from mean"}, {"q": "IQR method?", "a": "Flag below Q1-1.5*IQR or above Q3+1.5*IQR"}, {"q": "Volume drift?", "a": "Unexpected row count changes vs history"}, {"q": "Schema drift?", "a": "Unannounced column/type/structure changes"}, {"q": "PSI?", "a": "Population Stability Index — >0.2 = significant"}, {"q": "Detect volume?", "a": "Compare today vs rolling avg ± threshold"}, {"q": "Distribution drift cause?", "a": "Upstream changes, new sources, population shifts"}, {"q": "Monitor schema?", "a": "Store baseline, compare each run, alert on diff"}];</script>
+<script src="../assets/js/curricula.js?v=5"></script>
+<script src="../assets/js/app.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-16';</script>
+</body></html>

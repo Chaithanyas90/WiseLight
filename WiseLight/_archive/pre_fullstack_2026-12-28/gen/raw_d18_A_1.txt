@@ -1,0 +1,141 @@
+{
+ "subtitle": "Explain how objects share behaviour through prototypes, predict what this points to, and copy objects and handle errors safely.",
+ "read_minutes": 10,
+ "hook": "You build a shop app with fifty product objects, and each one carries its own copy of the same price-formatting function. Then a button calls a method and it suddenly says `this` is undefined. Today you learn how JavaScript really shares behaviour between objects, and why `this` changes with the way you call a function.",
+ "big_idea": "Objects share behaviour by linking to other objects (prototypes), and `this` is decided by how a function is called, not where it is written.",
+ "objectives": [
+  {"icon": "🔗", "title": "Follow the prototype chain", "text": "You will trace how JavaScript looks up a property through linked objects, using `Object.create`, constructor functions and `new`."},
+  {"icon": "🏗️", "title": "Rewrite prototypes as classes", "text": "You will rebuild the same inheritance with `class`, `extends` and `super`, and see that classes are syntactic sugar over prototypes."},
+  {"icon": "🎯", "title": "Predict the value of this", "text": "You will apply the five `this` rules and fix a lost `this` with `call`, `apply` or `bind`."},
+  {"icon": "🛡️", "title": "Protect, copy and report", "text": "You will lock objects with descriptors and `Object.freeze`, copy them with `structuredClone`, and throw your own error types."}
+ ],
+ "analogy": {
+  "text": "Think of a pile of recipe cards. Each card lists its own steps, and at the bottom it says \"anything missing? see card B\". Card B says \"see the master card\". When you cook, you follow the notes down the pile until you find the step you need.",
+  "limit": "Real prototype links are not copies: if the master card changes, every card that points to it sees the change immediately."
+ },
+ "theory": [
+  {
+   "icon": "🔗",
+   "heading": "The prototype chain",
+   "paragraphs": [
+    "Every JavaScript object has a hidden link to another object. That other object is called its **prototype**. When you read a property that the object does not have, JavaScript follows the link and looks there instead.",
+    "The links form a **prototype chain**. JavaScript walks up the chain one object at a time until it finds the property or reaches the end. The end of every chain is `null`. If nothing is found, you get `undefined`.",
+    "`Object.create(proto)` makes a new, empty object whose prototype is `proto`. It is the most direct way to build a link by hand. Be careful with two similar names: `__proto__` is the hidden link that every object has, and `prototype` is a normal property found only on functions."
+   ],
+   "steps": [],
+   "syntax": {"lang": "javascript", "code": "// make an object that links to another object\nconst child = Object.create(parent);\n\n// read the link (the modern way)\nObject.getPrototypeOf(child) === parent; // true\n\n// check only the object's own properties, not the chain\nObject.hasOwn(child, \"name\");"},
+   "points": [
+    {"term": "Lookup", "text": "Reading `obj.x` checks obj first, then its prototype, then that object's prototype, until `null`."},
+    {"term": "Writing", "text": "Assigning `obj.x = 1` creates or changes the property on obj itself and leaves the prototype alone."},
+    {"term": "Shared methods", "text": "A method stored once on a prototype can be used by thousands of objects without being copied."},
+    {"term": "Object.hasOwn", "text": "It tells you whether a property lives on the object itself, not further up the chain."}
+   ],
+   "table": {
+    "head": ["Name", "Lives on", "What it means"],
+    "rows": [
+     ["`__proto__`", "every object", "The hidden link to the object's prototype (an old name, avoid writing to it)"],
+     ["`prototype`", "functions and classes", "The object that becomes the link for objects made with `new`"],
+     ["`Object.getPrototypeOf(obj)`", "any object", "The modern, safe way to read the link"]
+    ]
+   },
+   "callouts": [
+    {"type": "info", "text": "In the DevTools Console, the link shows up as `[[Prototype]]` when you expand an object. The double square brackets mean it is an internal slot, not a normal property."}
+   ]
+  },
+  {
+   "icon": "🏗️",
+   "heading": "Constructor functions, new and class",
+   "paragraphs": [
+    "A **constructor function** is a normal function that is meant to be called with `new`. By habit its name starts with a capital letter, like `Dog`. Inside it, `this` is the new object being built.",
+    "When you write `new Dog(\"Rex\")`, JavaScript does four things. It creates an empty object, links that object to `Dog.prototype`, runs the function with `this` set to the new object, and returns the object.",
+    "The `class` keyword is **syntactic sugar** over all of this. Sugar means a nicer way to write the same thing. A class still creates a function, its methods still live on `ClassName.prototype`, and `extends` still links one prototype to another. Inside a class, `super(...)` calls the parent constructor and `super.method()` calls the parent's version of a method."
+   ],
+   "steps": [
+    "`new` creates a fresh empty object.",
+    "The object's hidden link is set to the function's `prototype`.",
+    "The function runs with `this` pointing at the new object.",
+    "The new object is returned, unless the function returns a different object."
+   ],
+   "syntax": {"lang": "javascript", "code": "// constructor function style\nfunction Dog(name) {\n  this.name = name;\n}\nDog.prototype.speak = function () { /* shared method */ };\n\n// the same idea with class\nclass Puppy extends Dog {\n  constructor(name) {\n    super(name); // run the parent constructor first\n  }\n}"},
+   "points": [
+    {"term": "Constructor", "text": "A function called with `new` that fills in the new object's own properties."},
+    {"term": "Instance", "text": "An object made by `new`, such as `rex` from `new Dog(\"Rex\")`."},
+    {"term": "extends", "text": "Links the child's prototype to the parent's prototype so lookups continue up the chain."},
+    {"term": "instanceof", "text": "Checks whether a prototype appears anywhere in an object's chain."},
+    {"term": "Class limits", "text": "A class must be called with `new`, and its code always runs in strict mode."}
+   ],
+   "table": null,
+   "callouts": [
+    {"type": "warn", "text": "Forgetting `new` on a constructor function runs it as a plain call. The `this` rules below then decide what happens, and the result is rarely what you wanted."}
+   ]
+  },
+  {
+   "icon": "🎯",
+   "heading": "The five this rules and call, apply, bind",
+   "paragraphs": [
+    "The keyword `this` is a hidden value available inside every function. It is not fixed when you write the function. It is decided each time the function is **called**, by looking at how the call is written.",
+    "There are five rules. Check them in this order: was it called with `new`, with `call`/`apply`/`bind`, as `obj.method()`, as a plain call, or is it an arrow function? An arrow function is different from all the others because it has no `this` of its own. It uses the `this` of the code around it.",
+    "Three helper methods let you choose `this` yourself. `call(thisValue, a, b)` runs the function at once with arguments listed one by one. `apply(thisValue, [a, b])` does the same with an array of arguments. `bind(thisValue)` does not run anything. It returns a new function with `this` locked in."
+   ],
+   "steps": [],
+   "syntax": {"lang": "javascript", "code": "fn.call(person, \"a\", \"b\");   // run now, args one by one\nfn.apply(person, [\"a\", \"b\"]); // run now, args in an array\nconst locked = fn.bind(person); // run later, this is fixed\nlocked();"},
+   "points": [
+    {"term": "Lost this", "text": "Copying a method into a variable, or passing it as a callback, removes the object before the dot."},
+    {"term": "Fix with bind", "text": "`method.bind(obj)` gives you a copy that always uses `obj` as `this`."},
+    {"term": "Arrow callbacks", "text": "Inside a method, an arrow function keeps the method's `this`, which is why arrows suit callbacks."},
+    {"term": "Do not use arrows as methods", "text": "An arrow function written directly in an object literal does not get that object as `this`."}
+   ],
+   "table": {
+    "head": ["Rule", "How the call looks", "Value of this"],
+    "rows": [
+     ["`new`", "`new Shop(\"A\")`", "the brand-new object"],
+     ["Explicit", "`show.call(other)`", "`other`"],
+     ["Implicit", "`shop.show()`", "`shop`, the object before the dot"],
+     ["Default", "`show()`", "`undefined` in strict mode, the global object otherwise"],
+     ["Arrow", "`() => this.name`", "the `this` of the surrounding code"]
+    ]
+   },
+   "callouts": [
+    {"type": "info", "text": "Code inside a `class` and inside a module is always in strict mode (Day 15), so a lost `this` becomes `undefined` and fails loudly instead of quietly using the global object."}
+   ]
+  },
+  {
+   "icon": "🔒",
+   "heading": "Property descriptors, freeze and getters",
+   "paragraphs": [
+    "Every property carries a small settings card called a **property descriptor**. It has `value`, plus three switches: `writable` (can the value change?), `enumerable` (does it show up in loops and `Object.keys`?) and `configurable` (can the settings be changed or the property deleted?).",
+    "`Object.defineProperty(obj, \"key\", { ... })` creates or changes a property with exactly the settings you give. Switches you leave out default to `false`. `Object.getOwnPropertyDescriptor(obj, \"key\")` shows you the settings card, which is a good way to check your work.",
+    "`Object.freeze(obj)` locks an object completely: no adding, removing or changing properties. `Object.seal(obj)` is gentler: you can still change existing values, but you cannot add or remove properties. Both are **shallow**, so objects nested inside are not locked.",
+    "A **getter** (`get name() { ... }`) runs a function when you read a property. A **setter** (`set name(value) { ... }`) runs a function when you assign to it. They look like plain properties from outside, so a setter is a good place to check the value."
+   ],
+   "steps": [],
+   "syntax": {"lang": "javascript", "code": "Object.defineProperty(obj, \"id\", {\n  value: 101,\n  writable: false,\n  enumerable: false,\n});\n\nconst user = {\n  _age: 20,\n  get age() { return this._age; },\n  set age(v) { /* check v, then store it */ },\n};"},
+   "points": [
+    {"term": "writable", "text": "When `false`, assigning a new value fails (an error in strict mode, silently ignored otherwise)."},
+    {"term": "enumerable", "text": "When `false`, the property is hidden from `Object.keys` and `for...in`, but still readable."},
+    {"term": "configurable", "text": "When `false`, you cannot delete the property or change its settings again."},
+    {"term": "freeze vs seal", "text": "Freeze blocks adding, removing and changing. Seal blocks adding and removing only."},
+    {"term": "Accessor property", "text": "A property made with `get` or `set` calls code instead of just holding a value."}
+   ],
+   "table": null,
+   "callouts": [
+    {"type": "warn", "text": "Writing to a frozen or read-only property only throws an error in strict mode. In sloppy mode the write is quietly ignored, which hides bugs."}
+   ]
+  },
+  {
+   "icon": "📋",
+   "heading": "Copying objects and Intl formatting",
+   "paragraphs": [
+    "A **shallow copy** copies only the top level. Nested objects and arrays are still shared between the original and the copy. Spread, as in `{ ...shop }`, and `Object.assign` make shallow copies. Changing a nested array through one of them changes it in both.",
+    "A **deep copy** duplicates everything, all the way down. The built-in `structuredClone(value)` makes one. It handles nested objects, arrays, dates, maps and sets. It cannot copy functions (it throws an error), and class instances come back as plain objects without their prototype.",
+    "`Intl` is a built-in set of tools for showing numbers and dates the way people in a given place expect. `new Intl.NumberFormat(locale, options).format(n)` formats numbers and money. `new Intl.DateTimeFormat(locale, options).format(date)` formats dates. A **locale** is a language-and-region code such as `\"en-US\"` or `\"de-DE\"`.",
+    "Always pass the locale yourself when you need a predictable result. If you leave it out, the output depends on the visitor's browser settings."
+   ],
+   "steps": [],
+   "syntax": {"lang": "javascript", "code": "const shallow = { ...original };         // top level only\nconst deep = structuredClone(original); // everything\n\nnew Intl.NumberFormat(\"en-US\", { style: \"currency\", currency: \"USD\" }).format(1234.5); // \"$1,234.50\"\nnew Intl.DateTimeFormat(\"en-GB\", { dateStyle: \"long\", timeZone: \"UTC\" }).format(someDate);"},
+   "points": [
+    {"term": "Shared nesting", "text": "In a shallow copy, `copy.shelf` and `original.shelf` are the very same object."},
+    {"term": "structuredClone", "text": "The modern deep copy tool. Do not use `JSON.parse(JSON.stringify(x))` when dates or `undefined` matter."},
+    {"term": "Cannot clone functions", "text": "`structuredClone` throws a `DataCloneError` if the value contains a function."},
+    {"term": "Intl.NumberFormat", "text": "Adds separators, decimals and currency symbols that match the locale."},
+    {"term": "Intl.DateT

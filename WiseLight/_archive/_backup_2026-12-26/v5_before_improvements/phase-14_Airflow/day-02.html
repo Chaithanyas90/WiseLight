@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase 14 Day 2 — DAGs &amp; Task Definitions | CDE</title>
+  <link rel="stylesheet" href="../assets/css/main.css?v=5">
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 14 — Apache Airflow</a><span class="sep">›</span><span class="current">Day 2</span></div>
+    <div class="topbar-right"><button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-14" data-day="day-02">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+  </div>
+  <div class="page">
+    <div class="meta-bar">
+      <div class="meta-item">📅 <span>Day 2 of 7</span></div>
+      <div class="meta-item">⏱️ <span>~2 hours</span></div>
+      <div class="meta-item">🎯 <span>Intermediate</span></div>
+      <div class="meta-item">📝 <span>5-question quiz</span></div>
+    </div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 2 — DAGs &amp; Task Definitions</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Writing DAGs, @task decorator, TaskFlow API, scheduling, catchup, and backfill</p>
+
+    <div class="section-tabs">
+      <button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+      <button class="tab-btn" data-tab="resources">📚 Resources</button>
+    </div>
+
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Learning Objectives</h2><ul>
+        <li>Write a DAG using both classic and TaskFlow API styles</li>
+        <li>Configure schedule intervals: cron, timedelta, timetables</li>
+        <li>Understand execution_date vs logical_date vs data_interval</li>
+        <li>Use @task decorator for PythonOperator tasks</li>
+        <li>Control catchup and backfill behavior</li>
+        <li>Set default_args for retries, timeouts, and owners</li>
+    </ul></div></div>
+
+    <div class="tab-pane" id="theory"><div class="section-block"><div class="section-heading">📚 Core Concepts</div>
+      <div class="card mb-12"><div class="card-title">DAG Definition</div><p><code>with DAG('my_dag', schedule='@daily', start_date=datetime(2024,1,1)) as dag:</code>. Classic style defines tasks separately. TaskFlow: <code>@dag(schedule='@daily')</code> decorator on a function that calls <code>@task</code> functions.</p></div>
+      <div class="card mb-12"><div class="card-title">TaskFlow API</div><p><code>@task def extract(): return data</code>. Return values become XComs automatically. Dependencies inferred from function calls: <code>transform(extract())</code> implies extract → transform. Cleaner, more Pythonic.</p></div>
+      <div class="card mb-12"><div class="card-title">Scheduling</div><p><code>schedule='@daily'</code> (preset), <code>'0 2 * * *'</code> (cron), <code>timedelta(hours=6)</code>, or <code>None</code> (manual). <strong>execution_date</strong> / <strong>logical_date</strong>: the start of the data interval, NOT when the task runs. A daily DAG for Jan 1 runs on Jan 2.</p></div>
+      <div class="card mb-12"><div class="card-title">Catchup &amp; Backfill</div><p><code>catchup=True</code> (default): runs all missed intervals since start_date. <code>catchup=False</code>: only runs the latest interval. Backfill: <code>airflow dags backfill -s START -e END dag_id</code> to manually run historical dates.</p></div>
+    </div></div>
+
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 Visual</div>
+      <div class="card"><div class="card-title">DAG Lifecycle &amp; Task States</div>
+<pre class="ascii-art">
+  DAG FILE (Python)                    DAG RUN
+  ┌──────────────────┐                ┌──────────────────────────┐
+  │ with DAG(...):   │   Scheduler    │  Run ID: scheduled__...  │
+  │   task_a         │──────────────▶│  State: running          │
+  │   task_b         │   parses &amp;    │                          │
+  │   task_a >> task_b│   schedules   │  task_a: ✅ success      │
+  └──────────────────┘                │  task_b: 🔄 running      │
+                                       └──────────────────────────┘
+
+  TASK INSTANCE STATES:
+  ┌────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐
+  │  none  │─▶│scheduled│─▶│ queued  │─▶│ running │─▶│ success │
+  └────────┘  └─────────┘  └─────────┘  └─────────┘  └─────────┘
+                                              │
+                                              ▼
+                                         ┌─────────┐  ┌──────────┐
+                                         │  failed │─▶│up_for    │
+                                         └─────────┘  │retry     │
+                                                       └──────────┘
+</pre></div>
+      <div class="card"><div class="card-title">Task Dependency Patterns</div>
+<pre class="ascii-art">
+  LINEAR:          FAN-OUT:          FAN-IN:          DIAMOND:
+  A → B → C       A ──┬── B        A ──┐             A ──┬── B
+                       ├── C        B ──┼── D              │
+                       └── D        C ──┘              A ──┴── C
+                                                           │
+                                                           D
+</pre></div></div></div>
+    <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+      <div class="code-block"><div class="code-header"><span class="code-label">Python — DAG with Multiple Tasks &amp; Dependencies</span><button class="code-copy">📋 Copy</button></div>
+<pre>from airflow import DAG
+from airflow.operators.python import PythonOperator
+from airflow.operators.bash import BashOperator
+from datetime import datetime, timedelta
+
+default_args = {
+    'owner': 'analytics',
+    'retries': 1,
+    'retry_delay': timedelta(minutes=3),
+    'email_on_failure': True,
+    'email': ['team@company.com'],
+}
+
+with DAG(
+    dag_id='etl_daily_sales',
+    default_args=default_args,
+    schedule_interval='0 6 * * *',  # Daily at 6 AM
+    start_date=datetime(2024, 1, 1),
+    catchup=False,
+    tags=['etl', 'sales'],
+    max_active_runs=1,
+) as dag:
+
+    extract = BashOperator(
+        task_id='extract_data',
+        bash_command='python /scripts/extract.py --date {{ ds }}',
+    )
+
+    def transform_fn(**kwargs):
+        exec_date = kwargs['ds']
+        print(f"Transforming data for {exec_date}")
+        # transformation logic here
+
+    transform = PythonOperator(
+        task_id='transform_data',
+        python_callable=transform_fn,
+    )
+
+    load = BashOperator(
+        task_id='load_warehouse',
+        bash_command='python /scripts/load.py --date {{ ds }}',
+    )
+
+    notify = BashOperator(
+        task_id='send_notification',
+        bash_command='echo "ETL complete for {{ ds }}"',
+    )
+
+    # Dependencies
+    extract >> transform >> load >> notify
+</pre></div>
+      <div class="code-block"><div class="code-header"><span class="code-label">Python — Task Groups &amp; Dynamic Tasks</span><button class="code-copy">📋 Copy</button></div>
+<pre>from airflow.utils.task_group import TaskGroup
+
+with DAG('grouped_pipeline', ...):
+
+    with TaskGroup('ingestion') as ingest_group:
+        for source in ['orders', 'customers', 'products']:
+            PythonOperator(
+                task_id=f'ingest_{source}',
+                python_callable=ingest_source,
+                op_args=[source],
+            )
+
+    with TaskGroup('transformation') as transform_group:
+        clean = PythonOperator(task_id='clean', python_callable=clean_data)
+        enrich = PythonOperator(task_id='enrich', python_callable=enrich_data)
+        clean >> enrich
+
+    publish = PythonOperator(task_id='publish', python_callable=publish_results)
+
+    ingest_group >> transform_group >> publish
+</pre></div></div></div>
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+      <div class="card"><div class="card-title">Exercise 1: Build a 3-Task Linear DAG</div>
+        <p>1. Create <code>dags/linear_pipeline.py</code></p>
+        <p>2. Define 3 PythonOperator tasks: extract, transform, load</p>
+        <p>3. Set <code>extract >> transform >> load</code> dependencies</p>
+        <p>4. Trigger the DAG and verify all 3 tasks run in order</p>
+        <p>5. Intentionally fail the transform task — observe that load is skipped</p>
+      </div>
+      <div class="card"><div class="card-title">Exercise 2: Fan-Out / Fan-In Pattern</div>
+        <p>1. Create a DAG with 1 start task, 3 parallel tasks, then 1 end task</p>
+        <p>2. Use <code>[task_a, task_b, task_c] >> end_task</code> syntax for fan-in</p>
+        <p>3. Run the DAG and observe parallel execution in the Gantt chart</p>
+        <p>4. Add a sleep(5) to one parallel task — confirm others don't wait</p>
+      </div>
+      <div class="card"><div class="card-title">Exercise 3: Dynamic Task Generation</div>
+        <p>1. Create a DAG that generates tasks dynamically from a list</p>
+        <p>2. Use a for-loop to create PythonOperator tasks for 5 tables</p>
+        <p>3. Wrap them in a TaskGroup for clean UI visualization</p>
+        <p>4. Verify all dynamically-created tasks appear in the Graph view</p>
+      </div></div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Assignments</div>
+      <div class="card"><div class="card-title">Assignment 1: DAG Configuration Reference (Mini)</div>
+        <p>Create a reference document listing all important DAG parameters: schedule_interval (cron + presets), start_date, catchup, max_active_runs, default_args, tags, concurrency. Provide an example value and explanation for each.</p>
+      </div>
+      <div class="card"><div class="card-title">Assignment 2: Multi-Source ETL DAG (Medium)</div>
+        <p>Build a DAG that: (a) extracts data from 3 sources in parallel, (b) joins/transforms in a single task, (c) loads to a destination, (d) sends a Slack/email notification. Use proper default_args, retries, and tags.</p>
+      </div>
+      <div class="card"><div class="card-title">Assignment 3: DAG Design Document (Advanced)</div>
+        <p>For a scenario with 10 data sources, 3 transformation stages, and 2 output targets: design the DAG structure, decide on TaskGroup boundaries, set concurrency limits, and document the retry strategy for each stage. Include a visual DAG diagram.</p>
+      </div></div></div>
+
+    <div class="tab-pane" id="quiz">
+      <div class="section-heading"><span class="icon">📊</span>Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What does @task decorator do in the TaskFlow API?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Creates a BashOperator</div><div class="quiz-opt" data-correct="true">B) Wraps a Python function as a PythonOperator with automatic XCom</div><div class="quiz-opt" data-correct="false">C) Defines a DAG</div><div class="quiz-opt" data-correct="false">D) Schedules a task</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">When does a @daily DAG for 2024-01-01 actually execute?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 2024-01-01 00:00</div><div class="quiz-opt" data-correct="true">B) 2024-01-02 00:00 (after the interval ends)</div><div class="quiz-opt" data-correct="false">C) Immediately</div><div class="quiz-opt" data-correct="false">D) 2024-01-01 12:00</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What does catchup=False do?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Disables the DAG</div><div class="quiz-opt" data-correct="true">B) Only runs the most recent interval, skipping missed ones</div><div class="quiz-opt" data-correct="false">C) Prevents retries</div><div class="quiz-opt" data-correct="false">D) Stops backfill</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">How do you define a schedule that runs every 6 hours?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) schedule='@6h'</div><div class="quiz-opt" data-correct="true">B) schedule=timedelta(hours=6)</div><div class="quiz-opt" data-correct="false">C) schedule='6h'</div><div class="quiz-opt" data-correct="false">D) schedule=every(6)</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What are default_args used for?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Defining the DAG name</div><div class="quiz-opt" data-correct="true">B) Setting defaults (retries, timeout, owner) applied to all tasks</div><div class="quiz-opt" data-correct="false">C) Configuring the scheduler</div><div class="quiz-opt" data-correct="false">D) Database connection</div></div></div>
+      <div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+      <div class="quiz-result" id="quizResult"></div>
+    </div>
+
+    <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+      <div class="answer-item"><div class="answer-q">Q1: What does @task decorator do in the TaskFlow API?</div><div class="answer-correct">✅ B) Wraps a Python function as a PythonOperator with automatic XCom</div></div>
+      <div class="answer-item"><div class="answer-q">Q2: When does a @daily DAG for 2024-01-01 actually execute?</div><div class="answer-correct">✅ B) 2024-01-02 00:00 (after the interval ends)</div></div>
+      <div class="answer-item"><div class="answer-q">Q3: What does catchup=False do?</div><div class="answer-correct">✅ B) Only runs the most recent interval, skipping missed ones</div></div>
+      <div class="answer-item"><div class="answer-q">Q4: How do you define a schedule that runs every 6 hours?</div><div class="answer-correct">✅ B) schedule=timedelta(hours=6)</div></div>
+      <div class="answer-item"><div class="answer-q">Q5: What are default_args used for?</div><div class="answer-correct">✅ B) Setting defaults (retries, timeout, owner) applied to all tasks</div></div>
+    </div>
+
+    <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you apply this in production?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
+      <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failure modes?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance implications and mitigation strategies.</div></div>
+    </div>
+
+    <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
+      <div class="card mb-12"><div class="card-title">🚫 Setting start_date to datetime.now()</div><p>This creates a moving target — the scheduler can never determine when to trigger. Always use a fixed past date like <code>datetime(2024, 1, 1)</code>.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Forgetting catchup=False</div><p>With catchup=True (default), Airflow creates runs for every missed interval between start_date and now. A daily DAG with start_date 2 years ago creates 730 backfill runs instantly.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 Circular Dependencies</div><p>A DAG must be acyclic — <code>a >> b >> a</code> causes an import error. Always verify the Graph view shows no cycles after editing dependencies.</p></div>
+      <div class="card mb-12"><div class="card-title">🚫 One Mega-Task Instead of Granular Tasks</div><p>Putting all logic in a single task loses visibility into which step failed. Break work into focused tasks so retries are granular and logs are clear.</p></div>
+    </div>
+
+    <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
+      <li class="obj-item">A DAG is defined in Python using the <code>with DAG(...)</code> context manager</li>
+      <li class="obj-item">Tasks are operator instances; dependencies use <code>>></code> (bitshift) or <code>set_downstream()</code></li>
+      <li class="obj-item">schedule_interval accepts cron expressions or presets (@daily, @hourly, @weekly)</li>
+      <li class="obj-item">start_date must be a fixed date; catchup=False prevents massive backfills</li>
+      <li class="obj-item">TaskGroups visually organize related tasks without affecting execution semantics</li>
+      <li class="obj-item">max_active_runs prevents resource overload from parallel DAG runs</li>
+    </ul></div></div>
+    <div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Concept / Command</th><th>Description</th></tr>
+      <tr><td>with DAG(...) as dag:</td><td>Context manager defining a workflow</td></tr>
+      <tr><td>task_a >> task_b</td><td>Set dependency: task_b runs after task_a</td></tr>
+      <tr><td>[a, b] >> c</td><td>Fan-in: c waits for both a and b</td></tr>
+      <tr><td>a >> [b, c]</td><td>Fan-out: b and c run in parallel after a</td></tr>
+      <tr><td>schedule_interval</td><td>Cron or preset (@daily, @hourly, @once, None)</td></tr>
+      <tr><td>start_date</td><td>Fixed datetime — first possible execution date</td></tr>
+      <tr><td>catchup=False</td><td>Skip backfilling missed runs</td></tr>
+      <tr><td>max_active_runs=1</td><td>Only 1 DAG run at a time (prevents overlap)</td></tr>
+      <tr><td>TaskGroup('name')</td><td>Visual grouping of tasks in the UI</td></tr>
+      <tr><td>{{ ds }}</td><td>Jinja template: execution date as YYYY-MM-DD string</td></tr>
+    </table></div></div>
+
+    <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button></div></div></div>
+
+    <div class="tab-pane" id="resources">
+      <div class="section-heading"><span class="icon">📚</span>Additional Resources</div>
+      <div class="grid-2" style="margin-top:16px">
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">📖 Official Docs</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/dags.html" target="_blank">Airflow — DAGs</a> — DAG definition and configuration</li>
+            <li><a href="https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/tasks.html" target="_blank">Airflow — Tasks</a> — Task instances and states</li>
+            <li><a href="https://airflow.apache.org/docs/apache-airflow/stable/howto/timetable.html" target="_blank">Airflow — Scheduling</a> — Cron expressions and timetables</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🌐 Free Learning</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://www.astronomer.io/guides/dags/" target="_blank">Astronomer — DAG Guide</a> — Writing production DAGs</li>
+            <li><a href="https://www.startdataengineering.com/post/writing-your-first-dag/" target="_blank">Start DE — First DAG</a> — Step-by-step DAG creation</li>
+            <li><a href="https://airflow.apache.org/docs/apache-airflow/stable/tutorial/taskflow.html" target="_blank">TaskFlow Tutorial</a> — Modern @task decorator pattern</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🎬 Video</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://www.youtube.com/watch?v=K9AnJ9_ZAXE&t=1200" target="_blank">DAG Definition — freeCodeCamp</a> — DAG section from full course</li>
+            <li><a href="https://www.youtube.com/watch?v=43wHwwZhJMo" target="_blank">DAGs Explained — Marc Lamberti</a> — DAG authoring patterns</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px">🛠 Tools</div>
+          <ul style="font-size:.84rem;color:var(--text-secondary);padding-left:1.2em">
+            <li><a href="https://crontab.guru/" target="_blank">crontab.guru</a> — Build DAG schedules</li>
+            <li><a href="https://airflow.apache.org/docs/apache-airflow/stable/cli-and-env-variables-ref.html" target="_blank">Airflow CLI</a> — Test and trigger DAGs locally</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="day-nav"><a href="day-01.html" class="btn btn-ghost prev-btn">← Day 1</a><a href="day-03.html" class="btn btn-primary next-btn">Day 3 →</a></div>
+  </div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "Two DAG definition styles?", "a": "Classic: with DAG() + operators. TaskFlow: @dag + @task decorators (Airflow 2.0+)"}, {"q": "What is execution_date / logical_date?", "a": "The START of the data interval the DAG run processes — not when it actually executes"}, {"q": "What does catchup=True do?", "a": "Runs all missed DAG intervals between start_date and now on first enable"}, {"q": "How to manually run historical dates?", "a": "airflow dags backfill -s START_DATE -e END_DATE dag_id"}, {"q": "What are default_args?", "a": "Dict of defaults applied to all tasks: owner, retries, retry_delay, email_on_failure"}, {"q": "@daily schedule means?", "a": "Run once per day — specifically at midnight after each calendar day completes"}, {"q": "How does TaskFlow infer dependencies?", "a": "From function call chain: transform(extract()) means extract runs before transform"}, {"q": "What is a timetable?", "a": "Custom schedule logic (Airflow 2.2+) for non-cron patterns like business days only"}];
+</script>
+<script src="../assets/js/curricula.js?v=5"></script>
+<script src="../assets/js/app.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-14';</script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+{
+  "examples": [
+    {
+      "title": "Watch an event travel through the page",
+      "why": "When you click a button, the click does not stay on the button. It travels down through its parents and then back up, and knowing that order explains most surprises with events.",
+      "steps": [
+        "`addEventListener('click', handler)` tells the browser: run this function when a click happens on this element. The click is the event, and the function is the listener.",
+        "A click first travels down from the page to the button. This is the capturing phase. A listener only joins it when you pass `true` as the third argument, so `outer capture` and `middle capture` run first.",
+        "Then the click reaches the button itself (`button target`) and travels back up. This is the bubbling phase, and it is the default for listeners, so `middle bubble` and `outer bubble` run last.",
+        "`event.stopPropagation()` stops the event from travelling any further. In the second click, the bubble listeners on the parents never run. The capture listeners already ran, because they come before the button.",
+        "`inner.click()` makes the browser act as if a user clicked the button, so the page can test itself."
+      ],
+      "lang": "html",
+      "code": "<div id=\"outer\">\n  <div id=\"middle\">\n    <button id=\"inner\">Pay now</button>\n  </div>\n</div>\n\n<script>\nconst outer = document.getElementById('outer');\nconst middle = document.getElementById('middle');\nconst inner = document.getElementById('inner');\n\nouter.addEventListener('click', function () { console.log('outer capture'); }, true);\nmiddle.addEventListener('click', function () { console.log('middle capture'); }, true);\ninner.addEventListener('click', function () { console.log('button target'); });\nmiddle.addEventListener('click', function () { console.log('middle bubble'); });\nouter.addEventListener('click', function () { console.log('outer bubble'); });\n\ninner.click();\n\ninner.addEventListener('click', function (event) {\n  event.stopPropagation();\n  console.log('button stops it');\n});\nconsole.log('--- second click');\ninner.click();\n</script>",
+      "output": "outer capture\nmiddle capture\nbutton target\nmiddle bubble\nouter bubble\n--- second click\nouter capture\nmiddle capture\nbutton target\nbutton stops it"
+    },
+    {
+      "title": "Handle many buttons with one listener",
+      "why": "A shopping list changes as people add and remove items. Event delegation means you put one listener on the parent, so items added later work without any extra code.",
+      "steps": [
+        "Delegation means listening on a parent and checking which child was clicked. It works because clicks bubble up from the child to the parent.",
+        "`event.target` is the exact element that was clicked. `closest('button[data-action=remove]')` walks up from it and returns the matching remove button, or `null` when the click was somewhere else.",
+        "The `keydown` event is a keyboard event. `event.key` holds the key name, so the listener reacts only to `Enter`. Mouse events such as `click`, `dblclick` and `mouseover` work in the same way.",
+        "A `CustomEvent` is an event you invent. Here `item:removed` carries data in its `detail` property, and `bubbles: true` lets the listener on `document` hear it.",
+        "The Eggs item did not exist when the page loaded. Its remove button still works, because the one listener on the list covers every button inside it."
+      ],
+      "lang": "html",
+      "code": "<ul id=\"list\">\n  <li>Milk <button data-action=\"remove\">Remove</button></li>\n  <li>Bread <button data-action=\"remove\">Remove</button></li>\n</ul>\n<input id=\"item\" placeholder=\"Add item\">\n\n<script>\nconst list = document.getElementById('list');\nconst input = document.getElementById('item');\n\nlist.addEventListener('click', function (event) {\n  const button = event.target.closest('button[data-action=remove]');\n  if (!button) return;\n  const item = button.parentElement;\n  const label = item.firstChild.textContent.trim();\n  item.remove();\n  list.dispatchEvent(new CustomEvent('item:removed', {\n    bubbles: true,\n    detail: { label: label }\n  }));\n});\n\ndocument.addEventListener('item:removed', function (event) {\n  console.log('Removed:', event.detail.label, '- left:', list.children.length);\n});\n\ninput.addEventListener('keydown', function (event) {\n  if (event.key !== 'Enter' || input.value.trim() === '') return;\n  const li = document.createElement('li');\n  li.append(input.value.trim() + ' ');\n  const button = document.createElement('button');\n  button.dataset.action = 'remove';\n  button.textContent = 'Remove';\n  li.append(button);\n  list.append(li);\n  input.value = '';\n});\n\nlist.querySelector('button').click();\ninput.value = 'Eggs';\ninput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));\nconsole.log('Items now:', list.children.length);\nlist.lastElementChild.querySelector('button').click();\n</script>",
+      "output": "Removed: Milk - left: 1\nItems now: 2\nRemoved: Eggs - left: 1"
+    },
+    {
+      "title": "Check a form before it is sent",
+      "why": "A form that sends bad data wastes the visitor's time and the server's. The browser can tell you whether each field is valid, and you decide what happens next.",
+      "steps": [
+        "A form fires a `submit` event when someone sends it. By default the browser then reloads or leaves the page. `event.preventDefault()` cancels that default action so your code stays in control.",
+        "`email.checkValidity()` is part of the Constraint Validation API. It returns `true` when the field follows its own rules, here `required` and `type=\"email\"`.",
+        "`email.validity` explains why a field failed. `valueMissing` is `true` for an empty required field, and `typeMismatch` is `true` when the text is not shaped like an email.",
+        "The page sends the `submit` event itself with `dispatchEvent`, so the check runs without a user. `defaultPrevented` shows that `preventDefault()` was called."
+      ],
+      "lang": "html",
+      "code": "<form id=\"newsletter\">\n  <label for=\"email\">Email</label>\n  <input id=\"email\" type=\"email\" required>\n  <button type=\"submit\">Subscribe</button>\n</form>\n<p id=\"result\"></p>\n\n<script>\nconst form = document.getElementById('newsletter');\nconst email = document.getElementById('email');\nconst result = document.getElementById('result');\n\nform.addEventListener('submit', function (event) {\n  event.preventDefault();\n  if (!email.checkValidity()) {\n    result.textContent = 'Enter a valid email';\n    return;\n  }\n  result.textContent = 'Subscribed: ' + email.value;\n});\n\nfunction trySubmit() {\n  const submitEvent = new Event('submit', { cancelable: true });\n  form.dispatchEvent(submitEvent);\n  console.log(result.textContent + ' | prevented: ' + submitEvent.defaultPrevented);\n}\n\nconsole.log('Empty - valueMissing:', email.validity.valueMissing);\nemail.value = 'bob';\nconsole.log('bob - typeMismatch:', email.validity.typeMismatch);\ntrySubmit();\nemail.value = 'bob@shop.com';\ntrySubmit();\n</script>",
+      "output": "Empty - valueMissing: true\nbob - typeMismatch: true\nEnter a valid email | prevented: true\nSubscribed: bob@shop.com | prevented: true"
+    }
+  ],
+  "tryit": {
+    "title": "Build a form with live validation",
+    "intro": "This sign-up form checks each field every time it changes, shows a message under it, and blocks the submit event until everything is valid. Read the logged lines under the preview to follow what the code did. No internet connection is needed.",
+    "panes": {
+      "html": "<form id=\"signup\" novalidate>\n  <label for=\"name\">Name</label>\n  <input id=\"name\" required pattern=\"[A-Za-z ]{3,}\">\n  <p class=\"note\" id=\"name-msg\"></p>\n\n  <label for=\"email\">Email</label>\n  <input id=\"email\" type=\"email\" required>\n  <p class=\"note\" id=\"email-msg\"></p>\n\n  <label for=\"age\">Age</label>\n  <input id=\"age\" type=\"number\" min=\"13\" max=\"99\" required>\n  <p class=\"note\" id=\"age-msg\"></p>\n\n  <button id=\"send\" type=\"submit\">Join</button>\n</form>\n<p id=\"status\"></p>",
+      "css": "body { font-family: sans-serif; max-width: 360px; margin: 1rem auto; }\nlabel { display: block; margin-top: 0.75rem; }\ninput { padding: 0.4rem; width: 100%; box-sizing: border-box; }\ninput.bad { border: 2px solid crimson; }\n.note { color: crimson; margin: 0.25rem 0 0; min-height: 1.2rem; }\n#status { font-weight: bold; }",
+      "js": "const form = document.getElementById('signup');\nconst nameInput = document.getElementById('name');\nconst emailInput = document.getElementById('email');\nconst ageInput = document.getElementById('age');\nconst statusBox = document.getElementById('status');\n\nfunction messageFor(input) {\n  const v = input.validity;\n  if (v.valueMissing) return 'Please fill this in';\n  if (v.typeMismatch) return 'That does not look like an email';\n  if (v.patternMismatch) return 'Use at least 3 

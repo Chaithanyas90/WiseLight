@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Phase 21 Day 6 — Lambda &amp; Step Functions | CDE</title><link rel="stylesheet" href="../assets/css/main.css?v=10"></head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+  <div class="topbar">
+    <div class="breadcrumb"><a href="../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 21 — AWS for Data Engineers</a><span class="sep">›</span><span class="current">Day 6</span></div>
+    <div class="topbar-right"><button class="btn btn-primary" id="markCompleteBtn" data-phase="phase-21" data-day="day-06">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+  </div>
+  <div class="page">
+    <div class="meta-bar"><div class="meta-item">📅 <span>Day 6 of 10</span></div><div class="meta-item">⏱️ <span>~2 hours</span></div><div class="meta-item">🎯 <span>Advanced</span></div><div class="meta-item">📝 <span>5-question quiz</span></div></div>
+    <h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 6 — Lambda &amp; Step Functions</h1>
+    <p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Event-driven compute, triggers, layers, Step Functions orchestration, and error handling</p>
+    <div class="section-tabs"><button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+      <button class="tab-btn" data-tab="theory">📚 Theory</button>
+      <button class="tab-btn" data-tab="visual">🎨 Visual</button>
+      <button class="tab-btn" data-tab="code">💻 Code</button>
+      <button class="tab-btn" data-tab="practice">🏋 Practice</button>
+      <button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+      <button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+      <button class="tab-btn" data-tab="answers">✅ Answers</button>
+      <button class="tab-btn" data-tab="interview">🎤 Interview</button>
+      <button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+      <button class="tab-btn" data-tab="summary">📋 Summary</button>
+      <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+      <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
+    <div class="tab-pane active" id="objectives"><div class="card"><h2>Learning Objectives</h2><ul><li>Create Lambda functions for data processing tasks</li>
+        <li>Configure triggers: S3 events, CloudWatch, API Gateway</li>
+        <li>Use Lambda layers for shared dependencies</li>
+        <li>Orchestrate multi-step workflows with Step Functions</li>
+        <li>Handle errors, retries, and timeouts</li>
+        <li>Compare Lambda vs Glue for ETL workloads</li></ul></div></div>
+    <div class="tab-pane" id="theory"><div class="section-block"><div class="section-heading">📚 Core Concepts</div><div class="card mb-12"><div class="card-title">AWS Lambda</div><p>Serverless compute. Run code without servers. Pay per request + duration. Max 15 min runtime, 10GB memory. Triggers: S3 events, API Gateway, CloudWatch Events, Kinesis, SQS.</p></div>
+      <div class="card mb-12"><div class="card-title">Step Functions</div><p>Visual workflow orchestrator. Define state machines (JSON/AST). States: Task, Choice, Parallel, Wait, Map. Handles retries, error catching, timeouts. Perfect for multi-step data pipelines.</p></div>
+      <div class="card mb-12"><div class="card-title">Lambda for Data Engineering</div><p>File landing trigger: S3 → Lambda → validate + move to processed/. Lightweight transforms. File format conversion. Metadata extraction. NOT for heavy ETL (use Glue instead).</p></div>
+      <div class="card mb-12"><div class="card-title">Lambda vs Glue</div><p>Lambda: lightweight, event-driven, sub-15min tasks. Glue: heavy ETL, Spark-based, long-running, bookmarks. Step Functions: orchestrate both Lambda and Glue in a workflow.</p></div></div></div>
+    <div class="tab-pane" id="visual"><div class="section-block"><div class="section-heading">🎨 Visual</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">
+┌──────── Lambda + Step Functions Architecture ──────────────────┐
+│                                                                 │
+│  Event Sources → Lambda Function → Destinations                 │
+│  ┌─────────┐   ┌──────────────┐   ┌──────────────┐           │
+│  │ S3 Event│──▶│  Lambda      │──▶│ S3 / DynamoDB│           │
+│  │ API GW  │   │  (Python/    │   │ SQS / SNS   │           │
+│  │ SQS     │   │   Node/Java) │   │ Redshift    │           │
+│  │ Schedule│   │  Max 15 min  │   └──────────────┘           │
+│  │ Kinesis │   │  Max 10GB RAM│                               │
+│  └─────────┘   └──────────────┘                               │
+│                                                                 │
+│  ┌─── Step Functions (Orchestration) ────────────────────────┐ │
+│  │                                                            │ │
+│  │  Start → Validate → Transform → Load → Notify             │ │
+│  │                                                            │ │
+│  │  States: Task, Choice, Parallel, Map, Wait, Fail          │ │
+│  │  Features: Retry, Catch, Timeout, Map (fan-out)            │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│                                                                 │
+│  Use Lambda for: light transforms (&lt;15min, &lt;10GB)             │
+│  Use Glue/EMR for: heavy ETL (hours, TBs)                      │
+└─────────────────────────────────────────────────────────────────┘
+</pre></div></div></div>
+    <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
+      <div class="code-block"><div class="code-header"><span>Lambda Function — S3 Event Processing</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>import json, boto3, pandas as pd
+from io import BytesIO
+
+s3 = boto3.client('s3')
+
+def lambda_handler(event, context):
+    """Process new CSV uploads: validate, transform, write Parquet."""
+    for record in event['Records']:
+        bucket = record['s3']['bucket']['name']
+        key = record['s3']['object']['key']
+
+        # Read CSV from S3
+        obj = s3.get_object(Bucket=bucket, Key=key)
+        df = pd.read_csv(BytesIO(obj['Body'].read()))
+
+        # Transform
+        df.columns = [c.lower().replace(' ', '_') for c in df.columns]
+        df['processed_at'] = pd.Timestamp.now().isoformat()
+        df = df.dropna(subset=['order_id'])
+
+        # Write Parquet to processed/
+        out_key = key.replace('raw/', 'processed/').replace('.csv', '.parquet')
+        buffer = BytesIO()
+        df.to_parquet(buffer, index=False)
+        s3.put_object(Bucket=bucket, Key=out_key, Body=buffer.getvalue())
+
+    return {'statusCode': 200, 'processed': len(event['Records'])}</code></pre></div>
+      <div class="code-block"><div class="code-header"><span>Step Functions State Machine (ASL JSON)</span><button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.code-block').querySelector('code').textContent)">📋 Copy</button></div><pre><code>{
+  "Comment": "Data Pipeline Orchestration",
+  "StartAt": "ValidateInput",
+  "States": {
+    "ValidateInput": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-1:123:function:validate",
+      "Next": "ProcessFiles",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "NotifyFailure"}]
+    },
+    "ProcessFiles": {
+      "Type": "Map",
+      "ItemsPath": "$.files",
+      "MaxConcurrency": 5,
+      "Iterator": {
+        "StartAt": "TransformFile",
+        "States": {
+          "TransformFile": {
+            "Type": "Task",
+            "Resource": "arn:aws:lambda:...:transform",
+            "Retry": [{"ErrorEquals": ["States.ALL"],
+                       "MaxAttempts": 3, "BackoffRate": 2}],
+            "End": true
+          }
+        }
+      },
+      "Next": "LoadToWarehouse"
+    },
+    "LoadToWarehouse": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:...:load-redshift",
+      "Next": "NotifySuccess"
+    },
+    "NotifySuccess": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {"TopicArn": "arn:...", "Message": "Pipeline OK"},
+      "End": true
+    },
+    "NotifyFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {"TopicArn": "arn:...", "Message.$": "$.Cause"},
+      "End": true
+    }
+  }
+}</code></pre></div></div></div>
+    <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+      <div class="card mb-12"><div class="card-title">Exercise 1: First Lambda</div><p>Create a Lambda that processes S3 CSV uploads: reads file, validates schema, writes Parquet. Configure S3 trigger on raw/ prefix. Upload a test file and verify output.</p></div>
+      <div class="card mb-12"><div class="card-title">Exercise 2: Lambda Layers</div><p>Package pandas+pyarrow into a Lambda Layer. Attach to your function. Verify dependencies work. Compare cold-start times with and without layers.</p></div>
+      <div class="card mb-12"><div class="card-title">Exercise 3: Step Functions Workflow</div><p>Create a state machine that chains: validate → transform → load. Add Catch (error routing) and Retry (transient failures). Test with both valid and invalid inputs.</p></div>
+      <div class="card mb-12"><div class="card-title">Exercise 4: Map State Parallelism</div><p>Use Map state to process 10 files in parallel (each runs a Lambda). Set MaxConcurrency=5. Observe execution in the console. Measure total vs sequential time.</p></div></div></div>
+    <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">📝 Assignments</div>
+      <div class="card mb-12"><div class="card-title">Assignment 1: Serverless ETL Pipeline</div><p>Build end-to-end: S3 event → Lambda validates → Step Functions orchestrates → Lambda transforms → Lambda loads to Redshift → SNS notifies. Add DLQ for failures.</p></div>
+      <div class="card mb-12"><div class="card-title">Assignment 2: Lambda vs Glue Decision Guide</div><p>Build the same ETL in both Lambda and Glue. Compare: time limits, cost, cold starts, dev experience. Write a decision framework for when to use each.</p></div></div></div>
+    <div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
+      <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Lambda maximum runtime is:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 1 minute</div><div class="quiz-opt" data-correct="true">B) 15 minutes</div><div class="quiz-opt" data-correct="false">C) 1 hour</div><div class="quiz-opt" data-correct="false">D) Unlimited</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Step Functions are for:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Single tasks</div><div class="quiz-opt" data-correct="true">B) Orchestrating multi-step workflows with error handling and retries</div><div class="quiz-opt" data-correct="false">C) Storage</div><div class="quiz-opt" data-correct="false">D) Networking</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">S3 → Lambda trigger fires when:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Manually</div><div class="quiz-opt" data-correct="true">B) An object is created/deleted in the configured bucket/prefix</div><div class="quiz-opt" data-correct="false">C) On schedule</div><div class="quiz-opt" data-correct="false">D) At startup</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Lambda layers are for:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Data storage</div><div class="quiz-opt" data-correct="true">B) Sharing dependencies across multiple Lambda functions</div><div class="quiz-opt" data-correct="false">C) Networking</div><div class="quiz-opt" data-correct="false">D) Logging</div></div></div>
+      <div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">For heavy ETL (30+ minutes), prefer:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Lambda</div><div class="quiz-opt" data-correct="true">B) AWS Glue (Spark-based, long-running, with bookmarks)</div><div class="quiz-opt" data-correct="false">C) Step Functions</div><div class="quiz-opt" data-correct="false">D) S3</div></div></div>
+      <div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+      <div class="quiz-result" id="quizResult"></div></div>
+    <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>      <div class="answer-item"><div class="answer-q">Q1: Lambda maximum runtime is:</div><div class="answer-correct">✅ B) 15 minutes</div></div>
+      <div class="answer-item"><div class="answer-q">Q2: Step Functions are for:</div><div class="answer-correct">✅ B) Orchestrating multi-step workflows with error handling and retries</div></div>
+      <div class="answer-item"><div class="answer-q">Q3: S3 → Lambda trigger fires when:</div><div class="answer-correct">✅ B) An object is created/deleted in the configured bucket/prefix</div></div>
+      <div class="answer-item"><div class="answer-q">Q4: Lambda layers are for:</div><div class="answer-correct">✅ B) Sharing dependencies across multiple Lambda functions</div></div>
+      <div class="answer-item"><div class="answer-q">Q5: For heavy ETL (30+ minutes), prefer:</div><div class="answer-correct">✅ B) AWS Glue (Spark-based, long-running, with bookmarks)</div></div>
+</div>
+    <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Explanation.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Production?<span class="iq-arrow">▶</span></div><div class="iq-body">Patterns.</div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases?<span class="iq-arrow">▶</span></div><div class="iq-body">Failures.</div></div></div>
+    <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div><div class="card mb-12"><div class="card-title">🚫 Exceeding Lambda limits for data work</div><p>Lambda caps: 15-minute timeout, 10GB RAM, 512MB /tmp. Large ETL jobs fail silently at these limits. Use Lambda for lightweight transforms; Glue/EMR for heavy processing.</p></div><div class="card mb-12"><div class="card-title">🚫 No error handling in Step Functions</div><p>Without Catch/Retry, one Lambda failure crashes the entire workflow. Always add Retry for transient errors and Catch to route to an error-notification state.</p></div><div class="card mb-12"><div class="card-title">🚫 Cold starts impacting latency</div><p>Idle Lambda functions take 1-5s to initialize. For latency-sensitive triggers, use Provisioned Concurrency or keep warm with scheduled pings.</p></div><div class="card mb-12"><div class="card-title">🚫 Huge deployment packages</div><p>Bundling pandas+numpy in the zip creates 50MB+ packages (slow deploys). Use Lambda Layers for shared deps or container images for complex stacks.</p></div></div>
+    <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list"><li class="obj-item">Lambda: serverless compute, event-driven, auto-scaling, pay-per-invocation (100ms billing)</li><li class="obj-item">Ideal for lightweight data tasks: file validation, format conversion, API calls (&lt;15min, &lt;10GB)</li><li class="obj-item">Step Functions orchestrate multi-step workflows with retry, error handling, and parallel execution (Map state)</li><li class="obj-item">Use Lambda + Step Functions for serverless pipelines; Glue/EMR when data exceeds Lambda limits</li><li class="obj-item">Lambda Layers share dependencies across functions; DLQ captures failures for retry</li></ul></div></div>
+    <div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table"><tr><th>Concept</th><th>Description</th></tr><tr><td>Lambda Handler</td><td>Entry: lambda_handler(event, context)</td></tr><tr><td>Lambda Layers</td><td>Shared deps (pandas, numpy)</td></tr><tr><td>15 min / 10 GB</td><td>Lambda timeout / memory limits</td></tr><tr><td>S3 Trigger</td><td>Invoke on object create/delete</td></tr><tr><td>Step Functions</td><td>State machine orchestrator</td></tr><tr><td>Map State</td><td>Fan-out: process array in parallel</td></tr><tr><td>Choice State</td><td>Conditional branching</td></tr><tr><td>Retry / Catch</td><td>Error handling in workflows</td></tr><tr><td>Provisioned Concurrency</td><td>Eliminate cold starts</td></tr><tr><td>DLQ</td><td>Dead Letter Queue for failures</td></tr></table></div></div>
+    <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">&#9664; Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next &#9654;</button></div></div>
+      <div class="fc-item" data-front="Lambda vs Glue for ETL?" data-back="Lambda: small files, quick transforms, event-driven, 15min limit. Glue: large datasets (GB-TB), Spark, long-running, Catalog integration. Use both together."></div>
+      <div class="fc-item" data-front="What is a Lambda cold start?" data-back="First invocation after idle: AWS provisions container, loads code, runs init (1-5s). Mitigate with Provisioned Concurrency, smaller packages, or keep-warm pings."></div>
+      <div class="fc-item" data-front="Step Functions state types?" data-back="Task (invoke service), Choice (if/else), Parallel (concurrent), Map (iterate array), Wait (delay), Pass (transform), Fail/Succeed (terminal)."></div>
+      <div class="fc-item" data-front="How does Map state work?" data-back="Iterates over an array, running a sub-workflow per item in parallel. MaxConcurrency limits parallelism. Each iteration independent. Perfect for batch file processing."></div>
+      <div class="fc-item" data-front="What is a Lambda Layer?" data-back="ZIP of shared libraries (up to 250MB) attached to functions. Keeps deployment small. Common: pandas/numpy, DB drivers. Versioned independently from function code."></div>
+      <div class="fc-item" data-front="What is a Dead Letter Queue?" data-back="SQS/SNS that captures failed Lambda invocations after all retries. Prevents data loss. Process DLQ later for investigation or automated re-processing."></div></div>
+    
+    <div class="day-nav"><a href="day-05.html" class="btn btn-ghost prev-btn">← Day 5</a><a href="day-07.html" class="btn btn-primary next-btn">Day 7 →</a></div>
+  </div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "Lambda limits?", "a": "15 min max, 10GB RAM, 250MB deployment, 6MB sync payload"}, {"q": "Step Functions?", "a": "Visual workflow orchestrator — state machines with retry, catch, parallel, and choice states"}, {"q": "Lambda triggers for DE?", "a": "S3 events (file landing), CloudWatch cron, SQS messages, Kinesis records"}, {"q": "Lambda vs Glue?", "a": "Lambda: lightweight <15min. Glue: heavy Spark ETL, hours-long, bookmarks"}, {"q": "Lambda layers?", "a": "Shared dependency packages — attach to multiple functions without duplication"}, {"q": "Step Functions pricing?", "a": "Per state transition — $0.025 per 1000 transitions (Standard) or per request (Express)"}, {"q": "Error handling in Step?", "a": "Catch/Retry blocks per state — configurable intervals, backoff, max attempts"}, {"q": "Express vs Standard workflow?", "a": "Standard: long-running, exactly-once. Express: high-volume, at-least-once, <5min"}];</script>
+<script src="../assets/js/curricula.js?v=10"></script>
+<script src="../assets/js/app.js?v=10"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-21';</script>
+</body></html>

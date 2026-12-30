@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Phase 12 Day 9 — Data I/O &amp; Delta Lake with PySpark | CDE</title>
+<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../../../index.html">🏠</a><span class="sep">›</span><a href="index.html">Phase 12 — PySpark</a><span class="sep">›</span><span class="current">Day 9</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-09" data-phase="phase-12" id="markCompleteBtn">○ Mark Complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar">
+<div class="meta-item">📅 <span>Day 9 of 10</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
+<div class="meta-item">🎯 <span>Intermediate</span></div>
+<div class="meta-item">📝 <span>5-question quiz</span></div>
+</div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 9 — Data I/O &amp; Delta Lake with PySpark</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Read/write Parquet, CSV, JSON, Delta Lake, options, partitioning, merge, and time travel</p>
+<div class="section-tabs">
+<button class="tab-btn active" data-tab="objectives">🎯 Objectives</button>
+<button class="tab-btn" data-tab="theory">📚 Theory</button>
+<button class="tab-btn" data-tab="visual">🎨 Visual</button>
+<button class="tab-btn" data-tab="code">💻 Code</button>
+<button class="tab-btn" data-tab="practice">🏋 Practice</button>
+<button class="tab-btn" data-tab="assignments">📝 Assignments</button>
+<button class="tab-btn" data-tab="quiz">📊 Quiz</button>
+<button class="tab-btn" data-tab="answers">✅ Answers</button>
+<button class="tab-btn" data-tab="interview">🎤 Interview</button>
+<button class="tab-btn" data-tab="mistakes">⚠️ Mistakes</button>
+<button class="tab-btn" data-tab="summary">📋 Summary</button>
+<button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
+<button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
+</div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every data pipeline eventually needs to read raw files, write processed results, and handle late-arriving updates without corrupting what is already stored. This lesson gives you the exact PySpark patterns to do all three reliably.</p><p class="wl-bigidea"><strong>Big idea:</strong> Choose the right file format, write partitioned data, and use Delta Lake for safe updates and time travel.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">📂</span><div class="obj-text"><strong>Read and write CSV, JSON, and Parquet files</strong>Controlling options like headers, delimiters, and null values prevents silent data quality errors.</div></div>
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Partition data for fast, targeted reads</strong>Partitioning by date or region lets Spark skip irrelevant files entirely, cutting query time dramatically.</div></div>
+<div class="obj-item"><span class="obj-icon">🔀</span><div class="obj-text"><strong>Merge new records into an existing Delta table</strong>The merge pattern updates changed rows and inserts new ones in a single atomic operation, preventing duplicates.</div></div>
+<div class="obj-item"><span class="obj-icon">⏪</span><div class="obj-text"><strong>Read historical Delta table versions</strong>Time travel lets you audit changes, recover from mistakes, or reproduce a past report without extra backups.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">📄 File Formats and When to Use Them</div><p>Imagine you need to find one number in a pile of papers. It matters a lot whether the pile is a stack of loose receipts or a tidy filing cabinet with labelled drawers. File formats work the same way for Spark.</p><p>In PySpark, the format you pick directly changes how fast your queries run and how much storage costs you. A data engineer picks the format on purpose, not by habit.</p>
+<ul class="wl-points"><li><strong>CSV</strong> keeps every value as plain text and carries no type information. Even for a simple filter, Spark has to scan every row.</li><li><strong>JSON</strong> describes itself, which is handy, but it is wordy and stored row by row. If you only want one column, Spark still has to read the whole file.</li><li><strong>Parquet</strong> is columnar: all the values of one column sit side by side. That layout is what makes compression and predicate pushdown possible.</li><li><strong>Delta Lake</strong> sits on top of Parquet and adds a transaction log. You keep the columnar speed and gain ACID guarantees.</li><li><strong>Predicate pushdown</strong> means Spark checks each row group's statistics against your filter. If a group cannot match, Spark skips it, so less data is read.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Format</th><th>Structure</th><th>Best Use Case</th><th>Key Limitation</th></tr><tr><td><code>CSV</code></td><td>Row-based, plain text</td><td>Data from external systems only</td><td>No types; full scan always required</td></tr><tr><td><code>JSON</code></td><td>Row-based, self-describing</td><td>Semi-structured event data</td><td>Verbose; full scan for column queries</td></tr><tr><td><code>Parquet</code></td><td>Columnar, compressed</td><td>Analytical workloads</td><td>No ACID; no transaction log</td></tr><tr><td><code>Delta Lake</code></td><td>Columnar + transaction log</td><td>Production tables needing reliability</td><td>Requires Delta runtime or library</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Picture CSV as a printed receipt you must read line by line, and Parquet as a spreadsheet with an index that lets you jump straight to the column you need. The picture breaks down in one place: Parquet also compresses your data, and a spreadsheet does not do that automatically.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Reading Files with Option Control</div><p>Raw files are just bytes. Before Spark can turn them into a table, it needs to know where one field ends, which word means missing, and what to do with a broken line.</p><p>Read options are how you tell Spark those rules. Set them well and you avoid silent data-quality problems that only show up weeks later.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df = (
+    spark.read
+    .format("csv")               # or "json", "parquet"
+    .option("header", "true")    # first row = column names
+    .option("inferSchema", "true") # let Spark guess types (slow)
+    .option("delimiter", ",")    # field separator character
+    .option("nullValue", "NA")   # string treated as null
+    .option("mode", "PERMISSIVE") # PERMISSIVE | DROPMALFORMED | FAILFAST
+    .load(file_path)
+)</pre></div>
+<ul class="wl-points"><li><strong>header</strong> tells Spark that the first CSV row holds column names, not data.</li><li><strong>inferSchema</strong> is convenient because Spark guesses the types for you. The price is an extra full pass over the file before real work starts, so avoid it in production.</li><li><strong>delimiter</strong> sets the character that separates fields. If you do not set it, Spark uses a comma.</li><li><strong>nullValue</strong> turns a chosen placeholder string, such as <code>NA</code> or <code>-</code>, into a proper SQL null.</li><li><strong>mode</strong> decides what happens to malformed rows. <code>PERMISSIVE</code> keeps them with nulls, <code>DROPMALFORMED</code> throws them away, and <code>FAILFAST</code> stops the whole read.</li><li><strong>Parquet</strong> stores its schema inside the file. You rarely need extra options, and <code>spark.read.parquet(path)</code> is usually enough.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Option</th><th>Applies To</th><th>Example Value</th><th>Effect</th></tr><tr><td><code>header</code></td><td>CSV</td><td><code>true</code></td><td>Row 1 becomes column names</td></tr><tr><td><code>inferSchema</code></td><td>CSV</td><td><code>true</code></td><td>Spark guesses column types (extra scan)</td></tr><tr><td><code>delimiter</code></td><td>CSV</td><td><code>|</code></td><td>Uses pipe as field separator</td></tr><tr><td><code>nullValue</code></td><td>CSV</td><td><code>NA</code></td><td>Converts the string NA to null</td></tr><tr><td><code>mode</code></td><td>CSV / JSON</td><td><code>FAILFAST</code></td><td>Aborts job on first malformed row</td></tr><tr><td><code>multiLine</code></td><td>JSON</td><td><code>true</code></td><td>Parses records that span multiple lines</td></tr></table></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>In production, give CSV an explicit schema. Using <code>inferSchema</code> makes Spark scan the whole file an extra time before any real work begins.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">✍️ Writing Data: Modes and Partitioning</div><p>Saving a DataFrame is like deciding how to put away groceries. Do you replace the whole shelf, add to it, or leave it alone? And do you sort items into labelled boxes?</p><p>Those two choices are the write mode and the partition strategy. Together they control how files end up laid out on disk.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>(
+    df.write
+    .mode("overwrite")              # overwrite | append | ignore | error
+    .partitionBy("year", "month")  # creates year=.../month=.../ folders
+    .parquet(output_path)
+)</pre></div>
+<ul class="wl-points"><li><strong>overwrite</strong> replaces everything at the destination path with your new data.</li><li><strong>append</strong> adds new files next to the existing ones and leaves the old ones untouched.</li><li><strong>ignore</strong> does nothing if data already exists at that path.</li><li><strong>error</strong> is the default. If the destination path is not empty, Spark throws an exception.</li><li><strong>partitionBy</strong> splits the output into sub-folders by column value, for example <code>year=2024/month=01/</code>.</li><li><strong>Partition pruning</strong> means that when your query filters on a partition column, Spark reads only the matching folders.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Mode</th><th>Existing Data</th><th>Typical Use</th></tr><tr><td><code>overwrite</code></td><td>Replaced entirely</td><td>Full daily reload</td></tr><tr><td><code>append</code></td><td>Untouched</td><td>Incremental load</td></tr><tr><td><code>ignore</code></td><td>Untouched, no error</td><td>Idempotent pipelines</td></tr><tr><td><code>error</code></td><td>Job fails</td><td>Safety default</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Too many partitions leave you with thousands of tiny files, and each one adds overhead. Aim for roughly 100 MB to 1 GB per partition file.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">🏛️ Delta Lake: ACID Tables on Object Storage</div><p>Plain Parquet files in object storage are like papers in an open box. Anyone can add or remove a sheet while you are reading, and nobody keeps a record. Delta Lake adds a ledger that notes every change.</p><p>Delta Lake is an open-source storage layer. Its transaction log gives Parquet files database-like ACID guarantees.</p><ol class="wl-steps"><li>Point Spark at the existing Delta table and give it a source DataFrame.</li><li>Compare the source and the table on a key column.</li><li>Where the key matches, update the existing row.</li><li>Where the key has no match, insert the row as new.</li></ol>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from delta.tables import DeltaTable
+
+# Write as Delta
+df.write.format("delta").mode("overwrite").save(delta_path)
+
+# Merge (upsert) source into existing Delta table
+delta_table = DeltaTable.forPath(spark, delta_path)
+(
+    delta_table.alias("target")
+    .merge(
+        source_df.alias("source"),
+        "target.id = source.id"       # join key
+    )
+    .whenMatchedUpdateAll()           # update existing rows
+    .whenNotMatchedInsertAll()        # insert new rows
+    .execute()
+)
+
+# Remove unreferenced files (default 7-day retention)
+delta_table.vacuum()                  # do not shorten retention</pre></div>
+<ul class="wl-points"><li><strong>Transaction log</strong> lives in a <code>_delta_log/</code> folder. Each write appends a new entry, and that entry creates a new version of the table.</li><li><strong>ACID guarantees</strong> make writes atomic and isolated. Readers never see partial or corrupt data.</li><li><strong>merge (upsert)</strong> compares a source DataFrame against the table on a key. Matching rows are updated and non-matching rows are inserted.</li><li><strong>vacuum</strong> deletes data files that no log version refers to any more. The default retention is 7 days.</li><li><strong>mergeSchema</strong> set to <code>true</code> adds new columns automatically. <code>overwriteSchema</code> replaces the schema entirely.</li><li><strong>Schema evolution</strong> is off by default. If the incoming schema does not match the existing table, Delta rejects the write.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Operation</th><th>Method</th><th>Effect</th></tr><tr><td>Overwrite</td><td><code>.write.mode("overwrite").format("delta")</code></td><td>Atomic full replacement, logged</td></tr><tr><td>Append</td><td><code>.write.mode("append").format("delta")</code></td><td>Adds files, logged</td></tr><tr><td>Upsert</td><td><code>.merge(...).whenMatchedUpdateAll()</code></td><td>Update or insert by key</td></tr><tr><td>Vacuum</td><td><code>delta_table.vacuum()</code></td><td>Removes files older than retention</td></tr><tr><td>Add columns</td><td><code>.option("mergeSchema", "true")</code></td><td>Evolves schema automatically</td></tr><tr><td>Replace schema</td><td><code>.option("overwriteSchema", "true")</code></td><td>Replaces schema entirely</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not shorten the vacuum retention below 7 days if concurrent readers or streaming jobs use the table. They may still reference older file versions, and vacuum would delete those files.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⏪ Time Travel: Reading Past Versions</div><p>Ever wished you could undo a bad edit and see yesterday's version of a document? Delta Lake lets you do that with tables.</p><p>Because the transaction log keeps every version, you can query the table exactly as it looked at an earlier point. That is handy for audits, debugging and recovering from mistakes.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Read by version number
+df_v3 = (
+    spark.read
+    .format("delta")
+    .option("versionAsOf", 3)          # state after exactly 3 commits
+    .load(delta_path)
+)
+
+# Read by timestamp
+df_ts = (
+    spark.read
+    .format("delta")
+    .option("timestampAsOf", "2024-01-14") # latest version at that moment
+    .load(delta_path)
+)
+
+# View full version history
+DeltaTable.forPath(spark, delta_path).history().show()</pre></div>
+<ul class="wl-points"><li><strong>versionAsOf</strong> reads the table at one exact commit number. Versions start at zero, so <code>versionAsOf=3</code> means the fourth commit.</li><li><strong>timestampAsOf</strong> reads the latest version that existed at the timestamp you give.</li><li><strong>history()</strong> returns a DataFrame with one row per version, including the operation type, the timestamp and the user.</li><li><strong>Audit and rollback</strong> are the classic uses. You can inspect what changed, or restore an earlier state by reading it and overwriting the table with it.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Option</th><th>Value Example</th><th>Meaning</th></tr><tr><td><code>versionAsOf</code></td><td><code>3</code></td><td>Table state after commit number 3</td></tr><tr><td><code>timestampAsOf</code></td><td><code>2024-01-14</code></td><td>Latest version on or before that date</td></tr></table></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of the transaction log like a Git commit history, where each commit is a version you can check out. The comparison stops there: Delta has no branching or cherry-picking, because the log is append-only and linear.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Predicate pushdown</dt><dd>Filtering rows at the file level before loading data into memory, so Spark reads less data overall.</dd><dt>Partition pruning</dt><dd>Skipping entire directory partitions whose column values do not match a query filter.</dd><dt>Transaction log</dt><dd>A folder of JSON files that records every change to a Delta table, enabling ACID guarantees and time travel.</dd><dt>Merge (upsert)</dt><dd>An operation that updates rows matching a key and inserts rows that do not yet exist in the target table.</dd><dt>Time travel</dt><dd>Reading a Delta table as it existed at a specific past version number or timestamp.</dd><dt>Schema evolution</dt><dd>Allowing new columns to be added to an existing Delta table without rewriting historical data.</dd><dt>Vacuum</dt><dd>A Delta Lake command that permanently deletes data files no longer referenced by any active table version.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dge74af0t dge74af0d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dge74af0t">Data I/O and Delta Lake Flow</title><desc id="dge74af0d">Raw files are read into Spark, processed, then written as partitioned Delta tables that support merge and time travel.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Raw Files</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="78">CSV / JSON / Parquet</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="90">input</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">Spark Read</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="78">Schema + options</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="90">applied</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">Delta Table</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="78">Partitioned,</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="90">versioned, ACID</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-out"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">Query / Travel</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="78">Pruning + time</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="90">travel reads</text></g></svg><figcaption><strong>Data I/O and Delta Lake Flow.</strong> Raw files are read into Spark, processed, then written as partitioned Delta tables that support merge and time travel.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">🎨 Data I/O and Delta Lake</div><div class="card"><pre class="ascii-art">
+┌──────────── DATA READING PATTERNS ────────────────────┐
+│                                                        │
+│  FILE FORMATS (performance ranking):                   │
+│                                                        │
+│  Delta/Parquet │████████████████████│ Best             │
+│  (columnar)    │ Column pruning + predicate pushdown   │
+│                │ + statistics + compression             │
+│                                                        │
+│  ORC           │█████████████████│ Good                │
+│  (columnar)    │ Similar to Parquet, Hive ecosystem    │
+│                                                        │
+│  JSON          │████████│ Moderate                     │
+│  (row-based)   │ Schema inference needed, verbose      │
+│                                                        │
+│  CSV           │████│ Slowest                          │
+│  (row-based)   │ No types, no pushdown, full scan      │
+│                                                        │
+├──────────── DELTA LAKE OPERATIONS ────────────────────┤
+│                                                        │
+│  ┌─────────────────────────────────────────────┐      │
+│  │          DELTA TABLE                         │      │
+│  │  ┌──────────────────────────────────┐       │      │
+│  │  │ Transaction Log (_delta_log/)     │       │      │
+│  │  │ Version 0 → 1 → 2 → 3 → ...     │       │      │
+│  │  └──────────────────────────────────┘       │      │
+│  │  ┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐          │      │
+│  │  │.parq│ │.parq│ │.parq│ │.parq│ (data)   │      │
+│  │  └─────┘ └─────┘ └─────┘ └─────┘          │      │
+│  └─────────────────────────────────────────────┘      │
+│                                                        │
+│  MERGE (Upsert): matched → UPDATE, not matched → INSERT│
+│  TIME TRAVEL: read any previous version                │
+│  VACUUM: delete old files (default 7-day retention)    │
+│  OPTIMIZE: compact small files into larger ones        │
+└────────────────────────────────────────────────────────┘
+</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">What is the difference between partition pruning and predicate pushdown, and which file formats support them?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Partition pruning skips entire directory folders based on a filter column, while predicate pushdown filters row groups inside a file using stored statistics. Both are supported by Parquet and Delta Lake, but not by CSV or JSON.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code Examples</div>
+<h3 class="mt-16">Example 1 — Reading and Writing Data</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to read CSV, Parquet, and JSON with explicit options and how to write data with different modes and partition strategies. Controlling these options is essential for correct, performant pipelines.</p><ol class="wl-steps"><li>An explicit StructType schema is defined for the CSV read, avoiding the extra scan that inferSchema would trigger.</li><li>Options like header, nullValue, and dateFormat are chained with .option() to handle real-world CSV quirks.</li><li>Parquet is read with a single call because the schema is already embedded in the file.</li><li>The final write uses partitionBy('year', 'month') so that queries filtering on those columns can skip irrelevant directories entirely.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+from pyspark.sql.types import StructType, StructField, StringType, IntegerType, DoubleType
+
+spark = SparkSession.builder.appName("DataIO").getOrCreate()
+
+# READ CSV (with explicit schema — best practice)
+schema = StructType([
+    StructField("id", IntegerType()),
+    StructField("name", StringType()),
+    StructField("amount", DoubleType())
+])
+csv_df = spark.read.schema(schema)     .option("header", "true")     .option("nullValue", "NA")     .option("dateFormat", "yyyy-MM-dd")     .csv("/data/input.csv")
+
+# READ PARQUET (schema embedded — just load)
+parquet_df = spark.read.parquet("/data/output/")
+
+# READ JSON (can infer or specify schema)
+json_df = spark.read.json("/data/events.json")  # schema auto-inferred
+
+# WRITE — modes: overwrite, append, ignore, error
+csv_df.write.mode("overwrite")     .option("header", "true")     .csv("/output/csv/")
+
+csv_df.write.mode("overwrite")     .parquet("/output/parquet/")
+
+# WRITE with partitioning (enables scan pruning on read)
+csv_df.write.mode("overwrite")     .partitionBy("year", "month")     .parquet("/output/partitioned/")</pre></div>
+<h3 class="mt-16">Example 2 — Delta Lake Operations</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates the three core Delta Lake patterns — write, time travel, and merge — that make Delta the production standard for mutable analytical tables.</p><ol class="wl-steps"><li>The DataFrame is written with format('delta') and mode('overwrite'), which creates the Parquet data files and the _delta_log/ transaction log.</li><li>Time travel is shown two ways: versionAsOf reads an exact version number, and timestampAsOf reads the state at a specific date.</li><li>The merge block uses DeltaTable.alias('target').merge(...) to match source rows by id, updating matched rows and inserting unmatched ones in one atomic operation.</li><li>mergeSchema is set to true on the schema-evolution append so Delta adds the new column to the table definition without rejecting the write.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from delta.tables import DeltaTable
+from pyspark.sql.functions import col, current_timestamp
+
+# WRITE as Delta table
+df.write.format("delta").mode("overwrite").save("/delta/customers/")
+
+# Or create managed table
+df.write.format("delta").saveAsTable("catalog.schema.customers")
+
+# READ Delta
+delta_df = spark.read.format("delta").load("/delta/customers/")
+
+# TIME TRAVEL — read historical versions
+v2 = spark.read.format("delta").option("versionAsOf", 2).load("/delta/customers/")
+yesterday = spark.read.format("delta")     .option("timestampAsOf", "2024-01-14").load("/delta/customers/")
+
+# MERGE (Upsert) — update existing + insert new
+delta_table = DeltaTable.forPath(spark, "/delta/customers/")
+new_data = spark.createDataFrame([(1,"Alice_Updated",95000),(99,"NewPerson",60000)],
+                                  ["id","name","salary"])
+
+delta_table.alias("target").merge(
+    new_data.alias("source"),
+    "target.id = source.id"
+).whenMatchedUpdate(set={
+    "name": col("source.name"),
+    "salary": col("source.salary")
+}).whenNotMatchedInsert(values={
+    "id": col("source.id"),
+    "name": col("source.name"),
+    "salary": col("source.salary")
+}).execute()
+
+# SCHEMA EVOLUTION
+df_new_col.write.format("delta")     .mode("append")     .option("mergeSchema", "true")     .save("/delta/customers/")
+
+# VACUUM — remove old files (default: older than 7 days)
+delta_table.vacuum(168)  # hours (7 days)</pre></div>
+<h3 class="mt-16">Try it in your browser — Simulate Delta Lake Versioning and Merge</h3><p>This simulation models Delta Lake's transaction log, per-version snapshots (time travel), and merge logic using only Python's standard library and sqlite3. Change the 'updates' list to see how merge handles new versus existing customer IDs.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Delta Lake versioning, time travel, and merge
+# Uses sqlite3 to model the transaction log and data tables.
+# Real Delta Lake runs on Spark + Parquet; this shows the same logic.
+
+import sqlite3
+from datetime import datetime, timedelta
+
+conn = sqlite3.connect(":memory:")
+cur = conn.cursor()
+
+# --- Transaction log: one row per version ---
+cur.execute("""
+    CREATE TABLE delta_log (
+        version INTEGER PRIMARY KEY,
+        operation TEXT,
+        timestamp TEXT,
+        rows_affected INTEGER
+    )
+""")
+
+# --- Data table (the 'Parquet' files) ---
+cur.execute("""
+    CREATE TABLE customers (
+        id INTEGER PRIMARY KEY,
+        name TEXT,
+        salary INTEGER,
+        _version INTEGER
+    )
+""")
+
+# --- Snapshots: Delta never overwrites old data files, so every version stays readable.
+# Here each commit stores a copy of the table rows tagged with its version.
+cur.execute("CREATE TABLE snapshots (version INTEGER, id INTEGER, name TEXT, salary INTEGER)")
+
+def log_version(op, rows):
+    cur.execute("SELECT COALESCE(MAX(version)+1,0) FROM delta_log")
+    v = cur.fetchone()[0]
+    ts = (datetime(2024, 1, 10) + timedelta(days=v)).isoformat()
+    cur.execute("INSERT INTO delta_log VALUES (?,?,?,?)", (v, op, ts, rows))
+    cur.execute("INSERT INTO snapshots SELECT ?, id, name, salary FROM customers", (v,))
+    return v
+
+# Version 0: initial load
+initial = [(1, "Alice", 80000), (2, "Bob", 70000), (3, "Carol", 90000)]
+cur.executemany("INSERT INTO customers VALUES (?,?,?,0)", initial)
+v = log_version("WRITE overwrite", len(initial))
+print(f"Version {v}: inserted {len(initial)} rows (initial load)")
+
+# Version 1: append two more customers
+new_rows = [(4, "Dave", 65000), (5, "Eve", 75000)]
+cur.executemany("INSERT INTO customers VALUES (?,?,?,1)", new_rows)
+v = log_version("WRITE append", len(new_rows))
+print(f"Version {v}: appended {len(new_rows)} rows")
+
+# Version 2: merge (upsert) — update Alice, insert Frank
+updates = [(1, "Alice_Updated", 95000), (6, "Frank", 68000)]
+merged = 0
+for uid, uname, usalary in updates:
+    cur.execute("SELECT id FROM customers WHERE id=?", (uid,))
+    if cur.fetchone():
+        cur.execute("UPDATE customers SET name=?, salary=?, _version=2 WHERE id=?",
+                    (uname, usalary, uid))
+        print(f"  MERGE matched  → updated id={uid} name={uname}")
+    else:
+        cur.execute("INSERT INTO customers VALUES (?,?,?,2)", (uid, uname, usalary))
+        print(f"  MERGE no match → inserted id={uid} name={uname}")
+    merged += 1
+v = log_version("MERGE", merged)
+print(f"Version {v}: merge affected {merged} rows")
+
+# --- Time travel: read state at version 1 ---
+# Like: SELECT * FROM customers VERSION AS OF 1
+print("\n--- Time travel: state at version 1 (before merge) ---")
+cur.execute("SELECT id, name, salary FROM snapshots WHERE version = 1 ORDER BY id")
+for row in cur.fetchall():
+    print(f"  id={row[0]}  name={row[1]}  salary={row[2]}")
+
+# --- Current state ---
+print("\n--- Current state (latest version) ---")
+cur.execute("SELECT id, name, salary FROM customers ORDER BY id")
+for row in cur.fetchall():
+    print(f"  id={row[0]}  name={row[1]}  salary={row[2]}")
+
+# --- Transaction log history ---
+print("\n--- Transaction log (history) ---")
+cur.execute("SELECT version, operation, timestamp, rows_affected FROM delta_log")
+for row in cur.fetchall():
+    print(f"  v{row[0]}  {row[1]:&lt;20}  {row[2]}  rows={row[3]}")
+
+conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add <code>(2, "Bob_Promoted", 85000)</code> to <code>updates</code>: MERGE matches and updates Bob (merge affects 3 rows), while version 1 still shows Bob at 70000.</li><li>Change the first <code>new_rows</code> id from 4 to 1: the append fails with <code>UNIQUE constraint failed: customers.id</code>, because id 1 already exists (a real Delta append has no key constraint and would add a duplicate).</li><li>Before the time-travel section add <code>cur.execute("DELETE FROM customers WHERE id=3")</code> and <code>v = log_version("DELETE", 1)</code>: Carol disappears from the current state and v3 appears in the log, but time travel to version 1 still returns her.</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
+<div class="card mb-12"><div class="card-title">Exercise 1: Format Comparison</div><p>Write the same 1M-row DataFrame as CSV, JSON, Parquet, and Delta. Compare: file size, write time, read time with filter, and read time for column subset. Create a comparison table.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Delta Time Travel</div><p>Create a Delta table, perform 5 sequential writes (append/overwrite). Use time travel to read each version. Verify the history with <code>DeltaTable.forPath().history()</code>. Restore to version 2.</p></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Merge/Upsert Pattern</div><p>Build a slowly-changing dimension (SCD Type 1): existing customers + daily updates. Use Delta merge to update changed records and insert new ones. Verify correct behavior with test data.</p></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Schema Evolution</div><p>Start with a 3-column Delta table. Append data with an extra column using mergeSchema. Then try to write data with a different type for an existing column. Document what succeeds and fails.</p></div></details>
+</div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: Production Data Pipeline</div><p>Build an end-to-end pipeline: read CSV with explicit schema, validate data quality, write to Delta with partitioning. Add merge logic for daily incremental loads. Include time travel for auditing.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: File Format Migration</div><p>Simulate migrating a legacy CSV-based pipeline to Delta: read existing CSV, convert to Delta, set up incremental append workflow. Measure performance improvement in downstream reads.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Delta Table Maintenance</div><p>Create a maintenance script that: checks table history, runs OPTIMIZE to compact small files, runs VACUUM to reclaim space, and logs table statistics (file count, size, version count).</p></div></details>
+</div></div>
+<div class="tab-pane" id="quiz">
+<div class="section-heading"><span class="icon">📊</span>Quiz</div>
+<div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">How do you read a specific Delta table version?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) spark.read.delta(version=3)</div><div class="quiz-opt" data-correct="true">B) spark.read.format('delta').option('versionAsOf', 3).load(path)</div><div class="quiz-opt" data-correct="false">C) DeltaTable.read(3)</div><div class="quiz-opt" data-correct="false">D) spark.read.version(3)</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">What is the Delta Lake merge pattern used for?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Deleting tables</div><div class="quiz-opt" data-correct="true">B) Upserts — update existing + insert new rows</div><div class="quiz-opt" data-correct="false">C) Schema migration</div><div class="quiz-opt" data-correct="false">D) Time travel</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">What does partitionBy do on write?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Compresses data</div><div class="quiz-opt" data-correct="true">B) Creates directory structure by column values for partition pruning</div><div class="quiz-opt" data-correct="false">C) Limits file size</div><div class="quiz-opt" data-correct="false">D) Sorts data</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">How do you enable schema evolution on write?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) mode('evolve')</div><div class="quiz-opt" data-correct="true">B) option('mergeSchema', 'true')</div><div class="quiz-opt" data-correct="false">C) schema='evolve'</div><div class="quiz-opt" data-correct="false">D) overwriteSchema()</div></div></div>
+<div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What does vacuum() do in Delta Lake?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="true">A) Removes old data files no longer referenced by the transaction log</div><div class="quiz-opt" data-correct="false">B) Deletes the table</div><div class="quiz-opt" data-correct="false">C) Compacts small files</div><div class="quiz-opt" data-correct="false">D) Refreshes cache</div></div></div>
+<div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div>
+<div class="quiz-result" id="quizResult"></div>
+</div>
+<div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
+<div class="answer-item"><div class="answer-q">Q1: How do you read a specific Delta table version?</div><div class="answer-correct">✅ B) spark.read.format('delta').option('versionAsOf', 3).load(path)</div><div class="answer-explain">spark.read.format('delta').option('versionAsOf', 3).load(path) reads the Delta table as it existed at version 3. Each write operation (append, overwrite, merge) increments the version. The transaction log (_delta_log/) stores the full history of changes, enabling time travel without storing full copies.</div></div>
+<div class="answer-item"><div class="answer-q">Q2: What is the Delta Lake merge pattern used for?</div><div class="answer-correct">✅ B) Upserts — update existing + insert new rows</div><div class="answer-explain">The Delta Lake merge pattern implements upsert (update+insert) atomically. It compares source rows against target using a condition, then: updates matched rows (whenMatchedUpdate), inserts unmatched source rows (whenNotMatchedInsert), and optionally deletes (whenMatchedDelete). All within a single ACID transaction.</div></div>
+<div class="answer-item"><div class="answer-q">Q3: What does partitionBy do on write?</div><div class="answer-correct">✅ B) Creates directory structure by column values for partition pruning</div><div class="answer-explain">partitionBy on write creates a Hive-style directory layout: /data/year=2024/month=03/file.parquet. When queries filter on these columns, Spark can skip entire directories (partition pruning) without reading any data. This can reduce scan size from TB to GB for time-range queries.</div></div>
+<div class="answer-item"><div class="answer-q">Q4: How do you enable schema evolution on write?</div><div class="answer-correct">✅ B) option('mergeSchema', 'true')</div><div class="answer-explain">option('mergeSchema', 'true') allows appending data that has additional columns not in the existing Delta table schema. The table schema is automatically widened to include new columns (existing rows get null for the new columns). Without this option, schema mismatch throws an error — Delta's default is strict enforcement.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: What does vacuum() do in Delta Lake?</div><div class="answer-correct">✅ A) Removes old data files no longer referenced by the transaction log</div><div class="answer-explain">vacuum() physically removes data files that are no longer referenced by any version within the retention period. By default, files older than 7 days are eligible. After vacuum, time travel to versions that used those files will fail. Never set retention to 0 in production — concurrent readers may be using old versions.</div></div>
+</div>
+<div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Why would you choose Parquet over CSV for a large analytical dataset?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Parquet is a <strong>columnar format</strong>, so Spark can read only the columns a query needs instead of scanning every field in every row. It also stores per-column statistics that enable <strong>predicate pushdown</strong>, allowing Spark to skip row groups that cannot match a filter. CSV has no type information and no statistics, so every query requires a full file scan.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Explain the Delta Lake merge pattern and when you would use it in a data pipeline.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The <strong>merge (upsert)</strong> pattern compares a source DataFrame to an existing Delta table on a key column. Rows where the key matches are <strong>updated</strong> with the new values; rows with no match are <strong>inserted</strong> as new records. You use it whenever a daily feed can contain both corrections to existing records and brand-new records — for example, a customer dimension table that receives nightly updates. It prevents duplicates that would occur with a plain <code>append</code> write.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A downstream team reports that a Delta table had incorrect data yesterday. How would you investigate and recover, and what are the risks of the recovery steps?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>First, call <code>DeltaTable.forPath(spark, path).history()</code> to identify the version written before the bad data arrived. Then use <strong>time travel</strong> — <code>.option('versionAsOf', N)</code> — to read that version and verify it is correct. To restore, overwrite the table with that historical DataFrame using <code>mode('overwrite')</code> and <code>option('overwriteSchema', 'true')</code> if the schema changed. The main risk is that <code>vacuum()</code> may have already deleted the old files if retention was set too short; always keep at least 7 days of retention on tables that may need recovery.</p></div></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Common Mistakes</div>
+<div class="card mb-12"><div class="card-title">🚫 Writing Parquet Without Partitioning Strategy</div><p>Writing 1TB of data as a single flat Parquet directory forces full scans on every query. Partition by commonly filtered columns (date, region) to enable scan pruning. But don't over-partition (avoid 100K+ tiny files).</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Using append Mode Without Dedup</div><p>If a pipeline fails mid-write and retries, append mode creates duplicate records. Use Delta Lake's ACID guarantees (idempotent writes) or implement merge/upsert logic to prevent duplicates on retry.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Vacuum with Too Short Retention</div><p>Running vacuum(0) deletes ALL old files immediately. If any concurrent readers are using those files (time travel, streaming), they'll fail with FileNotFoundException. Keep at least 7 days retention.</p></div>
+<details class="wl-more"><summary>1 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Not Using mergeSchema for Evolution</div><p>Appending data with new columns to a Delta table without <code>option("mergeSchema", "true")</code> throws an AnalysisException. Delta enforces schema by default — you must explicitly opt-in to schema evolution.</p></div></details>
+</div>
+<div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Day 9 Summary</div><div class="card"><ul class="obj-list">
+<li class="obj-item"><strong>File formats</strong>: Delta/Parquet (columnar, fast) &gt; JSON &gt; CSV (text, slow). Always use Parquet/Delta for analytics</li>
+<li class="obj-item"><strong>Delta Lake</strong>: ACID transactions, time travel, merge/upsert, schema enforcement/evolution — production standard</li>
+<li class="obj-item"><strong>Merge pattern</strong>: whenMatchedUpdate + whenNotMatchedInsert = upsert (update existing, insert new)</li>
+<li class="obj-item"><strong>Time travel</strong>: option("versionAsOf", N) or option("timestampAsOf", "date") to read historical state</li>
+<li class="obj-item"><strong>Partition strategy</strong>: partitionBy on commonly filtered columns. Target 100MB-1GB files per partition</li>
+</ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading"><span class="icon">📄</span>Cheat Sheet</div><div class="card"><table class="cheat-table">
+<tr><th>Operation</th><th>Code</th></tr>
+<tr><td>Read CSV</td><td><code>spark.read.schema(s).option("header","true").csv(path)</code></td></tr>
+<tr><td>Read Parquet</td><td><code>spark.read.parquet(path)</code></td></tr>
+<tr><td>Read Delta</td><td><code>spark.read.format("delta").load(path)</code></td></tr>
+<tr><td>Write Delta</td><td><code>df.write.format("delta").mode("overwrite").save(path)</code></td></tr>
+<tr><td>Time travel</td><td><code>.option("versionAsOf", 3)</code></td></tr>
+<tr><td>Merge</td><td><code>DeltaTable.alias("t").merge(src, cond).whenMatched...</code></td></tr>
+<tr><td>Schema evolve</td><td><code>.option("mergeSchema", "true")</code></td></tr>
+<tr><td>Vacuum</td><td><code>deltaTable.vacuum(168)</code> (hours)</td></tr>
+<tr><td>History</td><td><code>deltaTable.history().show()</code></td></tr>
+<tr><td>Partition write</td><td><code>.partitionBy("year","month").parquet(path)</code></td></tr>
+</table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="day-08.html">← Day 8</a><a class="btn btn-primary next-btn" href="day-10.html">Day 10 →</a></div>
+</div>
+</main>
+<script>
+window.FLASHCARD_DATA = [{"q": "How to read a CSV with header?", "a": "spark.read.option('header','true').option('inferSchema','true').csv(path)"}, {"q": "Delta merge pattern?", "a": "DeltaTable.forPath(spark,path).merge(source,condition).whenMatchedUpdate().whenNotMatchedInsert().execute()"}, {"q": "How to time-travel in Delta?", "a": "option('versionAsOf', N) or option('timestampAsOf', 'datetime')"}, {"q": "What does vacuum do?", "a": "Removes old files no longer referenced by Delta log (frees storage)"}, {"q": "How to enable schema merge?", "a": "df.write.option('mergeSchema','true').format('delta').mode('append').save(path)"}, {"q": "4 write modes?", "a": "overwrite, append, ignore, error (default)"}, {"q": "What is predicate pushdown?", "a": "Pushing filter conditions to the storage layer so unneeded data is never read"}, {"q": "How to install delta-spark?", "a": "pip install delta-spark, then configure SparkSession with delta extensions"}];
+</script>
+<script src="../../../assets/js/curricula.js?v=13"></script>
+<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/pyrunner.js?v=5"></script>
+<script>window.CDE_ACTIVE_PAGE = 'phase-12';</script>
+</body>
+</html>

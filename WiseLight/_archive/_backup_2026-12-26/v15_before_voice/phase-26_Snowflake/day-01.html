@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+
+<html data-theme="light" lang="en">
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 11 Day 1 — Snowflake Hands-on Setup &amp; Virtual Warehouses | CDE</title><link href="../assets/css/main.css?v=12" rel="stylesheet"/><link href="../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+</head>
+<body>
+<div class="sidebar" id="sidebar"></div>
+<main class="main-content">
+<div class="topbar">
+<div class="breadcrumb"><a href="../index.html">Home</a><span class="sep">›</span><a href="index.html">Phase 11 — Snowflake</a><span class="sep">›</span><span class="current">Day 1</span></div>
+<div class="topbar-right"><button class="btn btn-primary" data-day="day-01" data-phase="cde-snowflake" id="markCompleteBtn">Mark as complete</button><button class="btn btn-sm" id="themeToggle">Theme</button></div>
+</div>
+<div class="page">
+<div class="meta-bar"><div class="meta-item"><span>Day 1 of 7</span></div><div class="meta-item"><span>~2 hours</span></div><div class="meta-item"><span>Intermediate</span></div><div class="meta-item"><span>5-question quiz</span></div></div>
+<h1 style="font-size:1.4rem;font-weight:800;margin-bottom:6px">Day 1 — Snowflake Hands-on Setup &amp; Virtual Warehouses</h1>
+<p class="text-sm" style="color:var(--text-secondary);margin-bottom:0">Accounts, roles, warehouses, sizing, auto-suspend and multi-cluster scaling</p>
+<div class="section-tabs"><button class="tab-btn active" data-tab="objectives">Objectives</button></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">You need to run heavy ELT jobs and serve live dashboards at the same time — without one workload slowing the other or leaving compute running all night burning credits.</p><p class="wl-bigidea"><strong>Big idea:</strong> Snowflake separates storage from compute so you can scale each independently.</p></div>
+<div class="section-heading">🎯 Objectives</div>
+<div class="obj-list">
+<div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Explain the account-to-object hierarchy</strong>Knowing the hierarchy lets you name and organise every database object correctly from day one.</div></div>
+<div class="obj-item"><span class="obj-icon">🔐</span><div class="obj-text"><strong>Assign the four system roles correctly</strong>Using the right role for each task prevents accidental data loss and keeps ownership clean.</div></div>
+<div class="obj-item"><span class="obj-icon">⚙️</span><div class="obj-text"><strong>Create and size a virtual warehouse</strong>Choosing the right size avoids overspending on credits or waiting too long for queries to finish.</div></div>
+<div class="obj-item"><span class="obj-icon">📉</span><div class="obj-text"><strong>Configure auto-suspend and multi-cluster scaling</strong>These two settings together keep idle cost near zero and handle concurrency spikes automatically.</div></div>
+</div></div>
+<div class="tab-pane" id="theory">
+<div class="section-block">
+<div class="section-heading">🏛️ Three Independent Layers</div>
+<p>Snowflake splits storage, compute, and cloud services into three separate layers so each can scale without affecting the others.</p>
+<ul class="wl-points"><li><strong>Storage layer</strong> holds compressed columnar files in cloud object storage (S3, ADLS, or GCS); you never manage these files directly.</li><li><strong>Compute layer</strong> means virtual warehouses — clusters of servers that read from storage and run your queries.</li><li><strong>Cloud services layer</strong> handles metadata, the query optimiser, authentication, and access control.</li><li><strong>Separation benefit</strong>: many warehouses can query the same data simultaneously with no copying — a loading job and a BI dashboard never interfere.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a library: books (storage) sit on shelves, and any number of reading rooms (warehouses) can borrow the same book simultaneously. The analogy breaks down because in Snowflake the data is never physically moved to the reading room — compute reads it in place.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📂 Object Hierarchy and Naming</div>
+<p>Every Snowflake object lives inside a strict four-level hierarchy: account, database, schema, and objects.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Fully qualified name pattern
+database_name.schema_name.object_name
+
+-- Example: table ORDERS in schema SALES inside database RAW
+SELECT * FROM RAW.SALES.ORDERS;</pre></div>
+<ul class="wl-points"><li><strong>Account</strong> is your top-level Snowflake environment; everything else lives inside it.</li><li><strong>Database</strong> is a logical container — for example, <code>RAW</code> for raw ingested data.</li><li><strong>Schema</strong> is a namespace inside a database — for example, <code>SALES</code>.</li><li><strong>Objects</strong> such as tables, views, stages, pipes, and tasks live inside a schema.</li><li><strong>Fully qualified names</strong> combine all three levels with dots (e.g. <code>RAW.SALES.ORDERS</code>), making the target unambiguous in multi-database pipelines.</li></ul>
+</div>
+<div class="section-block">
+<div class="section-heading">🔐 Roles and Access Control</div>
+<p>Snowflake uses role-based access control (RBAC), where privileges are granted to roles, and roles are granted to users — never privileges directly to users.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Grant privilege to a role
+GRANT privilege ON object_type object_name TO ROLE role_name;
+
+-- Grant role to a user
+GRANT ROLE role_name TO USER user_name;
+
+-- Example: functional role pattern
+CREATE ROLE LOADER;
+GRANT ROLE LOADER TO ROLE SYSADMIN; -- roll up to SYSADMIN</pre></div>
+<ul class="wl-points"><li><strong>ACCOUNTADMIN</strong> is the most powerful role; use it only for account-level tasks and always protect it with MFA.</li><li><strong>SECURITYADMIN</strong> manages roles, grants, and security policies; it also inherits all <strong>USERADMIN</strong> privileges in Snowflake's default role hierarchy.</li><li><strong>USERADMIN</strong> creates users and roles.</li><li><strong>SYSADMIN</strong> owns warehouses and databases; all custom roles should roll up to SYSADMIN so it can manage their objects.</li><li><strong>Functional roles</strong> such as <code>LOADER</code>, <code>TRANSFORMER</code>, and <code>REPORTER</code> keep permissions narrow and auditable.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Role</th><th>Primary purpose</th><th>Example action</th></tr><tr><td><code>ACCOUNTADMIN</code></td><td>Account-level administration</td><td>Set account parameters</td></tr><tr><td><code>SECURITYADMIN</code></td><td>Grants and security policies</td><td>Revoke a privilege</td></tr><tr><td><code>USERADMIN</code></td><td>User and role creation</td><td>Create a new login</td></tr><tr><td><code>SYSADMIN</code></td><td>Owns warehouses and databases</td><td>Create a warehouse</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never do everyday work as <code>ACCOUNTADMIN</code>. Routine queries or development work under this role risk accidental account-wide changes and expose your most privileged credentials unnecessarily.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚙️ Virtual Warehouses and Sizing</div>
+<p>A virtual warehouse is a named compute cluster that runs queries, loads, and transformations, billed independently per second with a 60-second minimum.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>CREATE WAREHOUSE warehouse_name
+  WAREHOUSE_SIZE = 'XSMALL'   -- XS | S | M | L | XL | ...
+  AUTO_SUSPEND   = 60          -- idle seconds before suspend
+  AUTO_RESUME    = TRUE;       -- start automatically on next query</pre></div>
+<ul class="wl-points"><li><strong>Sizes</strong> run XS → S → M → L → XL and beyond; each step up doubles compute power and credits consumed per hour.</li><li><strong>Credit rates</strong>: XS = 1 credit/hour, S = 2, M = 4, L = 8 — doubling at every size.</li><li><strong>Billing</strong> is per second, but a 60-second minimum applies every time a warehouse starts or resumes.</li><li><strong>AUTO_SUSPEND</strong> stops the warehouse after a set number of idle seconds; 60 seconds is a sensible default for ad-hoc work.</li><li><strong>AUTO_RESUME = TRUE</strong> starts the warehouse automatically when the next query arrives, keeping idle cost close to zero.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Size</th><th>Credits / hour</th><th>Typical use</th></tr><tr><td><code>XS</code></td><td>1</td><td>Light ad-hoc queries, small loads</td></tr><tr><td><code>S</code></td><td>2</td><td>BI dashboards, small ELT</td></tr><tr><td><code>M</code></td><td>4</td><td>Medium ELT pipelines</td></tr><tr><td><code>L</code></td><td>8</td><td>Heavy transformations, large scans</td></tr></table></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>A warehouse that runs for only 10 seconds still costs 60 seconds of credits due to the minimum charge. Avoid starting and stopping warehouses rapidly in loops.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📈 Scale Up vs Scale Out</div>
+<p>Scaling up makes a single query faster; scaling out serves more concurrent users — they solve different problems.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Scale up: change warehouse size for heavy single queries
+ALTER WAREHOUSE warehouse_name SET WAREHOUSE_SIZE = 'LARGE';
+
+-- Scale out: multi-cluster warehouse for concurrency (Enterprise only)
+ALTER WAREHOUSE warehouse_name SET
+  MIN_CLUSTER_COUNT = 1
+  MAX_CLUSTER_COUNT = 3
+  SCALING_POLICY    = 'STANDARD';</pre></div>
+<ul class="wl-points"><li><strong>Scale up</strong> means switching to a larger size (e.g. XS → M) so more servers work on one heavy query in parallel.</li><li><strong>Scale out</strong> adds extra clusters to the same warehouse; extra clusters start automatically when queries begin to queue.</li><li><strong>Multi-cluster warehouses</strong> are an Enterprise edition feature; they serve more concurrent users without speeding up any single query.</li><li><strong>Practical pattern</strong>: give your ELT pipeline its own <code>ELT_WH</code> at M, your BI tool <code>BI_WH</code> at S with 1–3 clusters, and data loading <code>LOAD_WH</code> at XS.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Approach</th><th>What it improves</th><th>When to use</th></tr><tr><td>Scale up (larger size)</td><td>Single-query speed</td><td>One heavy transformation or large scan</td></tr><tr><td>Scale out (more clusters)</td><td>Concurrent user capacity</td><td>Many users querying at the same time</td></tr></table></div>
+</div>
+<div class="section-block">
+<div class="section-heading">⚠️ Resource Monitors and Cost Control</div>
+<p>A resource monitor lets you set a credit quota on a warehouse and trigger notifications or automatic suspension when that limit is reached.</p>
+<div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Create a resource monitor with a monthly credit cap
+CREATE RESOURCE MONITOR monitor_name
+  WITH CREDIT_QUOTA = 5           -- credits per interval
+  FREQUENCY        = MONTHLY
+  TRIGGERS ON 90 PERCENT DO NOTIFY  -- warn at 90 %
+           ON 100 PERCENT DO SUSPEND; -- stop at 100 %
+
+-- Attach it to a warehouse
+ALTER WAREHOUSE warehouse_name
+  SET RESOURCE_MONITOR = monitor_name;</pre></div>
+<ul class="wl-points"><li><strong>Credit quota</strong> sets the maximum credits a warehouse may consume in a given period (e.g. 5 credits per month).</li><li><strong>Triggers</strong> can send a notification, suspend the warehouse, or suspend it immediately when a threshold percentage is reached.</li><li><strong>Best practice</strong>: always attach a resource monitor to new warehouses to avoid surprise bills.</li><li><strong>Scope</strong>: a resource monitor can cover a single warehouse or the entire account.</li></ul>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Without a resource monitor, a misconfigured query loop or forgotten large warehouse can consume hundreds of credits overnight. Attach one before sharing a warehouse with other team members.</div></div>
+</div>
+<div class="section-block">
+<div class="section-heading">📖 Key terms</div>
+<dl class="wl-terms"><dt>Virtual warehouse</dt><dd>A named cluster of compute servers in Snowflake that runs queries and loads, billed per second.</dd><dt>Credit</dt><dd>Snowflake's unit of compute cost; an XS warehouse consumes 1 credit per hour of active use.</dd><dt>AUTO_SUSPEND</dt><dd>A warehouse setting that stops compute after a specified number of idle seconds, eliminating wasted spend.</dd><dt>Multi-cluster warehouse</dt><dd>An Enterprise feature that adds extra clusters when queries queue, increasing concurrency without changing query speed.</dd><dt>Role-based access control (RBAC)</dt><dd>A security model where privileges are granted to roles, and roles are granted to users or other roles.</dd><dt>Fully qualified name</dt><dd>A three-part object name in the form DATABASE.SCHEMA.OBJECT that uniquely identifies any Snowflake object.</dd><dt>Resource monitor</dt><dd>A Snowflake object that tracks credit usage and can notify or suspend warehouses when a quota is reached.</dd></dl>
+</div>
+</div>
+<div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dgc70e2dt dgc70e2dd" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dgc70e2dt">Snowflake Three-Layer Architecture</title><desc id="dgc70e2dd">Cloud services sits above all warehouses; every warehouse reads from the same shared storage layer below.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-proc"><rect height="86" rx="12" width="213" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="127" y="54">Cloud Services</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="127" y="84">auth, metadata, optimiser</text></g><line class="ar" marker-end="url(#ah)" x1="237" x2="267" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="213" x="273" y="20"></rect><circle class="badge" cx="289" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="289" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="380" y="54">Warehouses</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="380" y="84">LOAD_WH, ELT_WH, BI_WH</text></g><line class="ar" marker-end="url(#ah)" x1="491" x2="521" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="213" x="527" y="20"></rect><circle class="badge" cx="543" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="543" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="633" y="54">Shared Storage</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="633" y="84">columnar files S3/ADLS/GCS</text></g></svg><figcaption><strong>Snowflake Three-Layer Architecture.</strong> Cloud services sits above all warehouses; every warehouse reads from the same shared storage layer below.</figcaption></figure><details class="wl-more"><summary>Text version of the diagram (optional)</summary><div class="section-block"><div class="section-heading">Snowflake architecture</div><div class="card"><pre style="font-family:monospace;font-size:0.82rem;line-height:1.4;overflow-x:auto">┌──────────────── Cloud services ────────────────┐
+│ auth · metadata · optimiser · access control   │
+└───────────────┬────────────────────────────────┘
+      ┌─────────┼──────────┬───────────┐
+  ┌───▼───┐ ┌───▼───┐  ┌───▼───┐   ┌───▼───┐
+  │LOAD_WH│ │ELT_WH │  │BI_WH  │   │DS_WH  │   virtual warehouses
+  │  XS   │ │  M    │  │ S x1-3│   │  L    │   (independent compute)
+  └───┬───┘ └───┬───┘  └───┬───┘   └───┬───┘
+      └─────────┴────┬─────┴───────────┘
+          ┌──────────▼──────────┐
+          │  Shared storage     │  micro-partitions in S3/ADLS/GCS
+          └─────────────────────┘</pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does Snowflake let you run a heavy ELT job and a live dashboard at the same time without one slowing the other?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Because compute (virtual warehouses) is completely separate from storage. Each workload gets its own warehouse that reads from the same shared data independently, so they never compete for the same compute resources.</p></details></div></div>
+<div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">Worked code</div><div class="wl-why"><p><strong>Why it matters:</strong> This script shows the recommended way to create a warehouse, a database, a schema, and a functional role — all with the correct system roles. Following this pattern from the start keeps object ownership clean and avoids the common mistake of building everything as ACCOUNTADMIN.</p><ol class="wl-steps"><li>Switch to SYSADMIN before creating the warehouse and database objects, so SYSADMIN owns them.</li><li>Create ELT_WH at XSMALL with AUTO_SUSPEND = 60 and INITIALLY_SUSPENDED = TRUE so no credits are consumed until a query arrives.</li><li>Switch to SECURITYADMIN to create the TRANSFORMER role and grant it upward to SYSADMIN, keeping the role hierarchy intact.</li><li>Grant only the specific privileges TRANSFORMER needs — USAGE on the warehouse, database, and schema, plus CREATE TABLE — rather than broad admin rights.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · setup.sql</span></div><pre><code>USE ROLE SYSADMIN;
+CREATE WAREHOUSE IF NOT EXISTS ELT_WH
+  WAREHOUSE_SIZE = 'XSMALL'
+  AUTO_SUSPEND = 60
+  AUTO_RESUME = TRUE
+  INITIALLY_SUSPENDED = TRUE;
+
+CREATE DATABASE IF NOT EXISTS RAW;
+CREATE SCHEMA IF NOT EXISTS RAW.SALES;
+
+USE ROLE SECURITYADMIN;
+CREATE ROLE IF NOT EXISTS TRANSFORMER;
+GRANT ROLE TRANSFORMER TO ROLE SYSADMIN;
+GRANT USAGE ON WAREHOUSE ELT_WH TO ROLE TRANSFORMER;
+GRANT USAGE ON DATABASE RAW TO ROLE TRANSFORMER;
+GRANT USAGE, CREATE TABLE ON SCHEMA RAW.SALES TO ROLE TRANSFORMER;</code></pre></div><p>Warehouses start suspended so no credits are used until the first query.</p><div class="wl-why"><p><strong>Why it matters:</strong> This script demonstrates how to resize a warehouse for a heavier workload, enable multi-cluster scaling for concurrency, and then query the account usage view to see actual credit consumption — the essential monitoring step after any sizing change.</p><ol class="wl-steps"><li>ALTER WAREHOUSE … SET WAREHOUSE_SIZE scales ELT_WH up to MEDIUM for a single heavy transformation job.</li><li>Setting MIN_CLUSTER_COUNT and MAX_CLUSTER_COUNT on BI_WH enables multi-cluster mode so extra clusters start automatically when dashboard queries queue.</li><li>The SELECT against SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY sums credits per warehouse over the last seven days, letting you compare cost before and after a sizing change.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql · resize_and_monitor.sql</span></div><pre><code>ALTER WAREHOUSE ELT_WH SET WAREHOUSE_SIZE = 'MEDIUM';   -- scale up
+ALTER WAREHOUSE BI_WH SET MIN_CLUSTER_COUNT = 1 MAX_CLUSTER_COUNT = 3
+  SCALING_POLICY = 'STANDARD';                          -- scale out
+
+-- Credits used per warehouse in the last 7 days
+SELECT warehouse_name, SUM(credits_used) AS credits
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+WHERE start_time &gt;= DATEADD(day, -7, CURRENT_TIMESTAMP())
+GROUP BY 1 ORDER BY 2 DESC;</code></pre></div><p>ACCOUNT_USAGE views can lag by up to a few hours.</p><h3 class="mt-16">Try it in your browser — Simulate Warehouse Credit Billing in SQLite</h3><p>This console recreates the credit-billing simulation from the Python block using pure SQL — because Snowflake's account-usage views and DDL are not supported by SQLite, this console uses standard SQLite SQL to show the same idea. Change the rows in the <code>runs</code> table or the rates in <code>credit_rates</code> to explore different scenarios.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE credit_rates (
+  size TEXT PRIMARY KEY,
+  credits_per_hour REAL
+);
+INSERT INTO credit_rates VALUES
+  ('XS',  1.0),
+  ('S',   2.0),
+  ('M',   4.0),
+  ('L',   8.0),
+  ('XL', 16.0);
+
+CREATE TABLE runs (
+  id            INTEGER PRIMARY KEY,
+  warehouse     TEXT,
+  size          TEXT,
+  actual_seconds INTEGER
+);
+INSERT INTO runs (warehouse, size, actual_seconds) VALUES
+  ('LOAD_WH', 'XS',  10),
+  ('LOAD_WH', 'XS', 120),
+  ('ELT_WH',  'M',   45),
+  ('ELT_WH',  'M',  300),
+  ('BI_WH',   'S',   20),
+  ('BI_WH',   'S',   20);" data-wl-sql=""><div class="code-header"><span class="code-label">sql · try it</span><button class="code-copy">📋 Copy</button></div><pre>-- Show the credit rate for every warehouse size
+SELECT size,
+       credits_per_hour
+FROM credit_rates
+ORDER BY credits_per_hour;
+
+-- Calculate billed seconds and credits for each run (60-second minimum billing)
+SELECT r.warehouse,
+       r.size,
+       r.actual_seconds,
+       MAX(r.actual_seconds, 60)                                      AS billed_seconds,
+       ROUND(MAX(r.actual_seconds, 60) * c.credits_per_hour / 3600.0, 6) AS credits_used
+FROM runs AS r
+JOIN credit_rates AS c ON r.size = c.size
+ORDER BY r.id;
+
+-- Summarise total credits consumed per warehouse
+SELECT r.warehouse,
+       SUM(MAX(r.actual_seconds, 60) * c.credits_per_hour / 3600.0) AS total_credits
+FROM runs AS r
+JOIN credit_rates AS c ON r.size = c.size
+GROUP BY r.warehouse
+ORDER BY total_credits DESC;
+
+-- Add a new run to see how it affects the totals
+INSERT INTO runs (warehouse, size, actual_seconds)
+VALUES ('ELT_WH', 'L', 600);
+
+-- Re-run the summary to see the updated credit totals
+SELECT r.warehouse,
+       SUM(MAX(r.actual_seconds, 60) * c.credits_per_hour / 3600.0) AS total_credits
+FROM runs AS r
+JOIN credit_rates AS c ON r.size = c.size
+GROUP BY r.warehouse
+ORDER BY total_credits DESC;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change the ELT_WH size from 'M' to 'XL' in the INSERT and re-run the summary to see how scaling up multiplies costs</li><li>Add a WHERE clause to the summary query to filter for only warehouses that consumed more than 0.05 credits total</li><li>Create a view called warehouse_cost_summary that wraps the per-warehouse totals query so you can query it like a table</li></ul></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">Practice</div><div class="card mb-12"><div class="card-title">Exercise 1: Trial account</div><p>Create a Snowflake trial, open Snowsight, and run <code>SELECT CURRENT_ROLE(), CURRENT_WAREHOUSE(), CURRENT_REGION();</code>.</p></div><div class="card mb-12"><div class="card-title">Exercise 2: Role hierarchy</div><p>Create roles <code>LOADER</code> and <code>REPORTER</code>, grant both to SYSADMIN, and verify with <code>SHOW GRANTS TO ROLE SYSADMIN;</code>.</p></div><div class="card mb-12"><div class="card-title">Exercise 3: Warehouse sizing</div><p>Run the same aggregate over <code>SNOWFLAKE_SAMPLE_DATA.TPCH_SF10.LINEITEM</code> on XS and M. Record the duration and estimate the credits for each run.</p></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Resource monitor</div><p>Create a resource monitor with a 5-credit monthly quota that notifies at 80% and suspends at 100%, and assign it to ELT_WH.</p></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Warehouse strategy</div><p>Design warehouses for a company with nightly ELT, 40 BI users and two data scientists. Justify size, auto-suspend, and cluster counts, and estimate the monthly credits.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: RBAC design</div><p>Draw a role hierarchy for raw, staging and mart databases with least-privilege grants for loaders, transformers and analysts.</p></div></details></div></div>
+<div class="tab-pane" id="mistakes"><div class="section-heading">Common pitfalls</div><div class="card mb-12"><div class="card-title">Working as ACCOUNTADMIN</div><p>Everyday work as ACCOUNTADMIN creates objects owned by the wrong role and risks costly mistakes. Default users to a functional role.</p></div><div class="card mb-12"><div class="card-title">Leaving auto-suspend high</div><p>A warehouse with AUTO_SUSPEND = 3600 can burn an hour of credits after every query. Use 60 to 300 seconds for most workloads.</p></div><div class="card mb-12"><div class="card-title">One warehouse for everything</div><p>Mixing ELT and BI on one warehouse causes queueing. Separate workloads and size each independently.</p></div></div>
+<div class="tab-pane" id="quiz"><div class="section-heading">Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">What does a virtual warehouse provide?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Storage for tables</div><div class="quiz-opt" data-correct="true">B) Compute to run queries and loads</div><div class="quiz-opt" data-correct="false">C) Network security</div><div class="quiz-opt" data-correct="false">D) A metadata catalogue</div></div></div><div class="quiz-q"><div class="quiz-num">Q2</div><div class="quiz-text">Moving from size S to M roughly does what to credits per hour?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Halves them</div><div class="quiz-opt" data-correct="false">B) Keeps them the same</div><div class="quiz-opt" data-correct="true">C) Doubles them</div><div class="quiz-opt" data-correct="false">D) Quadruples them</div></div></div><div class="quiz-q"><div class="quiz-num">Q3</div><div class="quiz-text">Multi-cluster warehouses mainly help with:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Single slow queries</div><div class="quiz-opt" data-correct="true">B) High concurrency and queueing</div><div class="quiz-opt" data-correct="false">C) Storage costs</div><div class="quiz-opt" data-correct="false">D) Data loading formats</div></div></div><div class="quiz-q"><div class="quiz-num">Q4</div><div class="quiz-text">Which role should own custom roles in a recommended hierarchy?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) PUBLIC</div><div class="quiz-opt" data-correct="true">B) SYSADMIN (custom roles roll up to it)</div><div class="quiz-opt" data-correct="false">C) ORGADMIN</div><div class="quiz-opt" data-correct="false">D) No role</div></div></div><div class="quiz-q"><div class="quiz-num">Q5</div><div class="quiz-text">What is the minimum billing each time a warehouse resumes?</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 1 second</div><div class="quiz-opt" data-correct="true">B) 60 seconds</div><div class="quiz-opt" data-correct="false">C) 5 minutes</div><div class="quiz-opt" data-correct="false">D) 1 hour</div></div></div></div>
+<div class="quiz-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" id="quizSubmit">Submit quiz</button><button class="btn btn-ghost" id="quizReset">Retry quiz</button></div>
+<div class="quiz-result" id="quizResult"></div></div>
+<div class="tab-pane" id="answers"><div class="section-heading">Answers</div><div class="answer-item"><div class="answer-q">Q1: What does a virtual warehouse provide?</div><div class="answer-correct">B) Compute to run queries and loads</div><p>Warehouses are compute clusters; storage is separate and shared.</p><div class="answer-explain">A virtual warehouse is purely a compute resource — it runs queries, loads, and transformations. Storage is handled by a separate layer (cloud object storage), so option A is wrong.</div></div><div class="answer-item"><div class="answer-q">Q2: Moving from size S to M roughly does what to credits per hour?</div><div class="answer-correct">C) Doubles them</div><p>Each size step doubles compute and credits per hour.</p><div class="answer-explain">Each warehouse size step doubles the credit rate: S costs 2 credits/hour and M costs 4 credits/hour, so moving from S to M doubles the cost. Halving or quadrupling would require skipping sizes.</div></div><div class="answer-item"><div class="answer-q">Q3: Multi-cluster warehouses mainly help with:</div><div class="answer-correct">B) High concurrency and queueing</div><p>Extra clusters are added when queries queue, which addresses concurrency.</p><div class="answer-explain">Multi-cluster warehouses solve concurrency: when many users submit queries at the same time and queries start to queue, extra clusters spin up to serve them. A bigger single warehouse size speeds up one slow query but does not help when dozens of queries arrive simultaneously.</div></div><div class="answer-item"><div class="answer-q">Q4: Which role should own custom roles in a recommended hierarchy?</div><div class="answer-correct">B) SYSADMIN (custom roles roll up to it)</div><p>Granting custom roles to SYSADMIN keeps administrators able to manage the objects they create.</p><div class="answer-explain">Custom roles should be granted to SYSADMIN so that SYSADMIN can manage all objects those roles own. Granting to PUBLIC would give access to every user, and ORGADMIN is an account-management role unrelated to object ownership.</div></div><div class="answer-item"><div class="answer-q">Q5: What is the minimum billing each time a warehouse resumes?</div><div class="answer-correct">B) 60 seconds</div><p>Billing is per second after a 60-second minimum per start.</p><div class="answer-explain">Snowflake bills per second but enforces a 60-second minimum every time a warehouse resumes from suspension. A query that takes only 5 seconds still consumes 60 seconds of credits, which is why keeping AUTO_SUSPEND low matters.</div></div></div>
+<div class="tab-pane" id="interview"><div class="section-heading">Interview questions</div><div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>How does Snowflake separate storage and compute?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Data is stored once in cloud object storage as micro-partitions. Any number of independent warehouses can read it, so workloads scale without copying data or competing for resources.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>When would you scale up versus scale out?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Scale up for large, complex single queries such as heavy joins. Scale out with multi-cluster for many concurrent users, such as a BI tool at 9am.</p></div></div><div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How would you control Snowflake costs?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use small auto-suspending warehouses per workload, resource monitors, query tagging, the ACCOUNT_USAGE views for chargeback, and review long-running or spilling queries.</p></div></div></div>
+<div class="tab-pane" id="summary"><div class="section-heading">Key takeaways</div><div class="card"><ul class="obj-list"><li class="obj-item">Storage, compute and cloud services are separate layers</li><li class="obj-item">Warehouses are compute; each size doubles credits per hour</li><li class="obj-item">AUTO_SUSPEND and AUTO_RESUME keep idle cost near zero</li><li class="obj-item">Multi-cluster adds concurrency, a bigger size adds speed</li><li class="obj-item">Use functional roles that roll up to SYSADMIN</li><li class="obj-item">Resource monitors cap credit spend</li></ul></div></div>
+<div class="tab-pane" id="cheatsheet"><div class="section-heading">Cheat sheet</div><div class="card"><table class="cheat-table"><tr><th>Command / concept</th><th>Description</th></tr><tr><td><code>CREATE WAREHOUSE ... AUTO_SUSPEND=60</code></td><td>Create compute that stops when idle</td></tr><tr><td><code>ALTER WAREHOUSE ... SET WAREHOUSE_SIZE</code></td><td>Scale up or down</td></tr><tr><td><code>MIN/MAX_CLUSTER_COUNT</code></td><td>Multi-cluster scale-out</td></tr><tr><td><code>USE ROLE / USE WAREHOUSE</code></td><td>Set session context</td></tr><tr><td><code>GRANT ROLE r TO ROLE SYSADMIN</code></td><td>Build role hierarchy</td></tr><tr><td><code>CREATE RESOURCE MONITOR</code></td><td>Cap credits per period</td></tr><tr><td><code>SHOW GRANTS TO ROLE r</code></td><td>Inspect privileges</td></tr><tr><td><code>ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY</code></td><td>Credits per warehouse</td></tr></table></div></div>
+<div class="tab-pane" id="flashcards"><div class="section-heading">Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Select a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
+<div class="day-nav"><a class="btn btn-ghost prev-btn" href="index.html">← Phase overview</a><a class="btn btn-primary next-btn" href="day-02.html">Day 2 — Loading Data: Stages, File Formats &amp; Semi-structured Data →</a></div>
+</div>
+</main>
+<script>window.FLASHCARD_DATA = [{"q": "What are the three Snowflake layers?", "a": "Storage, compute (virtual warehouses) and cloud services."}, {"q": "Credits per hour for an XS warehouse?", "a": "1 credit per hour; each size step doubles it."}, {"q": "What does AUTO_SUSPEND do?", "a": "Stops the warehouse after N seconds of inactivity so it stops consuming credits."}, {"q": "Scale up vs scale out?", "a": "Up = bigger size for heavy queries; out = more clusters for concurrency."}, {"q": "Which role should you avoid for daily work?", "a": "ACCOUNTADMIN."}, {"q": "What is a resource monitor?", "a": "An object that tracks credits and can notify or suspend warehouses at thresholds."}, {"q": "Minimum billing per resume?", "a": "60 seconds, then per second."}, {"q": "Where do you see credit usage?", "a": "SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY."}];</script>
+<script src="../assets/js/curricula.js?v=11"></script>
+<script src="../assets/js/app.js?v=12"></script>
+<script src="../assets/js/sqlrunner.js?v=2"></script>
+<script>window.CDE_ACTIVE_PAGE = 'cde-snowflake';</script>
+</body></html>

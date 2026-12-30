@@ -1,0 +1,72 @@
+{
+ "examples": [
+  {
+   "title": "Capture log fields with named groups",
+   "why": "A log line holds several facts in one string. Groups let you pull each fact out by name, so your code reads `groups.level` instead of a mysterious number.",
+   "steps": [
+    "`(?<date>...)` is a named capture group. It remembers the text it matched and stores it under the name `date`.",
+    "`(?<level>INFO|WARN|ERROR)` uses alternation. The `|` means \"this or that or the other\", and the group keeps whichever one matched.",
+    "`match.groups` holds every named group. `match[1]` is the same first group, read by number.",
+    "`\\1` is a backreference. It means \"the same text that group 1 matched\", so `(\\w+) \\1` finds a repeated word.",
+    "`(?:cat|dog)` is a non-capturing group. It groups the alternatives but does not remember them."
+   ],
+   "lang": "javascript",
+   "code": "const line = \"2025-03-14 09:30:12 ERROR payment failed for user=alice\";\n\nconst pattern = /(?<date>\\d{4}-\\d{2}-\\d{2}) (?<time>\\d{2}:\\d{2}:\\d{2}) (?<level>INFO|WARN|ERROR)/;\nconst match = line.match(pattern);\n\nconsole.log(match.groups.date);\nconsole.log(match.groups.time);\nconsole.log(match.groups.level);\nconsole.log(match[1]);\n\n// Backreference: the same word twice in a row\nconsole.log(/\\b(\\w+) \\1\\b/.test(\"this is is a typo\"));\nconsole.log(/\\b(\\w+) \\1\\b/.test(\"this is a typo\"));\n\n// Alternation inside a non-capturing group\nconsole.log(/^(?:cat|dog)s?$/.test(\"dogs\"));",
+   "output": "2025-03-14\n09:30:12\nERROR\n2025-03-14\ntrue\nfalse\ntrue"
+  },
+  {
+   "title": "Match around text with lookarounds and lazy quantifiers",
+   "why": "Sometimes you need a value only when something sits next to it, but you do not want that neighbour in the result. Lookarounds do this. Lazy quantifiers stop a match before it swallows too much.",
+   "steps": [
+    "`(?<=\\$)\\d+` is a lookbehind. It matches digits only when a `$` comes right before them, and the `$` is not part of the result.",
+    "`\\w+(?=:)` is a lookahead. It matches a word only when a `:` comes right after it.",
+    "`(?<!\\$)` is a negative lookbehind. It means \"not preceded by a dollar sign\", so only the 7 after the euro sign matches.",
+    "`<.+>` is greedy. It grabs as much as it can, so it runs to the last `>` in the text.",
+    "`<.+?>` is lazy because of the `?`. It stops at the first `>`, which gives just the first tag."
+   ],
+   "lang": "javascript",
+   "code": "const text = \"Total: $45, tax: $5, fee: €7\";\n\nconsole.log(text.match(/(?<=\\$)\\d+/g).join(\", \"));\nconsole.log(text.match(/\\w+(?=:)/g).join(\", \"));\nconsole.log(text.match(/(?<!\\$)\\b\\d+/g).join(\", \"));\n\nconst html = \"<b>bold</b> and <i>italic</i>\";\nconsole.log(html.match(/<.+>/)[0]);\nconsole.log(html.match(/<.+?>/)[0]);",
+   "output": "45, 5\nTotal, tax, fee\n7\n<b>bold</b> and <i>italic</i>\n<b>"
+  },
+  {
+   "title": "Test flags and the lastIndex trap",
+   "why": "Flags change how a pattern behaves. The `g` flag also gives the regex a memory called `lastIndex`, and that memory causes confusing bugs if you do not know about it.",
+   "steps": [
+    "The `i` flag ignores upper and lower case, so `/hello/i` matches `HELLO`.",
+    "With the `g` flag, `test()` remembers where the last match ended in `lastIndex`. The second call on the same text starts from there, so it fails. A failed call resets `lastIndex` to 0.",
+    "The `s` flag lets `.` match a newline too. Without it, `.` stops at the end of a line.",
+    "The `u` flag makes the regex read full Unicode characters. The emoji is two code units long, so only `u` sees it as one character.",
+    "The `y` flag is sticky. It matches only exactly at `lastIndex`, not anywhere later in the text."
+   ],
+   "lang": "javascript",
+   "code": "console.log(/hello/i.test(\"HELLO\"));\n\nconst re = /cat/g;\nconsole.log(re.test(\"cat\"));\nconsole.log(re.lastIndex);\nconsole.log(re.test(\"cat\"));\nconsole.log(re.lastIndex);\n\nconsole.log(/a.b/.test(\"a\\nb\"));\nconsole.log(/a.b/s.test(\"a\\nb\"));\n\nconsole.log(/^.$/.test(\"😀\"));\nconsole.log(/^.$/u.test(\"😀\"));\n\nconst sticky = /foo/y;\nsticky.lastIndex = 3;\nconsole.log(sticky.test(\"barfoo\"));\nsticky.lastIndex = 0;\nconsole.log(sticky.test(\"barfoo\"));",
+   "output": "true\ntrue\n3\nfalse\n0\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse"
+  }
+ ],
+ "tryit": {
+  "title": "Extract data from log text",
+  "intro": "This program reads a small server log, pulls out the time, level and user of each line with named groups, counts the levels, and collects error codes with a lookbehind. Look at how `matchAll` gives you one match per line, and at the final `Codes:` line.",
+  "code": "const log = `2025-03-14 09:30:12 INFO user=alice action=login\n2025-03-14 09:31:45 ERROR user=bob action=payment code=502\n2025-03-14 09:32:03 WARN user=carol action=upload size=12MB\n2025-03-14 09:33:50 ERROR user=alice action=payment code=504\n2025-03-14 09:35:01 INFO user=bob action=logout`;\n\nconst lineRe = /^(?<date>\\d{4}-\\d{2}-\\d{2}) (?<time>[\\d:]{8}) (?<level>INFO|WARN|ERROR) user=(?<user>\\w+)/gm;\n\nconst counts = {};\nfor (const m of log.matchAll(lineRe)) {\n  const { time, level, user } = m.groups;\n  counts[level] = (counts[level] ?? 0) + 1;\n  console.log(`${time} ${level.padEnd(5)} ${user}`);\n}\nconsole.log(JSON.stringify(counts));\n\nconst codes = log.match(/(?<=code=)\\d+/g);\nconsole.log(\"Codes: \" + codes.join(\", \"));",
+  "expect": "Codes: 502, 504",
+  "try_next": [
+   {
+    "text": "Change the alternation `INFO|WARN|ERROR` to just `ERROR`. Only the two error lines match, so the counts show `{\"ERROR\":2}`.",
+    "pane": "code",
+    "code": "const log = `2025-03-14 09:30:12 INFO user=alice action=login\n2025-03-14 09:31:45 ERROR user=bob action=payment code=502\n2025-03-14 09:32:03 WARN user=carol action=upload size=12MB\n2025-03-14 09:33:50 ERROR user=alice action=payment code=504\n2025-03-14 09:35:01 INFO user=bob action=logout`;\n\nconst lineRe = /^(?<date>\\d{4}-\\d{2}-\\d{2}) (?<time>[\\d:]{8}) (?<level>ERROR) user=(?<user>\\w+)/gm;\n\nconst counts = {};\nfor (const m of log.matchAll(lineRe)) {\n  const { time, level, user } = m.groups;\n  counts[level] = (counts[level] ?? 0) + 1;\n  console.log(`${time} ${level.padEnd(5)} ${user}`);\n}\nconsole.log(JSON.stringify(counts));\n\nconst codes = log.match(/(?<=code=)\\d+/g);\nconsole.log(\"Codes: \" + codes.join(\", \"));",
+    "expect": "{\"ERROR\":2}"
+   },
+   {
+    "text": "Add a greedy and a lazy pattern for the second log line. The greedy one runs to the last `=`, and the lazy one stops at the first, so you see two different results.",
+    "pane": "code",
+    "code": "const log = `2025-03-14 09:30:12 INFO user=alice action=login\n2025-03-14 09:31:45 ERROR user=bob action=payment code=502\n2025-03-14 09:32:03 WARN user=carol action=upload size=12MB\n2025-03-14 09:33:50 ERROR user=alice action=payment code=504\n2025-03-14 09:35:01 INFO user=bob action=logout`;\n\nconst lineRe = /^(?<date>\\d{4}-\\d{2}-\\d{2}) (?<time>[\\d:]{8}) (?<level>INFO|WARN|ERROR) user=(?<user>\\w+)/gm;\n\nconst counts = {};\nfor (const m of log.matchAll(lineRe)) {\n  const { time, level, user } = m.groups;\n  counts[level] = (counts[level] ?? 0) + 1;\n  console.log(`${time} ${level.padEnd(5)} ${user}`);\n}\nconsole.log(JSON.stringify(counts));\n\nconst codes = log.match(/(?<=code=)\\d+/g);\nconsole.log(\"Codes: \" + codes.join(\", \"));\n\nconst second = log.split(\"\\n\")[1];\nconsole.log(\"Greedy: \" + second.match(/user=.*=/)[0]);\nconsole.log(\"Lazy: \" + second.match(/user=.*?=/)[0]);",
+    "expect": "Lazy: user=bob action="
+   },
+   {
+    "text": "Count the lines that contain a user, first with a `g` regex reused by `test()`, then without `g`. The `g` version skips lines because of `lastIndex`, so it prints 3, while the safe version prints 5.",
+    "pane": "code",
+    "code": "const log = `2025-03-14 09:30:12 INFO user=alice action=login\n2025-03-14 09:31:45 ERROR user=bob action=payment code=502\n2025-03-14 09:32:03 WARN user=carol action=upload size=12MB\n2025-03-14 09:33:50 ERROR user=alice action=payment code=504\n2025-03-14 09:35:01 INFO user=bob action=logout`;\n\nconst lineRe = /^(?<date>\\d{4}-\\d{2}-\\d{2}) (?<time>[\\d:]{8}) (?<level>INFO|WARN|ERROR) user=(?<user>\\w+)/gm;\n\nconst counts = {};\nfor (const m of log.matchAll(lineRe)) {\n  const { time, level, user } = m.groups;\n  counts[level] = (counts[level] ?? 0) + 1;\n  console.log(`${time} ${level.padEnd(5)} ${user}`);\n}\nconsole.log(JSON.stringify(counts));\n\nconst codes = log.match(/(?<=code=)\\d+/g);\nconsole.log(\"Codes: \" + codes.join(\", \"));\n\nconst lines = log.split(\"\\n\");\nconst buggy = /user=\\w+/g;\nconsole.log(\"Buggy count: \" + lines.filter(l => buggy.test(l)).length);\nconst safe = /user=\\w+/;\nconsole.log(\"Safe count: \" + lines.filter(l => safe.test(l)).length);",
+    "expect": "Buggy count: 3"
+   }
+  ]
+ }
+}

@@ -5,8 +5,10 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Day 9 — API Ingestion Patterns | Phase 6 | Cloud Data Engineer</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-09.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -47,7 +49,8 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
 <!-- OBJECTIVES -->
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A pipeline that fetches only the first page of results, crashes on a slow network, or re-downloads every record on every run will fail silently in production and cost your team hours of debugging. This lesson gives you the four patterns that prevent all three problems.</p><p class="wl-bigidea"><strong>Big idea:</strong> Reliable API pipelines paginate completely, retry safely, respect rate limits, and fetch only new data.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A pipeline that fetches only the first page of results, crashes on a slow network, or re-downloads every record on every run will fail silently in production and cost your team hours of debugging. This lesson gives you the four patterns that prevent all three problems.</p><p class="wl-bigidea"><strong>Big idea:</strong> Reliable API pipelines paginate completely, retry safely, respect rate limits, and fetch only new data.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div>
+<div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>requests.get(), params, timeout and raise_for_status().</strong> Every example today starts from that four-step call (<a href="day-08.html">Day 8</a>).</li><li><strong>Status codes 429 and 503, and the Retry-After header.</strong> Today you write the code that reacts to them (<a href="day-08.html">Day 8</a>).</li><li><strong>while loops and break.</strong> A pagination loop runs until a stop signal appears (<a href="../phase-01_Python/day-04.html">Python, Day 4</a>).</li><li><strong>Reading and writing JSON files.</strong> You save the watermark in one (<a href="../phase-01_Python/day-08.html">Python, Day 8</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">📄</span><div class="obj-text"><strong>Implement four pagination styles correctly</strong>Offset, page number, cursor, and Link-header patterns cover nearly every public and internal API you will encounter.</div></div>
@@ -57,14 +60,15 @@
 </div></div>
 <!-- THEORY -->
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you made single API calls with Requests and handled their errors. Today you turn one call into a full ingestion job: many pages, polite retries, rate limits, and fetching only what is new.</p>
 <div class="section-block">
 <div class="section-heading">📄 Why APIs Paginate and How to Follow</div><p>Imagine asking a librarian for every book in the building. She won't hand you a million books at once. She gives you a trolley-load, then asks you to come back for the next one. APIs do the same thing, and it's called pagination.</p><p>The server stays healthy and your client doesn't choke on millions of rows. As a data engineer, your job is to know how each API says "here's the next load" and when to stop asking.</p><ol class="wl-steps"><li>Send your first request with the paging parameters the API expects.</li><li>Read the records that come back and save them.</li><li>Work out the next position: a bigger offset, the next page, a cursor, or a URL from a header.</li><li>Repeat until the API's stop signal appears, and keep a hard page cap running alongside as a safety net.</li></ol>
-<ul class="wl-points"><li><strong>Offset/limit</strong>: you say where to start and how many to take, like <code>?offset=0&amp;limit=100</code>. Add the limit to the offset after each call. When a call returns fewer records than the limit, you've hit the end.</li><li><strong>Page number</strong>: you ask for numbered pages, like <code>?page=1&amp;page_size=100</code>. Bump the page each time. Stop when a page comes back empty or when <code>page &gt; total_pages</code>.</li><li><strong>Cursor/token</strong>: the response hands you a bookmark in a <code>next_cursor</code> field. Send it back with your next request. When the field is missing or null, there is nothing left.</li><li><strong>Cursor stability</strong>: a cursor stays valid even if new records are inserted while you read. Offset pagination can't guarantee that, because inserts can shift positions between calls, so you may skip or repeat records.</li><li><strong>Link header (RFC 8288)</strong>: some APIs put the next address in the HTTP <code>Link</code> response header. You just follow that URL, and you're done when no <code>rel="next"</code> shows up.</li><li><strong>Maximum page guard</strong>: add a check like <code>if page &gt; MAX_PAGES: break</code>. If the API's stop logic is buggy, this stops your loop from running forever.</li></ul>
-<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Style</th><th>Key parameter</th><th>Stop condition</th></tr><tr><td>Offset/limit</td><td><code>?offset=0&amp;limit=100</code></td><td>Fewer records returned than limit</td></tr><tr><td>Page number</td><td><code>?page=1&amp;page_size=100</code></td><td>Empty results or <code>page &gt; total_pages</code></td></tr><tr><td>Cursor/token</td><td><code>?cursor=next_cursor_value</code></td><td>Field absent or null in response</td></tr><tr><td>Link header</td><td>URL from <code>Link</code> header</td><td>No <code>rel="next"</code> in header</td></tr></table></div>
+<ul class="wl-points"><li><strong>Offset/limit</strong>: you say where to start and how many to take, like <code>?offset=0&amp;limit=100</code>. Add the limit to the offset after each call. When a call returns fewer records than the limit, you've hit the end.</li><li><strong>Page number</strong>: you ask for numbered pages, like <code>?page=1&amp;page_size=100</code>. Bump the page each time. Stop when a page comes back empty or when <code>page &gt; total_pages</code>.</li><li><strong>Cursor/token</strong>: the response hands you a bookmark in a <code>next_cursor</code> field. Send it back with your next request. When the field is missing or null, there is nothing left.</li><li><strong>Cursor stability</strong>: a cursor stays valid even if new records are inserted while you read. Offset pagination can't guarantee that, because inserts can shift positions between calls, so you may skip or repeat records.</li><li><strong>Maximum page guard</strong>: add a check like <code>if page &gt; MAX_PAGES: break</code>. If the API's stop logic is buggy, this stops your loop from running forever.</li></ul>
+<div class="advanced" data-label="Go deeper: Link header pagination and a summary table of all four styles (optional)"><ul class="wl-points"><li><strong>Link header (RFC 8288)</strong>: some APIs put the next address in the HTTP <code>Link</code> response header. You just follow that URL, and you're done when no <code>rel="next"</code> shows up.</li></ul><div class="wl-table-wrap"><table class="cheat-table"><tr><th>Style</th><th>Key parameter</th><th>Stop condition</th></tr><tr><td>Offset/limit</td><td><code>?offset=0&amp;limit=100</code></td><td>Fewer records returned than limit</td></tr><tr><td>Page number</td><td><code>?page=1&amp;page_size=100</code></td><td>Empty results or <code>page &gt; total_pages</code></td></tr><tr><td>Cursor/token</td><td><code>?cursor=next_cursor_value</code></td><td>Field absent or null in response</td></tr><tr><td>Link header</td><td>URL from <code>Link</code> header</td><td>No <code>rel="next"</code> in header</td></tr></table></div></div>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of pages as chapters in a book. You finish one, remember where you are, and carry on from there. The analogy stops working because a printed book never grows new chapters while you read, but a live API can add records mid-fetch.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🔄 Retries and Exponential Backoff</div><p>You call an API and get a 503. Do you give up? Usually not. Often the server just needs a moment, like a shop assistant who says "one second, I'm busy".</p><p>That kind of temporary error is called a transient failure. A 503 or a timeout will likely work if you wait a little and try again. Good pipelines retry politely instead of crashing at the first hiccup.</p><ol class="wl-steps"><li>Make the request and check the result.</li><li>If it fails with a temporary error, wait 1 s and try again.</li><li>If it fails again, wait 2 s, then 4 s on the next try.</li><li>If it still fails, raise the exception and stop, so the failure is visible instead of hidden.</li></ol>
+<div class="section-heading">🔄 Retries and Exponential Backoff</div><p>You call an API and get a 503. Do you give up? Usually not. Often the server just needs a moment, like a shop assistant who says "one second, I'm busy".</p><p>That kind of temporary error is called a transient failure. A 503 or a timeout will likely work if you wait a little and try again. Good pipelines retry politely instead of crashing at the first hiccup.</p><ol class="wl-steps"><li>Make the request and check the result.</li><li>If it fails with a temporary error, wait 1 s and try again.</li><li>If it fails again, wait 2 s, then 4 s on the next try. Each wait is twice as long as the last, which is what exponential backoff means.</li><li>If it still fails, raise the exception and stop, so the failure is visible instead of hidden.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from tenacity import retry, stop_after_attempt, wait_exponential, wait_random
 
 @retry(
@@ -75,7 +79,7 @@ def fetch_page(url):
     response = requests.get(url)
     response.raise_for_status()
     return response.json()</pre></div>
-<ul class="wl-points"><li><strong>Transient errors</strong>: these are the "try again later" problems. Examples are HTTP 503 Service Unavailable, 502 Bad Gateway, and connection timeouts.</li><li><strong>Exponential backoff</strong>: each wait is twice as long as the last, going 1 s → 2 s → 4 s. After that you raise the exception and stop.</li><li><strong>Jitter</strong>: you add a small random extra delay to every wait. That way separate pipeline instances don't all knock on the door at the same instant.</li><li><strong>Thundering herd</strong>: picture a crowd that all started together and all retry together. Without jitter they hit the server in one wave and can knock it over again.</li><li><strong>tenacity library</strong>: instead of writing the loop yourself, you put a tidy decorator on your function. It takes care of backoff, jitter, and the attempt limit.</li></ul>
+<ul class="wl-points"><li><strong>Transient errors</strong>: these are the "try again later" problems. Examples are HTTP 503 Service Unavailable, 502 Bad Gateway, and connection timeouts.</li><li><strong>Jitter</strong>: you add a small random extra delay to every wait. That way separate pipeline instances don't all knock on the door at the same instant.</li><li><strong>Thundering herd</strong>: picture a crowd that all started together and all retry together. Without jitter they hit the server in one wave and can knock it over again.</li><li><strong>tenacity library</strong>: instead of writing the loop yourself, you put a tidy decorator on your function. It takes care of backoff, jitter, and the attempt limit.</li></ul>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Never retry in a tight loop with no pause. Hammering a server that just returned a 503 slows its recovery for everyone, and that includes your own pipeline.</div></div>
 </div>
 <div class="section-block">
@@ -93,12 +97,12 @@ remaining = int(response.headers.get("X-RateLimit-Remaining", 1))
 if remaining &lt; 10:
     # slow down proactively before hitting the limit
     time.sleep(1)</pre></div>
-<ul class="wl-points"><li><strong>429 Too Many Requests</strong>: this is the API's way of saying you went over the allowed request rate.</li><li><strong>X-RateLimit-Limit</strong>: the total number of requests you may make in the current time window.</li><li><strong>X-RateLimit-Remaining</strong>: how many requests you still have before the window resets.</li><li><strong>X-RateLimit-Reset</strong>: a Unix timestamp telling you when the window resets and your budget fills up again.</li><li><strong>Retry-After</strong>: sent with a 429, it gives the number of seconds you should wait before retrying.</li><li><strong>Proactive slowdown</strong>: don't wait for the 429. When <code>X-RateLimit-Remaining</code> falls below a small threshold, log a warning and send requests more slowly.</li></ul>
+<ul class="wl-points"><li><strong>429 Too Many Requests</strong>: this is the API's way of saying you went over the allowed request rate.</li><li><strong>Proactive slowdown</strong>: don't wait for the 429. When <code>X-RateLimit-Remaining</code> falls below a small threshold, log a warning and send requests more slowly.</li><li><strong>The four headers</strong> are listed in the table below. A Unix timestamp is a count of seconds since 1 January 1970; at that moment the window resets and your budget fills up again.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Header</th><th>Meaning</th><th>Example value</th></tr><tr><td><code>X-RateLimit-Limit</code></td><td>Total requests allowed in window</td><td><code>1000</code></td></tr><tr><td><code>X-RateLimit-Remaining</code></td><td>Requests left before reset</td><td><code>42</code></td></tr><tr><td><code>X-RateLimit-Reset</code></td><td>Unix timestamp of window reset</td><td><code>1705276800</code></td></tr><tr><td><code>Retry-After</code></td><td>Seconds to wait after a 429</td><td><code>30</code></td></tr></table></div>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>Not every API sends these headers. If <code>Retry-After</code> is missing, fall back to a safe default such as 60 seconds. Don't guess, and don't retry straight away.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">⏭️ Incremental Pulls and Watermarks</div><p>Suppose you read a newspaper every morning. You wouldn't reread last week's editions. You'd just remember where you stopped and start from the next one.</p><p>An incremental pull works the same way. It fetches only records that are new or updated since your last run. A saved marker called a watermark tells you where the boundary is.</p><ol class="wl-steps"><li>Load the saved watermark. If none exists, use a far-past date so the first run pulls everything.</li><li>Call the API with the watermark as a filter and collect all the pages.</li><li>Work out the highest <code>updated_at</code> value across everything you fetched.</li><li>Write all the records to storage.</li><li>Only after that write succeeds, save the new watermark.</li></ol>
+<div class="section-heading">⏭️ Incremental Pulls and Watermarks</div><p>Suppose you read a newspaper every morning. You wouldn't reread last week's editions. You'd just remember where you stopped and start from the next one.</p><p>An incremental pull works the same way. It fetches only records that are new or updated since your last run. A saved marker called a watermark tells you where the boundary is.</p><ol class="wl-steps"><li>Load the saved watermark. On the very first run none exists, so use a far-past date and the API gives you everything. This is the full historical load.</li><li>Call the API with the watermark as a filter and collect all the pages.</li><li>Work out the highest <code>updated_at</code> value across everything you fetched. That becomes your next watermark.</li><li>Write all the records to storage.</li><li>Only <em>after</em> every page has been written successfully, save the new watermark.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>import json
 from datetime import datetime
 
@@ -122,7 +126,7 @@ new_watermark = max(r["updated_at"] for r in all_records)
 write_to_storage(all_records)
 with open(WATERMARK_FILE, "w") as f:
     json.dump({"updated_since": new_watermark}, f)</pre></div>
-<ul class="wl-points"><li><strong>Watermark</strong>: a saved value, usually a timestamp or record ID. It marks the line between data you've already ingested and data that is new.</li><li><strong>Storage options</strong>: you can keep the watermark in a file, a database row, or a state store, whichever fits your setup.</li><li><strong>Full historical load</strong>: on the very first run there is no watermark. Default to a date far in the past, and the API will give you everything.</li><li><strong>Filter parameter</strong>: send the watermark as <code>?updated_since=timestamp</code>. The API then returns only the newer records.</li><li><strong>Track maximum</strong>: while you read through the pages, remember the largest <code>updated_at</code> you see. That becomes your next watermark.</li><li><strong>Write-then-save order</strong>: store the data first and save the watermark <em>after</em> every page has been written successfully.</li></ul>
+<ul class="wl-points"><li><strong>Watermark</strong>: a saved value, usually a timestamp or record ID. It marks the line between data you've already ingested and data that is new.</li><li><strong>Storage options</strong>: you can keep the watermark in a file, a database row, or a state store (a small database kept for exactly this purpose), whichever fits your setup.</li><li><strong>Filter parameter</strong>: send the watermark as <code>?updated_since=timestamp</code>. The API then returns only the newer records.</li></ul>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Never move the watermark before all pages are written. If the run crashes halfway, the next run will silently skip data you never saved. Also use a strict <code>&gt;</code> filter rather than <code>&gt;=</code>, or deduplicate by ID. Otherwise you'll re-ingest the last record on every run.</div></div>
 </div>
 <div class="section-block">
@@ -158,7 +162,7 @@ with open(WATERMARK_FILE, "w") as f:
 <div class="tab-pane" id="code">
 <div class="section-heading"><span class="icon">💻</span>Code Examples</div>
 <h3>Example 1 — Simple: Offset Pagination Loop</h3>
-<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the most common pagination style — offset/limit — and demonstrates how to loop until the API signals there are no more pages. Understanding this pattern is the foundation for all other pagination work.</p><ol class="wl-steps"><li>Start with &lt;code&gt;offset=0&lt;/code&gt; and merge it with any existing params on each loop iteration.</li><li>Extract records from the response using a chain of &lt;code&gt;.get()&lt;/code&gt; calls to handle APIs that use different key names such as &lt;code&gt;results&lt;/code&gt;, &lt;code&gt;data&lt;/code&gt;, or &lt;code&gt;items&lt;/code&gt;.</li><li>Break the loop when the response is empty or returns fewer records than the limit, which signals the last page.</li><li>Advance &lt;code&gt;offset&lt;/code&gt; by &lt;code&gt;limit&lt;/code&gt; at the end of each successful iteration and collect all records into one list.</li></ol></div><div class="code-block">
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the most common pagination style — offset/limit — and demonstrates how to loop until the API signals there are no more pages. Understanding this pattern is the foundation for all other pagination work.</p><ol class="wl-steps"><li>Start with <code>offset=0</code> and merge it with any existing params on each loop iteration.</li><li>Extract records from the response using a chain of <code>.get()</code> calls to handle APIs that use different key names such as <code>results</code>, <code>data</code>, or <code>items</code>.</li><li>Break the loop when the response is empty or returns fewer records than the limit, which signals the last page.</li><li>Advance <code>offset</code> by <code>limit</code> at the end of each successful iteration and collect all records into one list.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">python · pagination_offset.py</span><button class="code-copy">📋 Copy</button></div>
 <pre>import requests
 import pandas as pd
@@ -174,8 +178,9 @@ def fetch_all_pages(base_url: str, params: dict, limit: int = 100) -&gt; list:
         r.raise_for_status()
         data = r.json()
 
-        # Different APIs use different keys: 'results', 'data', 'items'
-        records = data.get('results', data.get('data', data.get('items', [])))
+        # Different APIs use different keys: 'results', 'data', 'items', 'docs'
+        records = (data.get('results') or data.get('data')
+                   or data.get('items') or data.get('docs') or [])
         if not records:
             break
 
@@ -201,7 +206,7 @@ print(f"Total books: {len(df)}")
 print(df.head())</pre>
 </div>
 <h3 class="mt-16">Example 2 — Intermediate: Cursor &amp; Rate Limit Handling</h3>
-<div class="wl-why"><p><strong>Why it matters:</strong> This example combines cursor-based pagination with live rate-limit handling, showing how to read response headers and pause when the API pushes back with a 429. These two concerns almost always appear together in production.</p><ol class="wl-steps"><li>On each iteration, include &lt;code&gt;cursor&lt;/code&gt; in the request params only when a cursor value exists from the previous response.</li><li>Check the status code before parsing: if it is 429, read &lt;code&gt;Retry-After&lt;/code&gt;, sleep, and &lt;code&gt;continue&lt;/code&gt; to retry the same request without advancing the cursor.</li><li>After a successful response, log a warning if &lt;code&gt;X-RateLimit-Remaining&lt;/code&gt; is below 10 so you can act before hitting the hard limit.</li><li>Read &lt;code&gt;next_cursor&lt;/code&gt; from the response metadata and break the loop when it is absent or null.</li></ol></div><div class="code-block">
+<div class="wl-why"><p><strong>Why it matters:</strong> This example combines cursor-based pagination with live rate-limit handling, showing how to read response headers and pause when the API pushes back with a 429. These two concerns almost always appear together in production.</p><ol class="wl-steps"><li>On each iteration, include <code>cursor</code> in the request params only when a cursor value exists from the previous response.</li><li>Check the status code before parsing: if it is 429, read <code>Retry-After</code>, sleep, and <code>continue</code> to retry the same request without advancing the cursor.</li><li>After a successful response, log a warning if <code>X-RateLimit-Remaining</code> is below 10 so you can act before hitting the hard limit.</li><li>Read <code>next_cursor</code> from the response metadata and break the loop when it is absent or null.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">python · pagination_cursor.py</span><button class="code-copy">📋 Copy</button></div>
 <pre>import requests
 import time
@@ -247,8 +252,9 @@ def fetch_cursor_paginated(url: str, headers: dict) -&gt; list:
 
     return all_items</pre>
 </div>
+<details class="wl-more"><summary>More examples (optional) · 2 more</summary>
 <h3 class="mt-16">Example 3 — Advanced: Exponential Backoff with Tenacity</h3>
-<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to use the &lt;code&gt;tenacity&lt;/code&gt; library to add production-grade retry logic with a single decorator, removing the need to write manual retry loops. It also shows how to handle 429 responses inside the retried function.</p><ol class="wl-steps"><li>Define which exception types are retryable using &lt;code&gt;retry_if_exception_type&lt;/code&gt; and a custom predicate that checks the HTTP status code.</li><li>Configure &lt;code&gt;wait_exponential&lt;/code&gt; with a multiplier, minimum, and maximum wait so delays grow from 1 second up to 30 seconds.</li><li>Inside the function, detect a 429 explicitly, read &lt;code&gt;Retry-After&lt;/code&gt;, and sleep before calling &lt;code&gt;raise_for_status()&lt;/code&gt; so tenacity sees the exception and schedules the next attempt.</li><li>Set &lt;code&gt;reraise=True&lt;/code&gt; so that after all attempts are exhausted the original exception propagates to the caller rather than a tenacity-specific error.</li></ol></div><div class="code-block">
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to use the <code>tenacity</code> library to add production-grade retry logic with a single decorator, removing the need to write manual retry loops. It also shows how to handle 429 responses inside the retried function.</p><ol class="wl-steps"><li>Define which exception types are retryable using <code>retry_if_exception_type</code> and a custom predicate that checks the HTTP status code.</li><li>Configure <code>wait_exponential</code> with a multiplier, minimum, and maximum wait so delays grow from 1 second up to 30 seconds.</li><li>Inside the function, detect a 429 explicitly, read <code>Retry-After</code>, and sleep before calling <code>raise_for_status()</code> so tenacity sees the exception and schedules the next attempt.</li><li>Set <code>reraise=True</code> so that after all attempts are exhausted the original exception propagates to the caller rather than a tenacity-specific error.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">python · retry_tenacity.py</span><button class="code-copy">📋 Copy</button></div>
 <pre># pip install tenacity
 import requests
@@ -262,7 +268,7 @@ import logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-RETRIABLE = (requests.exceptions.ConnectionError,
+RETRYABLE = (requests.exceptions.ConnectionError,
              requests.exceptions.Timeout,
              requests.exceptions.HTTPError)
 
@@ -298,7 +304,7 @@ except Exception as e:
     print(f"All retries exhausted: {e}")</pre>
 </div>
 <h3 class="mt-16">Example 4 — Industry: Incremental Pull with Watermark</h3>
-<div class="wl-why"><p><strong>Why it matters:</strong> This example ties all patterns together into a production-grade incremental pipeline: it loads a watermark, paginates with a date filter, tracks the maximum timestamp seen, and saves the watermark only after success. This is the template most real pipelines follow.</p><ol class="wl-steps"><li>&lt;code&gt;load_watermark()&lt;/code&gt; reads a JSON file and returns the saved timestamp, or a far-past default date if no file exists yet.</li><li>The main loop passes &lt;code&gt;updated_since=watermark&lt;/code&gt; as a query parameter so the API returns only new or updated records.</li><li>On each page, the code tracks the maximum &lt;code&gt;updated_at&lt;/code&gt; value seen across all records to use as the new watermark.</li><li>After all pages are written successfully, &lt;code&gt;save_watermark()&lt;/code&gt; persists the new maximum timestamp so the next run starts from the right place.</li></ol></div><div class="code-block">
+<div class="wl-why"><p><strong>Why it matters:</strong> This example ties all patterns together into a production-grade incremental pipeline: it loads a watermark, paginates with a date filter, tracks the maximum timestamp seen, and saves the watermark only after success. This is the template most real pipelines follow.</p><ol class="wl-steps"><li><code>load_watermark()</code> reads a JSON file and returns the saved timestamp, or a far-past default date if no file exists yet.</li><li>The main loop passes <code>updated_since=watermark</code> as a query parameter so the API returns only new or updated records.</li><li>On each page, the code tracks the maximum <code>updated_at</code> value seen across all records to use as the new watermark.</li><li>After all pages are written successfully, <code>save_watermark()</code> persists the new maximum timestamp so the next run starts from the right place.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">python · incremental_pull.py</span><button class="code-copy">📋 Copy</button></div>
 <pre>"""
 Production-grade incremental API ingestion.
@@ -378,7 +384,8 @@ def ingest_orders_incremental(api_url: str, api_key: str) -&gt; pd.DataFrame:
 #                                 api_key=os.environ['API_KEY'])
 print("Watermark-based incremental pull pattern demonstrated.")</pre>
 </div>
-<h3 class="mt-16">Try it in your browser — Simulate Pagination, Retries, and Watermarks</h3><p>This simulation runs entirely in the browser using only the standard library. It creates a fake in-memory API with 25 records, demonstrates offset pagination, exponential backoff on simulated failures, and watermark-based incremental pulls. Change &lt;code&gt;FAIL_ON_PAGES&lt;/code&gt; to test retry behaviour, or change &lt;code&gt;WATERMARK&lt;/code&gt; to see how incremental pulls skip old records.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: pagination, retries, and watermarks (no network, no third-party libs)
+</details>
+<h3 class="mt-16">Try it in your browser — Simulate Pagination, Retries, and Watermarks</h3><p>This simulation runs entirely in the browser using only the standard library. It creates a fake in-memory API with 25 records, demonstrates offset pagination, exponential backoff on simulated failures, and watermark-based incremental pulls. Change <code>FAIL_ON_PAGES</code> to test retry behaviour, or change <code>WATERMARK</code> to see how incremental pulls skip old records.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: pagination, retries, and watermarks (no network, no third-party libs)
 import json, random, time, math
 from datetime import datetime, timezone
 
@@ -463,13 +470,73 @@ else:
 <!-- PRACTICE -->
 <div class="tab-pane" id="practice">
 <div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 1: Offset Pagination</div><p>Use the Open Library Search API (<code>openlibrary.org/search.json?q=data+engineering&amp;offset=0&amp;limit=10</code>) to fetch 3 pages. Combine all records into one DataFrame. Check the total number of works available vs what you fetched.</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 2: Retry Simulation</div><p>Use <code>https://httpbin.org/status/503</code> to simulate a failing endpoint. Write a function with manual retry loop (no tenacity): try up to 3 times, sleep 2^attempt seconds between retries, print each attempt. What happens after all retries are exhausted?</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 3: Watermark File</div><p>Write <code>load_watermark(path)</code> and <code>save_watermark(path, value)</code> functions. Test: (1) load when no file exists (returns a default); (2) save a watermark; (3) load again (returns saved value). Print results of each step.</p></div>
+<p>These exercises call real public services, so you need an internet connection. Exercise 1 follows Example 1 on the Code tab closely: the same offset loop, limited to three pages.</p>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: Offset Pagination<div class="hint">Use the loop from Example 1 with <code>limit=10</code> and offsets 0, 10 and 20. Open Library returns its rows under the key <code>docs</code> and the total count under <code>numFound</code>, so read <code>data['docs']</code> and <code>data['numFound']</code>. Print the JSON keys once with <code>print(data.keys())</code> if you are unsure. Add <code>fields=title,author_name,first_publish_year</code> to keep the answers small.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div>
+<pre>import requests
+import pandas as pd
+
+URL = 'https://openlibrary.org/search.json'
+LIMIT = 10
+
+all_books = []
+total_available = None
+
+for page in range(3):                         # pages 0, 1, 2
+    params = {
+        'q': 'data engineering',
+        'fields': 'title,author_name,first_publish_year',
+        'limit': LIMIT,
+        'offset': page * LIMIT,               # 0, then 10, then 20
+    }
+    r = requests.get(URL, params=params, timeout=15)
+    r.raise_for_status()
+    data = r.json()
+
+    total_available = data['numFound']        # same number on every page
+    records = data['docs']                    # Open Library keeps the rows under 'docs'
+    all_books.extend(records)
+    print(f"offset {params['offset']}: {len(records)} records")
+
+    if len(records) &lt; LIMIT:                  # a short page means the end
+        break
+
+df = pd.DataFrame(all_books)
+print(f"Fetched {len(df)} of {total_available} works")
+print(df.head())</pre></div>
+<p><strong>Why:</strong> The offset moves forward by one page size each time, so no record is fetched twice. <code>numFound</code> tells you how much exists in total, which is far more than the 30 you fetched: three pages are a sample, and a real job would loop until a short or empty page. Every API names its record list differently, so check the key before you loop.</p></div></div><p>Use the Open Library Search API (<code>openlibrary.org/search.json?q=data+engineering&amp;offset=0&amp;limit=10</code>) to fetch 3 pages. Combine all records into one DataFrame. Check the total number of works available vs what you fetched.</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: Retry Simulation<div class="hint">Write a <code>for attempt in range(1, 4)</code> loop with the request inside <code>try</code>. In <code>except</code>, print the attempt, then <code>time.sleep(2 ** attempt)</code>. On the last attempt do not sleep: use a bare <code>raise</code> to let the error out. Return the response as soon as a call succeeds.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div>
+<pre>import time
+import requests
+
+RETRYABLE = (requests.exceptions.HTTPError,
+             requests.exceptions.Timeout,
+             requests.exceptions.ConnectionError)
+
+def fetch_with_retry(url, max_attempts=3):
+    for attempt in range(1, max_attempts + 1):
+        try:
+            print(f"Attempt {attempt} of {max_attempts}")
+            r = requests.get(url, timeout=10)
+            r.raise_for_status()
+            return r                              # success: leave the loop
+        except RETRYABLE as e:
+            print(f"  failed: {e}")
+            if attempt == max_attempts:
+                raise                             # out of attempts: let the error out
+            wait = 2 ** attempt                   # 2 s, then 4 s
+            print(f"  waiting {wait} s")
+            time.sleep(wait)
+
+try:
+    fetch_with_retry('https://httpbin.org/status/503')
+except requests.exceptions.HTTPError as e:
+    print(f"Gave up after 3 attempts: {e}")</pre></div>
+<p><strong>Why:</strong> This endpoint always answers 503, so all three attempts fail. The waits grow from 2 s to 4 s, which is exponential backoff. After the last attempt the function re-raises the <code>HTTPError</code>, so the caller sees the failure. That is the right behaviour: a pipeline that swallowed the error would carry on with no data and nobody would know.</p></div></div><p>Use <code>https://httpbin.org/status/503</code> to simulate a failing endpoint. Write a function with manual retry loop (no tenacity): try up to 3 times, sleep 2^attempt seconds between retries, print each attempt. What happens after all retries are exhausted?</p></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: Watermark File<div class="hint">Store the watermark as JSON, as in the syntax block on the Learn tab. In <code>load_watermark</code>, wrap <code>open()</code> and <code>json.load()</code> in <code>try</code> and return a default such as <code>"2000-01-01T00:00:00Z"</code> on <code>FileNotFoundError</code>. In <code>save_watermark</code>, open the file with <code>"w"</code> and call <code>json.dump({"updated_since": value}, f)</code>. Delete the file before a test run so step (1) really starts with no file.</div></div><p>Write <code>load_watermark(path)</code> and <code>save_watermark(path, value)</code> functions. Test: (1) load when no file exists (returns a default); (2) save a watermark; (3) load again (returns saved value). Print results of each step.</p></div>
 </div>
 <!-- ASSIGNMENTS -->
 <div class="tab-pane" id="assignments">
-<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — Full Pagination Fetcher</div><p>Write a generic <code>fetch_all(url, params, page_key='page', data_key='results')</code> function that handles page-number pagination. Stop when results list is empty. Test against the Open Library API. Save final DataFrame as Parquet.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Rate-Limit Aware Ingestion</div><p>Wrap your pagination loop with rate limit awareness: after each response, check <code>X-RateLimit-Remaining</code>. If below 5, sleep until <code>X-RateLimit-Reset</code>. If a 429 is received, read <code>Retry-After</code> and sleep that duration. Simulate with <code>httpbin.org/response-headers</code> to inject fake headers.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Production Incremental Pipeline</div><p>Build a complete incremental ingestion pipeline: (1) Watermark stored in a JSON checkpoint file; (2) Fetch all pages for records newer than watermark; (3) Append each page to a partitioned Parquet dataset (<code>pq.write_to_dataset</code>, partition by date); (4) Only update watermark after all pages succeed (atomic checkpoint); (5) On failure, log the error and preserve the old watermark so the next run re-fetches from the same point.</p></div></details>
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-16"><div class="card-title">🟢 Mini — Full Pagination Fetcher</div><p>Write a generic <code>fetch_all(url, params, page_key='page', data_key='results')</code> function that handles page-number pagination. Stop when results list is empty. Test against the Open Library API. Save final DataFrame as Parquet.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Rate-Limit Aware Ingestion</div><p>Wrap your pagination loop with rate limit awareness: after each response, check <code>X-RateLimit-Remaining</code>. If below 5, sleep until <code>X-RateLimit-Reset</code>. If a 429 is received, read <code>Retry-After</code> and sleep that duration. Simulate with <code>httpbin.org/response-headers</code> to inject fake headers.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Production Incremental Pipeline</div><p>Build a complete incremental ingestion pipeline: (1) Watermark stored in a JSON checkpoint file; (2) Fetch all pages for records newer than watermark; (3) Append each page to a partitioned Parquet dataset (<code>pq.write_to_dataset</code>, partition by date); (4) Only update watermark after all pages succeed (atomic checkpoint); (5) On failure, log the error and preserve the old watermark so the next run re-fetches from the same point.</p></div></details>
 </div>
 <!-- QUIZ -->
 <div class="tab-pane" id="quiz">
@@ -531,6 +598,8 @@ else:
 </div>
 <!-- INTERVIEW -->
 <div class="tab-pane" id="interview">
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
+
 <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
 <div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What is pagination in REST APIs and how do you handle it in a pipeline?</strong></p><p>APIs return results in pages to limit response size. You loop, incrementing offset or following cursor/next-URL links, collecting all pages into a list, until no more pages exist (empty results, no next cursor, or page exceeds total).</p></div>
 <div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>What is an incremental pull and why is it better than full refresh?</strong></p><p>Full refresh re-fetches all data every run (expensive for large APIs). Incremental pull tracks a watermark (last seen timestamp/ID) and only fetches records newer than it. Benefits: fewer API calls, faster runs, less storage churn. Requirement: the API must support date/ID filtering.</p></div>
@@ -637,8 +706,8 @@ params={'updated_since': watermark, 'page': p}</pre></div>
   {q:'What header tells you how long to wait after a 429?', a:'Retry-After — contains the number of seconds to wait. Always read this instead of using an arbitrary sleep.'},
   {q:'What safety guard should all pagination loops have?', a:'A maximum page limit: if page > MAX_PAGES: break. Prevents infinite loops if the API has a bug that returns non-empty results forever.'},
 ];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-06';</script>
 </body>

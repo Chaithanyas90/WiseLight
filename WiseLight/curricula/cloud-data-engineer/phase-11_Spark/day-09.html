@@ -5,8 +5,10 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
 <title>Phase 11 Day 9 — Mini Project: Build a Spark ETL Pipeline | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-09.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -18,7 +20,7 @@
 <div class="page">
 <div class="meta-bar">
 <div class="meta-item">📅 <span>Day 9 of 9</span></div>
-<div class="meta-item">⏱️ <span>~3 hours</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
 <div class="meta-item">🎯 <span>Intermediate</span></div>
 <div class="meta-item">📝 <span>Project Day</span></div>
 </div>
@@ -40,7 +42,7 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 <button class="tab-btn" data-tab="resources">📚 Resources</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Raw CSV and JSON files pile up daily, but analysts cannot query them efficiently — you need a repeatable pipeline that cleans, enriches, and delivers business-ready tables automatically.</p><p class="wl-bigidea"><strong>Big idea:</strong> A medallion ETL pipeline turns raw files into trusted, queryable business data.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Raw CSV and JSON files pile up daily, but analysts cannot query them efficiently — you need a repeatable pipeline that cleans, enriches, and delivers business-ready tables automatically.</p><p class="wl-bigidea"><strong>Big idea:</strong> A medallion ETL pipeline turns raw files into trusted, queryable business data.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>DataFrames, schemas and transformations.</strong> You can read data with an explicit schema and chain <code>filter</code> and <code>withColumn</code> (<a href="day-03.html">Day 3</a>).</li><li><strong>Joins, aggregations and window functions.</strong> The Gold layer is built from them (<a href="day-05.html">Day 5</a>).</li><li><strong>File formats, write modes and <code>partitionBy</code>.</strong> Every layer is written to files (<a href="day-06.html">Day 6</a>).</li><li><strong>Broadcast joins and caching.</strong> You use both to keep the pipeline fast (<a href="day-07.html">Day 7</a> and <a href="day-04.html">Day 4</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🏛️</span><div class="obj-text"><strong>Design a three-layer medallion pipeline</strong>Separating raw, clean, and aggregated layers makes pipelines easier to debug and rerun.</div></div>
@@ -49,25 +51,29 @@
 <div class="obj-item"><span class="obj-icon">✅</span><div class="obj-text"><strong>Validate data quality between pipeline stages</strong>Catching bad data at each gate stops errors from silently corrupting downstream reports.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you processed data that never stops arriving. Today you go back to batch and put Days 1 to 8 together in one project: a pipeline that turns raw files into clean tables.</p>
+<div class="wl-later"><strong>You will meet these later.</strong> The project code writes its tables in <strong>Delta Lake</strong> format. Delta Lake is a table format that stores Parquet files plus a log of every change. The log gives it ACID guarantees (a write fully happens or not at all) and time travel (reading an older version). It is taught in the Lakehouse phase, after the PySpark phase. Until then you can run every step with plain Spark: write <code>.format("parquet")</code> wherever the code says <code>.format("delta")</code>. The solutions on the Practice tab do exactly that. <strong>Databricks</strong> is a paid service that runs Spark for you.</div>
 <div class="section-block">
 <div class="section-heading">🏛️ Medallion Architecture in Plain Words</div><p>Picture a coffee shop. Beans arrive in sacks, get ground and measured, and end up as a finished espresso. Each stage has one job, and nothing flows backward.</p><p>A medallion architecture works the same way for data. It has three layers, Bronze, Silver and Gold, and data only moves forward through them. A data engineer likes this because every layer is easy to explain, test and rebuild.</p>
 
-<ul class="wl-points"><li><strong>Bronze</strong> is the raw landing zone. You store data exactly as it arrived, with no edits, so you always have a permanent audit trail.</li><li><strong>Silver</strong> is the tidy middle layer. Data is cleaned, given proper types and stripped of duplicates, so analysts have one source of truth to trust.</li><li><strong>Gold</strong> is the ready-to-serve layer. It holds pre-aggregated business metrics, so dashboards load fast and the numbers are immediately useful.</li><li><strong>Replay ability</strong> is your safety net. Say your Silver logic has a bug. You fix the code and rebuild Silver from Bronze, and you never have to ask the source system for the data again.</li><li><strong>Build Gold only</strong> for questions analysts ask again and again. If you pre-aggregate metrics nobody uses, you just burn storage and compute.</li></ul>
+<ul class="wl-points"><li><strong>Bronze</strong> is the raw landing zone. You store data exactly as it arrived, with no edits, so you always have a permanent audit trail.</li><li><strong>Silver</strong> is the tidy middle layer. Data is cleaned, given proper types and stripped of duplicates, so analysts have one source of truth to trust.</li><li><strong>Gold</strong> is the ready-to-serve layer. It holds pre-aggregated business metrics, so dashboards load fast and the numbers are immediately useful.</li><li><strong>Replay ability</strong> is your safety net. Say your Silver logic has a bug. You fix the code and rebuild Silver from Bronze, and you never have to ask the source system for the data again.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Layer</th><th>Purpose</th><th>Data Quality</th><th>Who Uses It</th></tr><tr><td>Bronze</td><td>Raw ingestion — land data as-is</td><td>No cleaning; exact copy of source</td><td>Nobody directly (audit trail)</td></tr><tr><td>Silver</td><td>Cleaned, typed, deduplicated</td><td>Nulls handled, types enforced, duplicates removed</td><td>Data engineers, advanced analysts</td></tr><tr><td>Gold</td><td>Business-level aggregates</td><td>Pre-joined, pre-aggregated metrics</td><td>Analysts, dashboards, ML models</td></tr></table></div>
-<div class="wl-table-wrap"><table>
+<div class="advanced" data-label="Go deeper: the three layers as a plain table (optional)"><div class="wl-table-wrap"><table>
 <tr><th>Layer</th><th>Purpose</th><th>Data Quality</th><th>Who Uses It</th></tr>
 <tr><td><strong>Bronze</strong></td><td>Raw ingestion — land data as-is</td><td>No cleaning; exact copy of source</td><td>Nobody directly (audit trail)</td></tr>
 <tr><td><strong>Silver</strong></td><td>Cleaned, typed, deduplicated</td><td>Nulls handled, types enforced, duplicates removed</td><td>Data engineers, advanced analysts</td></tr>
 <tr><td><strong>Gold</strong></td><td>Business-level aggregates</td><td>Pre-joined, pre-aggregated metrics</td><td>Analysts, dashboards, ML models</td></tr>
 </table></div>
-<div class="callout tip"><span class="callout-icon">💡</span><div>Bronze is the raw beans, Silver is the ground and measured coffee, and Gold is the finished espresso shot. The analogy breaks in one place. A barista uses up the beans, but you keep every layer, so you can replay the whole process whenever you need to.</div></div>
+</div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>The coffee analogy breaks in one place. A barista uses up the beans, but you keep every layer, so you can replay the whole process whenever you need to.</div></div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Don't skip Bronze and write straight into Silver. Teams that do this can no longer reprocess history when the cleaning logic changes.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">🏢 Project Scenario: E-Commerce Pipeline</div><p>Imagine a shop that gets a huge pile of messy order spreadsheets every morning, plus a catalog of products in a different format. Your job is to turn that pile into tables people can actually query.</p><p>That is the project here. You are the data engineer building a medallion ETL pipeline. It takes raw CSV orders and JSON product files and produces clean, queryable analytics tables.</p>
 
-<ul class="wl-points"><li><strong>Orders CSV</strong> is the big one. About 50 million rows land every day, with nine fields including <code>order_id</code>, <code>status</code> and <code>order_date</code>.</li><li><strong>Products JSON</strong> is the small catalog. It has roughly 50 thousand products, with fields like <code>category</code>, <code>brand</code> and <code>cost_price</code>.</li><li><strong>Raw data problems</strong> are everywhere. You will meet NULL <code>customer_id</code>s, duplicate <code>order_id</code>s, dates in inconsistent formats, and status typos such as <em>deliverd</em>.</li><li><strong>No precomputed metrics</strong> means analysts have to JOIN and aggregate every time a dashboard refreshes. The Gold layer exists to fix that.</li><li><strong>This project applies</strong> everything from Days 1 to 8: schemas, transformations, joins, aggregations, file formats, partitioning, performance and caching.</li></ul>
-<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Skill (Day Learned)</th><th>Applied In This Project</th></tr><tr><td>SparkSession, DataFrames (Day 1, 3)</td><td>Entry point, reading/transforming data</td></tr><tr><td>Schemas (Day 3)</td><td>Explicit schemas for CSV read</td></tr><tr><td>Transformations/Actions (Day 2)</td><td><code>filter</code>, <code>withColumn</code>, <code>groupBy</code>, <code>join</code></td></tr><tr><td>Joins (Day 5)</td><td>Orders ⟕ Products for enrichment</td></tr><tr><td>Aggregations, Windows (Day 5)</td><td>Gold layer metrics: revenue, rankings</td></tr><tr><td>File Formats, Write Modes (Day 6)</td><td>Read CSV/JSON, write Parquet/Delta, <code>partitionBy</code></td></tr><tr><td>Partition Pruning (Day 6)</td><td>Output partitioned by date for fast queries</td></tr><tr><td>Performance (Day 7)</td><td>Broadcast join for products (small table), partition tuning</td></tr><tr><td>Caching (Day 4)</td><td>Cache cleaned orders before branching to multiple Gold tables</td></tr></table></div>
+<ul class="wl-points"><li><strong>Orders CSV</strong> is the big one. About 50 million rows land every day, with nine fields including <code>order_id</code>, <code>status</code> and <code>order_date</code>.</li><li><strong>Products JSON</strong> is the small catalog. It has roughly 50 thousand products, with fields like <code>category</code>, <code>brand</code> and <code>cost_price</code>.</li><li><strong>Raw data problems</strong> are everywhere. You will meet NULL <code>customer_id</code>s, duplicate <code>order_id</code>s, dates in inconsistent formats, and status typos such as <em>deliverd</em>.</li><li><strong>No precomputed metrics</strong> means analysts have to JOIN and aggregate every time a dashboard refreshes. The Gold layer exists to fix that.</li></ul>
+<div class="advanced" data-label="Go deeper: which earlier day each skill in this project comes from (optional)"><div class="wl-table-wrap"><table class="cheat-table"><tr><th>Skill (Day Learned)</th><th>Applied In This Project</th></tr><tr><td>SparkSession, DataFrames (Day 1, 3)</td><td>Entry point, reading/transforming data</td></tr><tr><td>Schemas (Day 3)</td><td>Explicit schemas for CSV read</td></tr><tr><td>Transformations/Actions (Day 2)</td><td><code>filter</code>, <code>withColumn</code>, <code>groupBy</code>, <code>join</code></td></tr><tr><td>Joins (Day 5)</td><td>Orders ⟕ Products for enrichment</td></tr><tr><td>Aggregations, Windows (Day 5)</td><td>Gold layer metrics: revenue, rankings</td></tr><tr><td>File Formats, Write Modes (Day 6)</td><td>Read CSV/JSON, write Parquet/Delta, <code>partitionBy</code></td></tr><tr><td>Partition Pruning (Day 6)</td><td>Output partitioned by date for fast queries</td></tr><tr><td>Performance (Day 7)</td><td>Broadcast join for products (small table), partition tuning</td></tr><tr><td>Caching (Day 4)</td><td>Cache cleaned orders before branching to multiple Gold tables</td></tr></table></div>
+</div>
 <pre>order_id, customer_id, product_id, quantity, unit_price, order_date, ship_city, ship_country, status
 ORD-001, C-1001, P-2001, 2, 29.99, 2024-03-15, New York, USA, delivered
 ORD-002, C-1002, P-2003, 1, 149.99, 2024-03-15, London, UK, shipped
@@ -76,7 +82,7 @@ ORD-003, C-1001, P-2001, 1, 29.99, 2024-03-15, New York, USA, cancelled
 <pre>{"product_id": "P-2001", "name": "Wireless Mouse", "category": "Electronics", "subcategory": "Peripherals", "brand": "TechCo", "cost_price": 12.50}
 {"product_id": "P-2003", "name": "Standing Desk", "category": "Furniture", "subcategory": "Desks", "brand": "ErgoWorks", "cost_price": 85.00}
 ...</pre>
-<div class="wl-table-wrap"><table>
+<div class="advanced" data-label="Go deeper: the skills table again (optional)"><div class="wl-table-wrap"><table>
 <tr><th>Skill (Day Learned)</th><th>Applied In This Project</th></tr>
 <tr><td>SparkSession, DataFrames (Day 1, 3)</td><td>Entry point, reading/transforming data</td></tr>
 <tr><td>Schemas (Day 3)</td><td>Explicit schemas for CSV read</td></tr>
@@ -88,10 +94,11 @@ ORD-003, C-1001, P-2001, 1, 29.99, 2024-03-15, New York, USA, cancelled
 <tr><td>Performance (Day 7)</td><td>Broadcast join for products (small table), partition tuning</td></tr>
 <tr><td>Caching (Day 4)</td><td>Cache cleaned orders before branching to multiple Gold tables</td></tr>
 </table></div>
-<div class="callout info"><span class="callout-icon">ℹ️</span><div>This capstone pulls together every concept from Days 1 to 8. The patterns you practice here carry straight over to Phase 12 (PySpark) and Phase 13 (Databricks).</div></div>
+</div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div>This capstone pulls together every concept from Days 1 to 8: schemas, transformations, joins, aggregations, file formats, partitioning, performance and caching. The patterns you practice here carry straight over to the PySpark phase, which comes next, and later to the Databricks phase.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🔄 Five-Step Pipeline Walk-Through</div><p>Think of an assembly line with five stations. Each run of the pipeline passes through them in the same order, and nothing skips ahead.</p><p>The stations are: ingest to Bronze, clean to Silver, run quality gates, aggregate to Gold, and write partitioned output. Keeping this order fixed is what makes the pipeline predictable and easy to debug.</p><ol class="wl-steps"><li>Ingest to Bronze: read the CSV and JSON with an explicit schema and save the data as it is.</li><li>Clean to Silver: remove duplicates, fix types and dates, and correct the status typos.</li><li>Run quality gates: check null percentages, duplicate counts and value ranges before going further.</li><li>Aggregate to Gold: join the cleaned orders with the products and compute the business metrics.</li><li>Write partitioned output: save the results split by date so later queries read less data.</li></ol>
+<div class="section-heading">🔄 Five-Step Pipeline Walk-Through</div><p>Think of an assembly line with five stations. Each run of the pipeline passes through them in the same order, and nothing skips ahead.</p><p>The stations are: ingest to Bronze, clean to Silver, run quality gates, aggregate to Gold, and write partitioned output. Keeping this order fixed is what makes the pipeline predictable and easy to debug.</p><ol class="wl-steps"><li><strong>Ingest to Bronze</strong>: read the CSV and JSON with an explicit schema and write Delta using <code>mode("overwrite")</code>. Save the data as it is. You apply no transformations at this stage.</li><li><strong>Clean to Silver</strong>: use <code>dropDuplicates(["order_id"])</code> to remove repeats. Also cast types, parse dates, and fix the status typos with <code>when()</code>.</li><li><strong>Run quality gates</strong>: check null percentages, duplicate counts and value ranges before going further. Bad rows go into quarantine instead of leaking into Gold.</li><li><strong>Aggregate to Gold</strong>: join the Silver orders to the product dimension and compute the business metrics. Because the products table is small, you use a broadcast join.</li><li><strong>Write partitioned output</strong>: save the results with <code>partitionBy("order_date")</code>. An analyst asking about one day then reads only that day's files and skips the rest. That is partition pruning.</li></ol>
 
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Step 1 — Ingest: read source, write Bronze (no transforms)
 bronze.write.format("delta").mode("overwrite").save("bronze/table/")
@@ -110,7 +117,6 @@ gold = enriched.groupBy("order_date", "category").agg(F.sum("total_amount"))
 
 # Step 5 — Write partitioned output (partition pruning)
 gold.write.partitionBy("order_date").format("delta").save("gold/table/")</pre></div>
-<ul class="wl-points"><li><strong>Ingest to Bronze</strong> reads CSV/JSON with an explicit schema and writes Delta using <code>mode("overwrite")</code>. You apply no transformations at this stage.</li><li><strong>Clean to Silver</strong> uses <code>dropDuplicates(["order_id"])</code> to remove repeats. It also casts types, parses dates, and fixes status typos with <code>when()</code>.</li><li><strong>Quality gates</strong> look at null percentages, duplicate counts and value ranges. Bad rows go into quarantine instead of leaking into Gold.</li><li><strong>Aggregate to Gold</strong> joins Silver orders to the product dimension. Because the products table is small, you use a broadcast join.</li><li><strong>Partition pruning</strong> comes from <code>partitionBy("order_date")</code>. An analyst asking about one day reads only that day's files and skips the rest.</li></ul>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Reach for this pattern when raw files arrive daily, when several teams need the same cleaned data, or when you need an audit trail. If you need latency of a few seconds or less, choose a streaming-first design instead.</div></div>
 </div>
 <div class="section-block">
@@ -168,7 +174,7 @@ orders_valid.write \
 <div class="section-block">
 <div class="section-heading">🥇 Gold Layer: Pre-Aggregated Business Metrics</div><p>Imagine a shop that preps the most popular sandwiches before the lunch rush instead of building each one from scratch. Gold does that for data.</p><p>The Gold layer pre-computes the metrics analysts query every day. Dashboards stop repeating the same JOIN and aggregate work on every refresh.</p>
 
-<ul class="wl-points"><li><strong>Cache Silver orders</strong> before you branch into several Gold tables. Otherwise Spark recomputes the same Silver read twice (Day 4).</li><li><strong>Broadcast join</strong> copies the small products table (50K rows) to every executor. That avoids shuffling 50 million order rows (Day 7).</li><li><strong><code>left</code> join type</strong> keeps every order, even when its product is missing from the catalog.</li><li><strong>Window functions</strong> give you rankings within each category (Day 5), such as the top-selling products per category.</li><li><strong>Build Gold only</strong> for known, repeated queries. Make one Gold table per major analyst use case, not one for every question someone might ask.</li></ul>
+<ul class="wl-points"><li><strong>Cache Silver orders</strong> before you branch into several Gold tables. Otherwise Spark recomputes the same Silver read twice (Day 4).</li><li><strong>Broadcast join</strong> copies the small products table (50K rows) to every executor. That avoids shuffling 50 million order rows (Day 7).</li><li><strong><code>left</code> join type</strong> keeps every order, even when its product is missing from the catalog.</li><li><strong>Window functions</strong> give you rankings within each category (Day 5), such as the top-selling products per category.</li><li><strong>Build Gold only</strong> for known, repeated queries, the questions analysts ask again and again. Make one Gold table per major analyst use case, not one for every question someone might ask. If you pre-aggregate metrics nobody uses, you just burn storage and compute.</li></ul>
 <pre># Read Silver data
 silver_orders = spark.read.format("delta").load("silver/orders/")
 silver_products = spark.read.format("delta").load("silver/products/")
@@ -221,7 +227,7 @@ silver_orders.unpersist()</pre>
 <div class="section-block">
 <div class="section-heading">✅ Quality Assertions and Performance Checklist</div><p>A delivery van that arrives without crashing hasn't proved the parcels are right. You still open the boxes and check.</p><p>Pipelines are the same. A production pipeline needs data quality assertions that check the output is correct, not just that the job finished without errors.</p>
 
-<ul class="wl-points"><li><strong>Assert no duplicates</strong> in Silver by checking that <code>total count == distinct order_id count</code>. If it fails, stop right there.</li><li><strong>Assert no null dates</strong> in Silver. A null <code>order_date</code> means some filter step was skipped.</li><li><strong>Revenue sanity check</strong> compares Gold total revenue with Silver filtered revenue. The two numbers must match.</li><li><strong>Filter early</strong> by applying <code>status == "delivered"</code> before the join and aggregation. Less data reaches the expensive steps.</li><li><strong>Column pruning</strong> means selecting only the columns you need before a join. That shrinks the shuffle and saves time.</li><li><strong>Verify join strategy</strong> with <code>explain()</code>. It shows whether the query planner actually used the broadcast join.</li></ul>
+<ul class="wl-points"><li><strong>Assert no duplicates</strong> in Silver by checking that <code>total count == distinct order_id count</code>. If it fails, stop right there.</li><li><strong>Assert no null dates</strong> in Silver. A null <code>order_date</code> means some filter step was skipped.</li><li><strong>Revenue sanity check</strong> compares Gold total revenue with Silver filtered revenue. The two numbers must match.</li><li><strong>Filter early and prune columns</strong>, as the table below lists. Less data reaches the expensive steps, which shrinks the shuffle and saves time.</li><li><strong>Verify join strategy</strong> with <code>explain()</code>. It shows whether the query planner actually used the broadcast join.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Technique</th><th>Where Applied</th><th>Impact</th></tr><tr><td>Broadcast Join</td><td>Products table (50K rows) broadcast to all executors</td><td>Eliminates shuffle of 50M order rows</td></tr><tr><td>Partition Pruning</td><td>Silver/Gold output partitioned by <code>order_date</code></td><td>Analysts querying one day read 1/365th of data</td></tr><tr><td>Caching</td><td>Silver orders cached before branching to 2 Gold tables</td><td>Avoids recomputing Silver twice</td></tr><tr><td>Filter Early</td><td><code>status == "delivered"</code> applied before join and aggregation</td><td>Reduces data volume before expensive operations</td></tr><tr><td>Column Pruning</td><td>Select only needed columns before join</td><td>Less data to shuffle and process</td></tr><tr><td>Combine Aggregations</td><td>Single <code>.agg()</code> with multiple metrics</td><td>One shuffle instead of multiple</td></tr></table></div>
 <pre># ASSERTION 1: No duplicate order_ids in Silver
 silver = spark.read.format("delta").load("silver/orders/")
@@ -250,7 +256,7 @@ assert actual_days == expected_days, \
     f"Missing dates! Expected {expected_days}, got {actual_days}"
 
 print("✅ All quality assertions passed!")</pre>
-<div class="wl-table-wrap"><table>
+<div class="advanced" data-label="Go deeper: the performance checklist again (optional)"><div class="wl-table-wrap"><table>
 <tr><th>Technique</th><th>Where Applied</th><th>Impact</th></tr>
 <tr><td>Broadcast Join</td><td>Products table (50K rows) broadcast to all executors</td><td>Eliminates shuffle of 50M order rows</td></tr>
 <tr><td>Partition Pruning</td><td>Silver/Gold output partitioned by order_date</td><td>Analysts querying one day read 1/365th of data</td></tr>
@@ -259,6 +265,7 @@ print("✅ All quality assertions passed!")</pre>
 <tr><td>Column Pruning</td><td>Select only needed columns before join</td><td>Less data to shuffle and process</td></tr>
 <tr><td>Combine Aggregations</td><td>Single .agg() with multiple metrics</td><td>One shuffle instead of multiple</td></tr>
 </table></div>
+</div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>"It ran without errors" does not mean "the data is correct." Add at least three assertions: no duplicates, no null keys, and a revenue or count reconciliation between Silver and Gold.</div></div>
 </div>
 <div class="section-block">
@@ -316,8 +323,9 @@ from pyspark.sql.window import Window
 spark = SparkSession.builder \
     .appName("E2E_Analytics_Pipeline") \
     .config("spark.sql.adaptive.enabled", "true") \
-    .config("spark.sql.shuffle.partitions", "auto") \
+    .config("spark.sql.shuffle.partitions", "200") \
     .getOrCreate()
+# With AQE on, Spark merges shuffle partitions that turn out too small.
 
 # ===== BRONZE: Raw Ingestion =====
 raw_orders = spark.read.json("/data/raw/orders/")
@@ -362,7 +370,7 @@ monthly_revenue.write.mode("overwrite") \
 
 top_customers.write.mode("overwrite") \
     .parquet("/output/gold/top_customers/")</pre></div>
-<h3 class="mt-16">Example 2 — Streaming Analytics Pipeline</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how the same DataFrame API handles streaming data, which matters because many pipelines must process events in near-real time alongside nightly batch jobs.</p><ol class="wl-steps"><li>An explicit schema is defined for incoming JSON events so Spark does not need to infer types at runtime.</li><li>readStream reads from a file source with a trigger limit, and a watermark is applied to handle late-arriving records.</li><li>A 5-minute tumbling window groups purchase events to compute rolling revenue and transaction counts.</li><li>writeStream writes results to a Delta table with a checkpoint location so the job can restart without reprocessing old data.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre># Real-time event processing pipeline
+<details class="wl-more"><summary>More examples (optional) · a streaming version of the pipeline</summary><h3 class="mt-16">Example 2 — Streaming Analytics Pipeline</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how the same DataFrame API handles streaming data, which matters because many pipelines must process events in near-real time alongside nightly batch jobs.</p><ol class="wl-steps"><li>An explicit schema is defined for incoming JSON events so Spark does not need to infer types at runtime.</li><li>readStream reads from a file source with a trigger limit, and a watermark is applied to handle late-arriving records.</li><li>A 5-minute tumbling window groups purchase events to compute rolling revenue and transaction counts.</li><li>writeStream writes results to a Delta table with a checkpoint location so the job can restart without reprocessing old data.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre># Real-time event processing pipeline
 from pyspark.sql.functions import window, from_json, col
 from pyspark.sql.types import StructType, StructField, StringType, DoubleType, TimestampType
 
@@ -396,8 +404,10 @@ realtime_revenue = watermarked \
     )
 
 # Write to Delta for both streaming dashboard and batch reporting
+# A Delta sink accepts append or complete, not update. With the watermark,
+# append writes each 5-minute window once, after it has closed.
 query = realtime_revenue.writeStream \
-    .outputMode("update") \
+    .outputMode("append") \
     .format("delta") \
     .option("checkpointLocation", "/checkpoints/realtime_revenue/") \
     .toTable("analytics.realtime_revenue")
@@ -411,7 +421,7 @@ anomalies = watermarked \
     .format("delta") \
     .option("checkpointLocation", "/checkpoints/anomalies/") \
     .toTable("analytics.anomalies")</pre></div>
-<h3 class="mt-16">Example 3 — Pipeline with Data Quality Checks</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows a reusable quality-check function that runs between pipeline stages, which matters because silent data corruption is harder to fix than a pipeline that fails loudly.</p><ol class="wl-steps"><li>The function counts nulls across critical columns using a single aggregation pass to avoid multiple scans.</li><li>Null percentages are compared against thresholds: above 5% raises a CRITICAL flag, above 1% raises a WARNING.</li><li>Negative amounts and duplicate order IDs are counted separately and appended to the issues list.</li><li>The function returns False if any critical issue is found, allowing the caller to stop the pipeline before writing bad data.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre># Production pipelines need data quality gates
+</details><h3 class="mt-16">Example 3 — Pipeline with Data Quality Checks</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows a reusable quality-check function that runs between pipeline stages, which matters because silent data corruption is harder to fix than a pipeline that fails loudly.</p><ol class="wl-steps"><li>The function counts nulls across critical columns using a single aggregation pass to avoid multiple scans.</li><li>Null percentages are compared against thresholds: above 5% raises a CRITICAL flag, above 1% raises a WARNING.</li><li>Negative amounts and duplicate order IDs are counted separately and appended to the issues list.</li><li>The function returns False if any critical issue is found, allowing the caller to stop the pipeline before writing bad data.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre># Production pipelines need data quality gates
 
 from pyspark.sql.functions import col, count, when, isnan, isnull
 
@@ -460,7 +470,7 @@ def run_quality_checks(df, table_name):
 # Usage in pipeline:
 # if not run_quality_checks(silver_orders, "silver_orders"):
 #     raise Exception("Data quality check failed — aborting pipeline")</pre></div>
-<h3 class="mt-16">Example 4 — Performance Monitoring Utilities</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example provides timing and statistics utilities for monitoring pipeline performance, which matters because you cannot optimise what you cannot measure.</p><ol class="wl-steps"><li>spark_timer is a context manager that records wall-clock time around any Spark operation and prints the elapsed seconds.</li><li>log_dataframe_stats counts rows, columns, and partitions, giving a quick snapshot of a DataFrame's size after each stage.</li><li>A small sample is converted to Pandas to estimate total memory usage without scanning the full dataset.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>import time
+<details class="wl-more"><summary>More examples (optional) · 1 more</summary><h3 class="mt-16">Example 4 — Performance Monitoring Utilities</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example provides timing and statistics utilities for monitoring pipeline performance, which matters because you cannot optimise what you cannot measure.</p><ol class="wl-steps"><li>spark_timer is a context manager that records wall-clock time around any Spark operation and prints the elapsed seconds.</li><li>log_dataframe_stats counts rows, columns, and partitions, giving a quick snapshot of a DataFrame's size after each stage.</li><li>A small sample is converted to Pandas to estimate total memory usage without scanning the full dataset.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>import time
 from contextlib import contextmanager
 
 @contextmanager
@@ -488,7 +498,7 @@ def log_dataframe_stats(df, name):
     print(f"   Estimated size: {estimated_total / 1024**2:.1f} MB")
 
 # log_dataframe_stats(silver_enriched, "Silver Enriched")</pre></div>
-<h3 class="mt-16">Try it in your browser — Simulate a Medallion ETL Pipeline</h3><p>This simulation runs a Bronze-Silver-Gold pipeline entirely in memory using Python's sqlite3 and standard library. It is a simplified model of the core ideas — ingestion, cleaning, deduplication, aggregation, and quality checks — without requiring Spark. Try changing the raw_rows list to add duplicates or nulls and watch the quality gate respond.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Medallion ETL pipeline (Bronze -&gt; Silver -&gt; Gold)
+</details><h3 class="mt-16">Try it in your browser — Simulate a Medallion ETL Pipeline</h3><p>This simulation runs a Bronze-Silver-Gold pipeline entirely in memory using Python's sqlite3 and standard library. It is a simplified model of the core ideas — ingestion, cleaning, deduplication, aggregation, and quality checks — without requiring Spark. Try changing the raw_rows list to add duplicates or nulls and watch the quality gate respond.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Medallion ETL pipeline (Bronze -&gt; Silver -&gt; Gold)
 # Uses in-memory sqlite3 tables as stand-ins for Delta tables (no ACID log or time travel here).
 import sqlite3, csv, io, json, random
 random.seed(42)
@@ -561,12 +571,103 @@ else:
 
 con.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a second copy of the ORD-006 row: Bronze rises from 7 to 8 rows but Silver stays at 4, because deduplication removes the copy before the clean layer.</li><li>Set customer_id to <code>None</code> for ORD-006: the Silver filter silently drops it (Silver 3 rows, Gold revenue $209.97), so the null check in the quality gate still reports 0.</li><li>Change ORD-006's unit_price to <code>-5.00</code>: the Silver filter (<code>unit_price &gt; 0</code>) drops the row before the gate sees it. To make the gate fire, remove that condition from the Silver WHERE clause.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
-<div class="card mb-12"><div class="card-title">Exercise 1: Bronze-Silver-Gold Pipeline</div><p>Build a complete medallion pipeline: read raw JSON/CSV (bronze), clean and enrich (silver), aggregate into business metrics (gold). Include: deduplication, null handling, type casting, and a broadcast join with a dimension table.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 2: Streaming + Batch Hybrid</div><p>Create a scenario where streaming writes to a Delta table continuously, while a nightly batch job reads the same table to produce daily summary reports. Verify both can operate on the same Delta table concurrently.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 3: Data Quality Framework</div><p>Implement a reusable quality checking framework: define expectations (column not null, value in range, uniqueness, referential integrity). Apply to your pipeline between stages. Stop the pipeline if critical checks fail.</p></div>
-<details class="wl-more"><summary>2 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Performance Optimization</div><p>Take your pipeline from Exercise 1. Profile it with <code>explain()</code> and timing. Apply at least 3 optimizations (caching, broadcast, partition tuning, AQE). Document before/after metrics for each optimization.</p></div><div class="card mb-12"><div class="card-title">Exercise 5: Error Handling &amp; Recovery</div><p>Add production-grade error handling: try/except around each stage, quarantine bad records to a separate location, implement checkpoint-based restart, and add logging throughout. Test by introducing corrupt data mid-pipeline.</p></div></details>
+<p>Exercise 1 is the project itself. It follows the five-step walk-through on the Learn tab and Example 1 on the Code tab. Each exercise has a hint, and the first two have a full solution to compare with after you try. The solutions use Parquet in place of Delta Lake, so they run on plain Spark.</p>
+<div class="card mb-12"><div class="card-title">Exercise 1: Bronze-Silver-Gold Pipeline</div><p>Build a complete medallion pipeline: read raw JSON/CSV (bronze), clean and enrich (silver), aggregate into business metrics (gold). Include: deduplication, null handling, type casting, and a broadcast join with a dimension table.</p><div class="hint">Work one layer at a time, and check each one with <code>show()</code> before you move on. Create two tiny raw files yourself and put some problems in them on purpose: a repeated <code>order_id</code>, an empty <code>customer_id</code>, a typo such as <code>deliverd</code>. Bronze is only "read with an explicit schema, then write". Silver uses <code>dropDuplicates</code>, <code>filter</code>, <code>F.to_date</code> and <code>F.when</code>. Gold is a <code>broadcast</code> join followed by <code>groupBy().agg()</code>. Use <code>.parquet(...)</code> wherever the lesson code uses Delta.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>import os
+from pyspark.sql import SparkSession
+from pyspark.sql import functions as F
+from pyspark.sql.functions import broadcast, col
+
+spark = SparkSession.builder.appName("Medallion").master("local[4]").getOrCreate()
+base = "/tmp/shop"
+os.makedirs(f"{base}/raw", exist_ok=True)
+
+# ----- Sample raw files (a duplicate, a NULL customer, a typo, a bad quantity) -----
+with open(f"{base}/raw/orders.csv", "w") as f:
+    f.write("""order_id,customer_id,product_id,quantity,unit_price,order_date,status
+ORD-001,C-1001,P-2001,2,29.99,2024-03-15,delivered
+ORD-002,C-1002,P-2003,1,349.00,2024-03-15,delivered
+ORD-002,C-1002,P-2003,1,349.00,2024-03-15,delivered
+ORD-003,,P-2001,1,29.99,2024-03-16,delivered
+ORD-004,C-1003,P-2002,3,15.50,2024-03-16,deliverd
+ORD-005,C-1001,P-2003,-1,349.00,2024-03-16,cancelled
+ORD-006,C-1004,P-2002,4,15.50,2024-03-17,delivered
+""")
+with open(f"{base}/raw/products.json", "w") as f:
+    f.write("""{"product_id": "P-2001", "name": "Wireless Mouse", "category": "Electronics"}
+{"product_id": "P-2002", "name": "Notebook", "category": "Stationery"}
+{"product_id": "P-2003", "name": "Standing Desk", "category": "Furniture"}
+""")
+
+# ===== BRONZE: land the data as it is (explicit schema, no cleaning) =====
+orders_schema = ("order_id STRING, customer_id STRING, product_id STRING, quantity INT, "
+                 "unit_price DOUBLE, order_date STRING, status STRING")
+products_schema = "product_id STRING, name STRING, category STRING"
+
+spark.read.csv(f"{base}/raw/orders.csv", header=True, schema=orders_schema) \
+    .write.mode("overwrite").parquet(f"{base}/bronze/orders")
+spark.read.json(f"{base}/raw/products.json", schema=products_schema) \
+    .write.mode("overwrite").parquet(f"{base}/bronze/products")
+
+# ===== SILVER: dedupe, fix types and typos, drop bad rows =====
+bronze_orders = spark.read.parquet(f"{base}/bronze/orders")
+silver_orders = bronze_orders \
+    .dropDuplicates(["order_id"]) \
+    .filter(col("customer_id").isNotNull() &amp; (col("quantity") &gt; 0)) \
+    .withColumn("order_date", F.to_date("order_date", "yyyy-MM-dd")) \
+    .withColumn("status", F.when(col("status") == "deliverd", "delivered").otherwise(col("status"))) \
+    .withColumn("total_amount", F.round(col("quantity") * col("unit_price"), 2))
+
+silver_orders.write.mode("overwrite").partitionBy("order_date").parquet(f"{base}/silver/orders")
+
+# ===== GOLD: enrich with a broadcast join, then aggregate =====
+silver = spark.read.parquet(f"{base}/silver/orders")
+products = spark.read.parquet(f"{base}/bronze/products")
+
+enriched = silver.filter(col("status") == "delivered") \
+    .join(broadcast(products), "product_id", "left")
+
+daily_revenue = enriched.groupBy("order_date", "category").agg(
+    F.count("order_id").alias("order_count"),
+    F.round(F.sum("total_amount"), 2).alias("revenue"))
+
+daily_revenue.write.mode("overwrite").partitionBy("order_date").parquet(f"{base}/gold/daily_revenue")
+
+print(f"Bronze rows: {bronze_orders.count()}  Silver rows: {silver.count()}")
+spark.read.parquet(f"{base}/gold/daily_revenue").orderBy("order_date", "category").show()
+spark.stop()</pre></div><p><strong>Why:</strong> each layer has one job. Bronze keeps all 7 raw rows untouched, so you can rebuild everything after a bug. Silver drops the duplicate, the row with no customer and the row with a negative quantity, which leaves 4 rows, and it repairs the <code>deliverd</code> typo. Gold filters early, joins the small products table with a broadcast join, and stores one row per day and category.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Streaming + Batch Hybrid</div><p>Create a scenario where streaming writes to a Delta table continuously, while a nightly batch job reads the same table to produce daily summary reports. Verify both can operate on the same Delta table concurrently.</p><div class="hint">The lesson describes this with a Delta table. You have not installed Delta Lake yet, so use a Parquet folder as the shared table. The idea is the same. For the streaming side, the <code>rate</code> source from Day 8 invents rows, and a <code>parquet</code> sink in append mode with a <code>checkpointLocation</code> writes them. For the "nightly" batch side, call an ordinary <code>spark.read.parquet(path)</code> a few times while the stream is still running, with <code>time.sleep</code> in between.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>import time
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import col
+
+spark = SparkSession.builder.appName("Hybrid").master("local[2]").getOrCreate()
+spark.sparkContext.setLogLevel("ERROR")
+table_path = "/tmp/hybrid/events"
+
+# ----- Streaming side: keeps appending rows to the table folder -----
+events = spark.readStream.format("rate").option("rowsPerSecond", 10).load() \
+    .withColumn("event_type", (col("value") % 3).cast("string"))
+
+query = events.writeStream \
+    .outputMode("append") \
+    .format("parquet") \
+    .option("path", table_path) \
+    .option("checkpointLocation", "/tmp/hybrid/checkpoint") \
+    .trigger(processingTime="5 seconds") \
+    .start()
+
+# ----- Batch side: an ordinary read of the same folder, while the stream runs -----
+for run in (1, 2, 3):
+    time.sleep(15)
+    summary = spark.read.parquet(table_path).groupBy("event_type").count()
+    print(f"Batch report {run}")
+    summary.orderBy("event_type").show()
+
+query.stop()
+spark.stop()</pre></div><p><strong>Why:</strong> the batch read succeeds while the stream keeps writing, and every report shows larger counts than the one before. The stream only adds new files, and a file appears in the table only after its micro-batch has finished, so the batch job never sees half-written data. Delta Lake gives the same behaviour with stronger guarantees, including updates and deletes. You will redo this with Delta in the Lakehouse phase.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Data Quality Framework</div><p>Implement a reusable quality checking framework: define expectations (column not null, value in range, uniqueness, referential integrity). Apply to your pipeline between stages. Stop the pipeline if critical checks fail.</p><div class="hint">Start from Example 3 on the Code tab. Write one small function per kind of check, for example <code>check_not_null(df, column)</code>, <code>check_unique(df, column)</code> and <code>check_range(df, column, low, high)</code>. Each returns <code>True</code> or <code>False</code> and prints what it found. For referential integrity, a <code>left_anti</code> join (Day 5) from orders to products finds orders whose product does not exist. Call the checks between Silver and Gold, and <code>raise ValueError(...)</code> when a critical one fails.</div></div>
+<details class="wl-more"><summary>2 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Performance Optimization</div><p>Take your pipeline from Exercise 1. Profile it with <code>explain()</code> and timing. Apply at least 3 optimizations (caching, broadcast, partition tuning, AQE). Document before/after metrics for each optimization.</p><div class="hint">The sample files in Exercise 1 are too small to show a difference. Generate a larger orders DataFrame with <code>spark.range(5_000_000)</code> first. Time each stage with <code>time.time()</code>, change one thing, and time it again. Day 7 lists the levers in the order to try them.</div></div><div class="card mb-12"><div class="card-title">Exercise 5: Error Handling &amp; Recovery</div><p>Add production-grade error handling: try/except around each stage, quarantine bad records to a separate location, implement checkpoint-based restart, and add logging throughout. Test by introducing corrupt data mid-pipeline.</p><div class="hint">Put each layer in its own function and call it inside <code>try</code>/<code>except</code> (Python, Day 9), logging with the <code>logging</code> module (Python, Day 13). To quarantine, split Silver in two with opposite filters and write the bad rows to their own folder. A simple restart rule is to skip a layer when its output folder already exists.</div></div></details>
 </div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: End-to-End Project — E-commerce Analytics</div><p>Build a complete Spark application for an e-commerce platform: ingest orders + products + customers → clean and validate → join and enrich → produce: daily revenue dashboard, customer segmentation (RFM), product performance rankings. Include unit tests for transformation logic.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Architecture Documentation</div><p>Create a technical design document for a production Spark pipeline: data flow diagram, schema definitions, partitioning strategy, caching decisions, error handling approach, monitoring metrics, and deployment configuration. This should be interview-ready.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Troubleshooting Scenarios</div><p>Document 5 real production scenarios and their solutions: (1) OOM on executor, (2) query running 10x slower than expected, (3) streaming pipeline falling behind, (4) data skew in join, (5) shuffle spill to disk. For each: symptoms, diagnosis steps, and fix.</p></div></details>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: End-to-End Project — E-commerce Analytics</div><p>Build a complete Spark application for an e-commerce platform: ingest orders + products + customers → clean and validate → join and enrich → produce: daily revenue dashboard, customer segmentation (RFM), product performance rankings. Include unit tests for transformation logic.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Architecture Documentation</div><p>Create a technical design document for a production Spark pipeline: data flow diagram, schema definitions, partitioning strategy, caching decisions, error handling approach, monitoring metrics, and deployment configuration. This should be interview-ready.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Troubleshooting Scenarios</div><p>Document 5 real production scenarios and their solutions: (1) OOM on executor, (2) query running 10x slower than expected, (3) streaming pipeline falling behind, (4) data skew in join, (5) shuffle spill to disk. For each: symptoms, diagnosis steps, and fix.</p></div></details>
 </div></div>
 <div class="tab-pane" id="quiz">
 <div class="section-heading"><span class="icon">📊</span>Quiz</div>
@@ -586,6 +687,7 @@ con.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="
 <div class="answer-item"><div class="answer-q">Q5: Which Spark feature provides ACID guarantees on writes?</div><div class="answer-correct">✅ C) Delta Lake</div><div class="answer-explain">Production streaming pipelines need: checkpointing (fault tolerance), watermarks (bounded state), monitoring (recentProgress), alerting (when processing falls behind input), graceful shutdown (query.stop()), and schema evolution handling. Without these, a streaming job may appear to work in dev but fail within hours in production.</div></div>
 </div>
 <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the purpose of each layer in a medallion architecture?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Bronze</strong> stores raw source data exactly as received — it is the audit trail. <strong>Silver</strong> holds cleaned, typed, and deduplicated data that engineers and advanced analysts can trust. <strong>Gold</strong> contains pre-joined, pre-aggregated business metrics designed for fast dashboard and reporting queries. Keeping all three layers means you can always reprocess Silver from Bronze if cleaning logic changes, without touching the source system.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you handle duplicate records and status-field typos when building the Silver layer in Spark?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Remove duplicates first with <code>dropDuplicates(["order_id"])</code> so downstream counts are accurate. Fix typos using <code>when(col("status").isin("delivered", "deliverd"), "delivered")</code> chained with additional <code>.when()</code> clauses and an <code>.otherwise("unknown")</code> fallback. <strong>Order matters:</strong> deduplicating before type casting avoids casting the same row twice, and standardising status before filtering ensures you do not accidentally drop valid orders with misspelled statuses.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A pipeline fails halfway through writing the Silver layer. How do you ensure the next run does not produce duplicate or partial data?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Write Silver as a <strong>Delta Lake</strong> table using <code>mode("overwrite")</code> at the partition level, or use Delta's <code>MERGE</code> (upsert) with <code>order_id</code> as the match key. Delta's transaction log guarantees that a failed write is never committed — readers always see the last successful snapshot. For streaming jobs, set a <strong>checkpoint location</strong> so Spark tracks exactly which source offsets have been processed, preventing reprocessing on restart. Avoid <code>mode("append")</code> without dedup logic, as retried runs will insert rows a second time.</p></div></div></div>
@@ -654,8 +756,8 @@ con.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="
 <script>
 window.FLASHCARD_DATA = [{"q": "What is the Bronze-Silver-Gold pattern?", "a": "Bronze=raw ingested data, Silver=cleaned/typed, Gold=business-ready aggregates"}, {"q": "How do you deduplicate in Spark?", "a": "df.dropDuplicates(['key_col']) or df.distinct()"}, {"q": "Best output format for analytics?", "a": "Delta Lake (ACID + time travel + schema) or Parquet with partitioning"}, {"q": "How to validate data quality in Spark?", "a": "Assert row counts, check null percentages, verify value ranges, compare aggregates"}, {"q": "What schema should you use for ingestion?", "a": "Explicit StructType for reliability — avoid inferSchema in production"}, {"q": "How to handle null values?", "a": "df.filter(col('x').isNotNull()) or df.fillna(defaults) depending on business rules"}, {"q": "Why partition output by date?", "a": "Enables partition pruning — downstream queries filtering by date read only relevant files"}, {"q": "What is the complete ETL sequence?", "a": "Read → Schema validate → Clean → Transform/Join → Aggregate → Write partitioned → Verify"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-11';</script>
 </body>

@@ -5,9 +5,11 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Day 3 — Dimensional Modeling &amp; Kimball | Phase 7 | Cloud Data Engineer</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
 <link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<script src="day-03.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -48,7 +50,7 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
 <!-- OBJECTIVES -->
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every time a business asks 'which product made the most money last quarter?', someone has to design a database that can answer that question in seconds — not hours. This lesson gives you the exact four-step method professionals use to design those databases.</p><p class="wl-bigidea"><strong>Big idea:</strong> Dimensional modeling is the standard method for designing analytical databases that answer business questions fast.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every time a business asks 'which product made the most money last quarter?', someone has to design a database that can answer that question in seconds — not hours. This lesson gives you the exact four-step method professionals use to design those databases.</p><p class="wl-bigidea"><strong>Big idea:</strong> Dimensional modeling is the standard method for designing analytical databases that answer business questions fast.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>3NF and why it suits OLTP.</strong> You know that normalized tables are safe to write to but need many joins to read (<a href="day-02.html">Day 2</a>).</li><li><strong>Primary, foreign and surrogate keys.</strong> You know what each one is (<a href="day-01.html">Day 1</a>).</li><li><strong>Aggregating and joining.</strong> You can write <code>SUM</code> with <code>GROUP BY</code> (<a href="../phase-02_SQL/day-04.html">SQL, Day 4</a>) across joined tables (<a href="../phase-02_SQL/day-05.html">SQL, Day 5</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Explain why dimensional modeling exists</strong>Understanding the problem it solves helps you choose the right design for the right situation.</div></div>
@@ -58,15 +60,17 @@
 </div></div>
 <!-- THEORY -->
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you normalized a flat table to 3NF and saw that OLTP systems want normalized tables while OLAP systems do not. Today you learn the design method used on the OLAP side.</p>
 <div class="section-block">
 <div class="section-heading">🏗️ Why Dimensional Modeling Exists</div><p>Picture a shop's back office. Every receipt, supplier note and delivery slip is filed in its own tiny drawer, which is perfect for recording things safely. Now your boss asks for total revenue by region for every month. You would be opening drawers all afternoon.</p><p>That is the problem dimensional modeling solves. It takes transactional data and reshapes it so it is fast to query and easy for analysts to understand. As a data engineer, you build that reshaped layer so other people can get answers quickly.</p>
 <ul class="wl-points"><li><strong>OLTP databases</strong> store data in 3NF (Third Normal Form). Information is split across many small tables, so each write is safe and nothing is stored twice.</li><li><strong>3NF is slow for analytics</strong> because big questions need many joins. Asking for 'total revenue by region for every month of 2024' can mean joining dozens of tables.</li><li><strong>Dimensional modeling</strong> was formalised by Ralph Kimball in the 1990s. It is still the dominant way to design analytical data.</li><li><strong>Modern platforms</strong> such as Redshift, BigQuery, Snowflake and Databricks all support dimensional modeling patterns natively.</li></ul>
+<div class="wl-later"><strong>You will meet these later.</strong> <strong>Redshift</strong>, <strong>BigQuery</strong> and <strong>Snowflake</strong> are cloud data warehouses: databases built for analysis that you rent instead of install. <strong>Databricks</strong> is a cloud platform for processing very large data. <strong>dbt</strong> is a tool that builds warehouse tables from SQL files. All of them are taught later in the course, and you do not need any of them today. A <strong>star schema</strong>, named in the code examples, is one fact table with its dimension tables around it. Day 5 covers it.</div>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Concern</th><th>OLTP (3NF)</th><th>Dimensional Model</th></tr><tr><td>Primary goal</td><td>Write data safely, one event at a time</td><td>Query data fast across millions of rows</td></tr><tr><td>Structure</td><td>Many small, normalised tables</td><td>Fewer wide tables grouped by purpose</td></tr><tr><td>Best for</td><td>Recording orders, transactions, events</td><td>Aggregating revenue, counts, trends</td></tr></table></div>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of a library. The cataloguing system (OLTP) helps you find one book at a time. The reading-room layout (dimensional model) puts books on the same subject together so you can research broadly. The analogy stops working at the maths: a library never adds up numbers across books, but a warehouse sums revenue across many rows.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">📅 Kimball's Four-Step Design Process</div><p>Think of planning a meal before cooking. You pick the dish, decide the portion size, list who is coming, then work out what to measure. If you swap those steps, you end up cooking for the wrong crowd.</p><p>Kimball's design process works the same way. It has four steps, and they must go in order. Skipping or swapping them causes design mistakes that are expensive to fix later.</p><ol class="wl-steps"><li>Step 1: select the business process. Pick one major activity, such as Sales Orders, Inventory Snapshots or Insurance Claims.</li><li>Step 2: declare the grain. Say exactly what one row of the fact table means, for example 'one product line item on one sales order.'</li><li>Step 3: identify the dimensions. Ask Who, What, When, Where, How and Why about that grain. Typical answers are Date, Customer, Product, Store and Channel.</li><li>Step 4: identify the facts. Choose the numbers to measure, such as quantity sold, revenue, discount amount and cost. Each must fit the declared grain.</li></ol>
-<ul class="wl-points"><li><strong>Step 1 — Select the business process</strong> means you model one real activity at a time. Sales Orders is a good example, and the result is a clear scope.</li><li><strong>Step 2 — Declare the grain</strong> is a promise about what a single row stands for. 'One line item on one order' is precise. 'Some order stuff' is not.</li><li><strong>Step 3 — Identify the dimensions</strong> answers the context questions. For a Sales Orders model, example outputs are <code>dim_date</code>, <code>dim_customer</code> and <code>dim_product</code>.</li><li><strong>Step 4 — Identify the facts</strong> means choosing numeric measurements like <code>quantity_sold</code>, <code>revenue</code> and <code>discount_amount</code>. Every one of them must be consistent with the grain you declared.</li><li><strong>Grain must come first</strong> among the design decisions. Until it is locked down, you cannot pick valid facts or dimensions.</li></ul>
+<div class="section-heading">📅 Kimball's Four-Step Design Process</div><p>Think of planning a meal before cooking. You pick the dish, decide the portion size, list who is coming, then work out what to measure. If you swap those steps, you end up cooking for the wrong crowd.</p><p>Kimball's design process works the same way. It has four steps, and they must go in order. Skipping or swapping them causes design mistakes that are expensive to fix later.</p><ol class="wl-steps"><li>Step 1: select the business process. Pick one major activity, such as Sales Orders, Inventory Snapshots or Insurance Claims. You model one real activity at a time, which gives you a clear scope.</li><li>Step 2: declare the grain. Say exactly what one row of the fact table means, for example 'one product line item on one sales order.' The grain is a promise about what a single row stands for. 'One line item on one order' is precise. 'Some order stuff' is not.</li><li>Step 3: identify the dimensions. Ask Who, What, When, Where, How and Why about that grain. Typical answers are Date, Customer, Product, Store and Channel.</li><li>Step 4: identify the facts. Choose the numbers to measure, such as quantity sold, revenue, discount amount and cost. Each must fit the declared grain.</li></ol>
+<p><strong>Grain must come first</strong> among the design decisions. Until it is locked down, you cannot pick valid facts or dimensions. The table shows the output of each step for a Sales Orders model.</p>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Step</th><th>Question answered</th><th>Example output</th></tr><tr><td>1 — Business process</td><td>What activity are we modelling?</td><td>Sales Orders</td></tr><tr><td>2 — Grain</td><td>What does one row mean?</td><td>One line item on one order</td></tr><tr><td>3 — Dimensions</td><td>Who/What/When/Where?</td><td><code>dim_date</code>, <code>dim_customer</code>, <code>dim_product</code></td></tr><tr><td>4 — Facts</td><td>What do we measure?</td><td><code>quantity_sold</code>, <code>revenue</code>, <code>discount_amount</code></td></tr></table></div>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>dbt is the most popular data transformation tool, and it is built around dimensional modeling patterns. If you learn these four steps, structuring a dbt project gets much easier.</div></div>
 </div>
@@ -205,7 +209,7 @@ GROUP BY c.customer_key, c.customer_name, c.city
 ORDER BY ytd_revenue DESC
 LIMIT 10;</pre>
 </div>
-<h3 class="mt-16">Example 3 — Advanced: Kimball 4-Step in Python</h3>
+<details class="wl-more"><summary>More examples (optional) · 1 more</summary><h3 class="mt-16">Example 3 — Advanced: Kimball 4-Step in Python</h3>
 <div class="wl-why"><p><strong>Why it matters:</strong> This Python utility simulates the column-classification step of Kimball's design process. It shows how to think systematically about raw source columns before writing any SQL.</p><ol class="wl-steps"><li>The classify_columns function loops over a list of raw column names and checks for keywords associated with numeric measures (amount, qty, revenue, cost).</li><li>Columns matching those keywords are flagged as potential facts; all others are flagged as potential dimensions.</li><li>The example input is a realistic e-commerce orders feed, so the output mirrors a real design session.</li><li>The function is a starting heuristic — a human designer must review the output and apply business knowledge to finalise the classification.</li></ol></div><div class="code-block" data-wl-run="">
 <div class="code-header"><span class="code-label">python · kimball_design.py</span><button class="code-copy">📋 Copy</button></div>
 <pre>"""
@@ -250,6 +254,7 @@ print(f"\nPotential DIMENSION columns (context):")
 for c in result['potential_dimensions']:
     print(f"  {c}")</pre>
 </div>
+</details>
 <h3 class="mt-16">Example 4 — Industry: Date Dimension Generator</h3>
 <div class="wl-why"><p><strong>Why it matters:</strong> The Date dimension is the most universal dimension in any warehouse. This SQL generator pre-computes every useful date attribute, so queries can filter and group by year, quarter or weekend without calculating them at run time.</p><ol class="wl-steps"><li>A <code>WITH RECURSIVE</code> CTE produces one row per day from 2020-01-01 to 2030-12-31.</li><li>Each row stores pre-computed attributes: an integer <code>date_key</code> (YYYYMMDD), year, quarter, month, week, day name and weekend / month-end flags.</li><li>The sanity-check query confirms 4,018 days (11 years, 3 of them leap years), 1,148 weekend days and 132 month ends.</li><li>The last query shows typical use: counting business days per quarter by filtering on <code>is_weekend</code> instead of computing it at run time. Warehouses such as Databricks SQL can generate the same rows with <code>sequence()</code> and <code>explode()</code>.</li></ol></div>
 <div class="code-block" data-wl-sql="" data-wl-db="empty" data-wl-setup="">
@@ -425,13 +430,56 @@ ORDER BY margin DESC;</pre></div><p class="mt-8"><strong>Try next:</strong></p><
 <!-- PRACTICE -->
 <div class="tab-pane" id="practice">
 <div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 1: Apply the 4 Steps</div><p>Apply Kimball's 4-step process to a Hotel Booking business process. (1) Business process; (2) Grain (one row = ?); (3) Dimensions (at least 5); (4) Facts (at least 4 numeric measures). Write your answers.</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 2: Classify Columns</div><p>Given these raw columns from a healthcare dataset: patient_id, patient_name, diagnosis_code, diagnosis_name, doctor_id, visit_date, duration_minutes, lab_test_count, consultation_fee, room_number — classify each as fact or dimension, and explain your reasoning.</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 3: Date Dimension</div><p>Run the date dimension generator. Query the result to answer: (a) How many Mondays are in 2024? (b) Which month has the most days in Q3 2024? (c) How many weekends are in January 2025?</p></div>
+<p>Exercise 1 follows the Sales Orders walk-through of the four steps on the Learn tab, with a hotel in place of a shop. Exercises 1 and 2 are written answers. Exercise 3 runs in the Example 4 console.</p>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: Apply the 4 Steps</div><p>Apply Kimball's 4-step process to a Hotel Booking business process. (1) Business process; (2) Grain (one row = ?); (3) Dimensions (at least 5); (4) Facts (at least 4 numeric measures). Write your answers.</p>
+<div class="hint">Fill in the same four-row table as the Sales Orders example. For the grain, finish the sentence "one row is one ...". For dimensions, ask who, what, when and where about that row. For facts, apply the quick test: does <code>SUM()</code> of the column mean something?</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · text</span><button class="code-copy">📋 Copy</button></div><pre>1. Business process   Hotel room bookings
+2. Grain              One row = one room booked for one night
+3. Dimensions         dim_date       (the night of the stay)
+                      dim_guest      (who booked)
+                      dim_hotel      (which property, city, country)
+                      dim_room_type  (single, double, suite)
+                      dim_channel    (website, phone, travel agent)
+                      dim_rate_plan  (standard, non-refundable, corporate)
+4. Facts              room_revenue
+                      tax_amount
+                      discount_amount
+                      number_of_guests
+                      extras_revenue (breakfast, parking)</pre></div><p><strong>Why:</strong> the grain is the decision everything else hangs on. "One room for one night" lets you sum revenue by night, by hotel or by room type. If you chose "one row per booking" instead, a five-night stay would be a single row and you could no longer report revenue per night. Your dimensions and facts can differ from these as long as every one of them is true for a single row at your grain.</p></div></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: Classify Columns</div><p>Given these raw columns from a healthcare dataset: patient_id, patient_name, diagnosis_code, diagnosis_name, doctor_id, visit_date, duration_minutes, lab_test_count, consultation_fee, room_number — classify each as fact or dimension, and explain your reasoning.</p>
+<div class="hint">Run the quick test from the Learn tab on every column: imagine <code>SUM()</code> of it. If the total means something, it is a fact. Watch out for columns that hold digits but are really labels.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · text</span><button class="code-copy">📋 Copy</button></div><pre>patient_id         dimension   identifies the patient; summing IDs means nothing
+patient_name       dimension   descriptive text
+diagnosis_code     dimension   a label for the diagnosis
+diagnosis_name     dimension   descriptive text
+doctor_id          dimension   identifies the doctor
+visit_date         dimension   the "when"; joins to dim_date
+room_number        dimension   digits, but a label: the sum of room numbers is meaningless
+duration_minutes   fact        total minutes of consultation is meaningful
+lab_test_count     fact        total tests ordered is meaningful
+consultation_fee   fact        total fees is revenue</pre></div><p><strong>Why:</strong> three columns pass the <code>SUM()</code> test, so they are facts. Everything else is context you filter or group by. In the finished model the fact table would keep only keys to <code>dim_patient</code>, <code>dim_diagnosis</code>, <code>dim_doctor</code> and <code>dim_date</code>, plus the three measures. <code>room_number</code> is the trap: a number is not automatically a fact.</p></div></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: Date Dimension</div><p>Run the date dimension generator. Query the result to answer: (a) How many Mondays are in 2024? (b) Which month has the most days in Q3 2024? (c) How many weekends are in January 2025?</p>
+<div class="hint">The generator is Example 4 on the Learn tab. Press Run there, then add your own queries under it. It uses <code>WITH RECURSIVE</code>, which you met in <a href="../phase-02_SQL/day-10.html">SQL, Day 10</a>. You only need to query its result: filter on <code>year</code>, <code>quarter</code>, <code>month_number</code>, <code>day_name</code> and <code>is_weekend</code>, then <code>COUNT(*)</code>.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- (a) Mondays in 2024
+SELECT COUNT(*) AS mondays_2024
+FROM   dim_date
+WHERE  year = 2024 AND day_name = 'Monday';
+
+-- (b) Days per month in Q3 2024
+SELECT month_name, COUNT(*) AS days
+FROM   dim_date
+WHERE  year = 2024 AND quarter = 3
+GROUP  BY month_number, month_name
+ORDER  BY days DESC, month_number;
+
+-- (c) Weekend days in January 2025
+SELECT COUNT(*) AS weekend_days
+FROM   dim_date
+WHERE  year = 2025 AND month_number = 1 AND is_weekend = 1;</pre></div><p><strong>Why:</strong> the answers are (a) 53, because 2024 starts on a Monday and is a leap year; (b) July and August tie with 31 days each, and September has 30; (c) 8 weekend days, which is 4 full weekends. Notice that no query calculates a weekday. The date dimension stored it once, so every question is a simple filter and count.</p></div></div>
 </div>
 <!-- ASSIGNMENTS -->
 <div class="tab-pane" id="assignments">
-<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — Classify a Raw Dataset</div><p>Take any CSV file with 10+ columns. Apply Kimball's 4 steps: (1) name the business process; (2) define the grain; (3) list dimension candidates with justification; (4) list fact candidates. Present as a table.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Full Dimensional Schema DDL</div><p>Using the Retail Sales business process from this lesson, write full SQL DDL for: dim_date (15 columns), dim_customer (10 columns), dim_product (12 columns), dim_store (8 columns), fact_sales (5 FK columns + 6 measure columns). Write 2 analytical queries against this schema.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Multi-Process Bus Architecture</div><p>Design a bus matrix for a retail company with 3 business processes: (1) Sales, (2) Inventory Snapshot, (3) Customer Returns. For each process: apply the 4 steps. Then build the bus matrix showing which dimensions are shared (conformed) across processes. Explain what business questions become possible due to conformed dimensions.</p></div></details>
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-16"><div class="card-title">🟢 Mini — Classify a Raw Dataset</div><p>Take any CSV file with 10+ columns. Apply Kimball's 4 steps: (1) name the business process; (2) define the grain; (3) list dimension candidates with justification; (4) list fact candidates. Present as a table.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Full Dimensional Schema DDL</div><p>Using the Retail Sales business process from this lesson, write full SQL DDL for: dim_date (15 columns), dim_customer (10 columns), dim_product (12 columns), dim_store (8 columns), fact_sales (5 FK columns + 6 measure columns). Write 2 analytical queries against this schema.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Multi-Process Bus Architecture</div><p>Design a bus matrix for a retail company with 3 business processes: (1) Sales, (2) Inventory Snapshot, (3) Customer Returns. For each process: apply the 4 steps. Then build the bus matrix showing which dimensions are shared (conformed) across processes. Explain what business questions become possible due to conformed dimensions.</p></div></details>
 </div>
 <!-- QUIZ -->
 <div class="tab-pane" id="quiz">
@@ -493,6 +541,8 @@ ORDER BY margin DESC;</pre></div><p class="mt-8"><strong>Try next:</strong></p><
 </div>
 <!-- INTERVIEW -->
 <div class="tab-pane" id="interview">
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
+
 <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
 <div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What is dimensional modeling and why is it used in data warehouses?</strong></p><p>Dimensional modeling organises data into facts (measurements) and dimensions (context). Used in DWH because it's optimised for analytical queries: fewer JOINs than 3NF, intuitive for business users, and enables fast aggregations on large datasets.</p></div>
 <div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>Walk me through Kimball's 4-step process for a ride-sharing business.</strong></p><p>(1) Business process: Trip Completion; (2) Grain: one row per completed trip; (3) Dimensions: Date, Driver, Rider, Origin Location, Destination Location, Payment Method, Promotion; (4) Facts: fare_amount, tip_amount, surge_multiplier, trip_duration_minutes, distance_km.</p></div>
@@ -579,8 +629,8 @@ queries between business processes.</pre></div>
   {q:'What is the DWH Bus Architecture?', a:'Kimball\'s approach to enterprise DWH integration via conformed dimensions. All fact tables share the same Date, Customer, Product dimensions, enabling consistent cross-process queries.'},
   {q:'Quick test: is "product_category" a fact or dimension?', a:'Dimension. It\'s a descriptive text attribute. You can filter or group by it, but you can\'t SUM it meaningfully. Facts are numeric and additive.'},
 ];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/sqlrunner.js?v=3"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-07';</script>

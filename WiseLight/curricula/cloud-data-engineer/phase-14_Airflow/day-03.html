@@ -4,9 +4,11 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Phase 14 Day 3 — Operators &amp; Sensors | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<title>Phase 16 Day 3 — Operators &amp; Sensors | CDE</title>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-03.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -39,7 +41,7 @@
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every data pipeline needs tasks that act on data and tasks that wait for data to arrive. This lesson shows you exactly which Airflow building block to reach for in each situation.</p><p class="wl-bigidea"><strong>Big idea:</strong> Operators do work; sensors wait for conditions; custom operators let you package any logic as a reusable task.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every data pipeline needs tasks that act on data and tasks that wait for data to arrive. This lesson shows you exactly which Airflow building block to reach for in each situation.</p><p class="wl-bigidea"><strong>Big idea:</strong> Operators do work; sensors wait for conditions; custom operators let you package any logic as a reusable task.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>DAGs, tasks and the run date.</strong> You can write a DAG, chain tasks with <code>&gt;&gt;</code> and use <code>{{ ds }}</code> (<a href="day-02.html">Day 2</a>).</li><li><strong>Shell commands and SQL.</strong> <code>BashOperator</code> runs a shell command (<a href="../phase-05_Shell_Scripting/day-01.html">Shell Scripting, Day 1</a>) and the SQL operators run statements such as <code>CREATE TABLE</code> (<a href="../phase-02_SQL/day-07.html">SQL, Day 7</a>).</li><li><strong>Python classes and inheritance.</strong> A custom operator is a class that extends another class (<a href="../phase-01_Python/day-11.html">Python, Day 11</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🐚</span><div class="obj-text"><strong>Run shell commands with BashOperator</strong>Lets you call existing scripts, curl endpoints, or run CLI tools directly inside a DAG task.</div></div>
@@ -48,10 +50,12 @@
 <div class="obj-item"><span class="obj-icon">⏳</span><div class="obj-text"><strong>Control pipeline flow with sensors</strong>FileSensor, S3KeySensor, and ExternalTaskSensor pause a DAG until an external condition is met, preventing premature processing.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you wrote DAGs in the classic and TaskFlow styles and set their schedule, catchup and <code>default_args</code>. Today you choose what each task actually does: an operator that works, or a sensor that waits.</p>
 <div class="section-block">
 <div class="section-heading">🔧 What an Operator Is</div><p>Picture a restaurant kitchen with a stack of order tickets. Each ticket says what to cook, but it is not the cooking itself. An operator in Airflow works like that ticket.</p><p>An operator is the blueprint for one task. When a DAG run starts, Airflow turns each operator into one task instance. As a data engineer, you pick the right operator for each step and let Airflow handle the doing.</p>
 <ul class="wl-points"><li><strong>Blueprint, not execution:</strong> the operator only describes the work. Airflow picks a worker and runs it when the time comes.</li><li><strong>Task instance:</strong> each operator becomes one task instance for one particular DAG run. It carries that run's date and parameters.</li><li><strong>Three families:</strong> action operators do the work themselves. Transfer operators move data from one system to another. Sensors wait until something becomes true, like a file showing up.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Family</th><th>Purpose</th><th>Example</th></tr><tr><td>Action</td><td>Execute work directly</td><td><code>PythonOperator</code>, <code>BashOperator</code></td></tr><tr><td>Transfer</td><td>Move data between systems</td><td><code>S3ToRedshiftOperator</code></td></tr><tr><td>Sensor</td><td>Wait for a condition to be true</td><td><code>FileSensor</code>, <code>S3KeySensor</code></td></tr></table></div>
+<div class="wl-later"><strong>You will meet this later.</strong> <strong>S3</strong> is Amazon's file storage service. Files live in a "bucket" and each file is found by its "key", which works like a path. You learn it in the AWS phase. In this lesson it is only a place where files arrive.</div>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of an operator as a job posting. It says what needs doing, and Airflow hires a worker to do it. The analogy breaks down here: a real posting is generic, but an operator instance belongs to one specific DAG run and carries the exact date and parameters for that run.</div></div>
 </div>
 <div class="section-block">
@@ -84,7 +88,7 @@ def my_task(**kwargs):
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Avoid running <code>python script.py</code> inside a <code>BashOperator</code>. You lose the full error traceback and Airflow's context. Keep <code>BashOperator</code> for real shell work, and put Python logic in a <code>PythonOperator</code>.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🗄️ SQL Operators and Provider Packages</div><p>Airflow's built-in core is small, like a phone with only the basic apps. Operators for outside systems such as Postgres or BigQuery are extra apps you install yourself with pip.</p><p>Those extras are called provider packages. Once one is installed, you can run SQL against your database straight from a task.</p><ol class="wl-steps"><li>Install the provider package you need with pip.</li><li>Open the Airflow UI and add a connection under Admin → Connections.</li><li>Give the connection an ID.</li><li>Use that ID in your operator, for example in <code>postgres_conn_id</code>.</li></ol>
+<div class="section-heading">🗄️ SQL Operators and Provider Packages</div><p>Airflow's built-in core is small, like a phone with only the basic apps. Operators for outside systems such as Postgres or BigQuery are extra apps you install yourself with pip.</p><p>Those extras are called provider packages. Once one is installed, you can run SQL against your database straight from a task.</p><ol class="wl-steps"><li>Install the provider package you need with pip, for example <code>pip install apache-airflow-providers-postgres</code>.</li><li>Open the Airflow UI and add a connection under Admin → Connections.</li><li>Give the connection an ID.</li><li>Only then use that ID in your operator, for example in <code>postgres_conn_id</code>. The operator names the connection by its ID and never holds the login details.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from airflow.providers.postgres.operators.postgres import PostgresOperator
 
 run_query = PostgresOperator(
@@ -92,12 +96,12 @@ run_query = PostgresOperator(
     postgres_conn_id="connection_id",   # connection stored in Airflow UI
     sql="SELECT * FROM table_name WHERE dt = '{{ ds_nodash }}'",
 )</pre></div>
-<ul class="wl-points"><li><strong>Provider packages</strong> are pip-installable add-ons, such as <code>apache-airflow-providers-postgres</code> or <code>apache-airflow-providers-google</code>.</li><li><strong>PostgresOperator</strong> runs a SQL string or a SQL file. It connects through a named Postgres connection saved in Airflow's connection store.</li><li><strong>BigQueryOperator</strong> comes from the Google provider and sends a query to BigQuery. Like the Postgres one, it accepts SQL with Jinja templates.</li><li><strong>ds_nodash</strong> is used as <code>{{ ds_nodash }}</code> inside your SQL. It lets you point at a date-partitioned table that matches the run date.</li><li><strong>Reference by ID:</strong> the operator in your DAG names the connection by its ID, for example in <code>postgres_conn_id</code>, and the connection itself is set up under Admin → Connections.</li></ul>
+<ul class="wl-points"><li><strong>Provider packages</strong> are pip-installable add-ons, such as <code>apache-airflow-providers-postgres</code> or <code>apache-airflow-providers-google</code>.</li><li><strong>PostgresOperator</strong> runs a SQL string or a SQL file. It connects through a named Postgres connection saved in Airflow's connection store.</li><li><strong>BigQueryOperator</strong> comes from the Google provider and sends a query to BigQuery. Like the Postgres one, it accepts SQL with Jinja templates.</li><li><strong>ds_nodash</strong> is used as <code>{{ ds_nodash }}</code> inside your SQL. It lets you point at a date-partitioned table that matches the run date.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Provider package</th><th>Operator</th><th>Use case</th></tr><tr><td><code>apache-airflow-providers-postgres</code></td><td><code>PostgresOperator</code></td><td>Run SQL against PostgreSQL</td></tr><tr><td><code>apache-airflow-providers-google</code></td><td><code>BigQueryOperator</code></td><td>Submit query to BigQuery</td></tr></table></div>
-<div class="callout info"><span class="callout-icon">ℹ️</span><div>Run <code>pip install apache-airflow-providers-postgres</code> first. Then add the connection in the Airflow UI under Admin → Connections. Only after that should your DAG refer to it.</div></div>
+
 </div>
 <div class="section-block">
-<div class="section-heading">⏳ Sensors and Their Two Modes</div><p>Imagine waiting for a delivery. You could stand at the door the whole time, or check every so often and do other things in between. A sensor does that kind of waiting.</p><p>A sensor is a special operator. It checks a condition again and again, and it succeeds only once the condition is true. Pipelines use this to wait for a file, a key, or another task.</p>
+<div class="section-heading">⏳ Sensors and Their Two Modes</div><p>Imagine waiting for a delivery. You could stand at the door the whole time, or check every so often and do other things in between. A sensor does that kind of waiting.</p><p>A sensor is a special operator. It checks a condition again and again, and it succeeds only once the condition is true. Pipelines use this to wait for a file, a key, or another task. While a task runs it takes up a worker slot, which is one of the limited places where the executor can run a task.</p>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from airflow.sensors.filesystem import FileSensor
 
 wait_for_file = FileSensor(
@@ -112,7 +116,7 @@ wait_for_file = FileSensor(
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Put a <code>timeout</code> on every sensor. Without one, Airflow falls back to its default of 7 days. That is a long time to hold a worker slot if something goes wrong.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🛠️ Building a Custom Operator</div><p>Sometimes no built-in operator and no provider operator does what you need. Then you can write your own, like making a custom tool for your own kitchen.</p><p>You do this by extending <code>BaseOperator</code> and filling in two methods.</p><ol class="wl-steps"><li>Create a class that extends <code>BaseOperator</code>.</li><li>In <code>__init__</code>, save your custom parameters and call <code>super().__init__(**kwargs)</code>.</li><li>In <code>execute(self, context)</code>, write the logic the task should run.</li><li>Save the file in the <code>plugins/</code> folder of your Airflow project.</li></ol>
+<div class="section-heading">🛠️ Building a Custom Operator</div><p>Sometimes no built-in operator and no provider operator does what you need. Then you can write your own, like making a custom tool for your own kitchen.</p><p>You do this by extending <code>BaseOperator</code> and filling in two methods.</p><ol class="wl-steps"><li>Create a class that extends <code>BaseOperator</code>.</li><li>In <code>__init__</code>, save your custom parameters and call <code>super().__init__(**kwargs)</code>, so the standard Airflow arguments still get passed up.</li><li>In <code>execute(self, context)</code>, write the logic the task should run.</li><li>Save the file in the <code>plugins/</code> folder of your Airflow project. Airflow finds it there on its own.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from airflow.models import BaseOperator
 
 class MyOperator(BaseOperator):
@@ -124,8 +128,8 @@ class MyOperator(BaseOperator):
     def execute(self, context):              # runs when task executes
         # context keys: execution_date, task_instance, params, ...
         ...</pre></div>
-<ul class="wl-points"><li><strong>__init__</strong> keeps your own parameters. It must also call <code>super().__init__(**kwargs)</code> so the standard Airflow arguments still get passed up.</li><li><strong>execute(self, context)</strong> holds the real work. The <code>context</code> dict gives you <code>execution_date</code>, <code>task_instance</code>, <code>params</code>, and more.</li><li><strong>Placement:</strong> drop the file into <code>plugins/</code>, and Airflow finds it on its own.</li><li><strong>Reuse benefit:</strong> wrap a pattern you repeat, such as loading a CSV into a staging table. Every team DAG can then share one version instead of copy-pasting.</li></ul>
-<div class="callout tip"><span class="callout-icon">💡</span><div>You can go one step further and package your custom operator as a provider. Install it with pip, and it becomes reusable across many Airflow projects and teams.</div></div>
+<ul class="wl-points"><li><strong>execute(self, context)</strong> holds the real work. The <code>context</code> dict gives you <code>execution_date</code>, <code>task_instance</code>, <code>params</code>, and more.</li><li><strong>Reuse benefit:</strong> wrap a pattern you repeat, such as loading a CSV into a staging table. Every team DAG can then share one version instead of copy-pasting.</li></ul>
+<div class="advanced" data-label="Go deeper: sharing a custom operator across projects (optional)"><div class="callout tip"><span class="callout-icon">💡</span><div>You can go one step further and package your custom operator as a provider. Install it with pip, and it becomes reusable across many Airflow projects and teams.</div></div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">📖 Key terms</div>
@@ -332,11 +336,47 @@ if __name__ == '__main__':
     dag.test()
 </pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Delete the two lines that create the CSV: <code>wait_for_csv</code> FAILS with a sensor timeout and the later tasks show UPSTREAM_FAILED.</li><li>Then add <code>soft_fail=True</code> to the sensor: it is SKIPPED instead, and so are the tasks after it.</li><li>Change <code>mode='reschedule'</code> to <code>mode='wait'</code>: Airflow rejects the unknown mode at parse time.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<p>Exercise 1 follows Example 1 and the stand-in example <code>dags/landing_watch.py</code> on the Learn tab: the same operators, chained in one DAG. If you have no local Airflow, paste the solutions into the Airflow stand-in box and press Run. The stand-in only emulates <code>echo</code> in <code>BashOperator</code> and its sensors check once, so Exercise 3 needs a real Airflow to see the two modes in the UI.</p>
 <div class="card"><div class="card-title">Exercise 1: Operator Variety DAG</div>
 <p>1. Create a DAG using 4 different operator types: Empty, Bash, Python, and a SQL operator</p>
 <p>2. Chain them: start → download (Bash) → process (Python) → load (SQL) → end</p>
 <p>3. Use Jinja templates: <code>{{ ds }}</code> in the BashOperator command</p>
 <p>4. Trigger and verify each task type works correctly</p>
+<div class="hint">Import each operator from the path shown in Example 1. For the SQL task use <code>PostgresOperator</code> with <code>postgres_conn_id</code> and a short <code>CREATE TABLE IF NOT EXISTS</code> statement. On a real Airflow, first create the connection under Admin → Connections with the same ID. In the stand-in, the connection <code>warehouse</code> already exists. Keep the Bash command to an <code>echo</code> that contains <code>{{ ds }}</code>.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre># dags/operator_variety.py
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+from airflow.operators.bash import BashOperator
+from airflow.operators.python import PythonOperator
+from airflow.providers.postgres.operators.postgres import PostgresOperator
+from datetime import datetime
+
+def process_data(ds, **kwargs):
+    print(f'Processing data for {ds}')
+
+with DAG(
+    dag_id='operator_variety',
+    schedule='@daily',
+    start_date=datetime(2024, 1, 1),
+    catchup=False,
+) as dag:
+    start = EmptyOperator(task_id='start')
+    download = BashOperator(
+        task_id='download',
+        bash_command='echo "downloading data_{{ ds }}.csv"',
+    )
+    process = PythonOperator(task_id='process', python_callable=process_data)
+    load = PostgresOperator(
+        task_id='load',
+        postgres_conn_id='warehouse',
+        sql="CREATE TABLE IF NOT EXISTS staging.daily_{{ ds_nodash }} (id INT, value FLOAT);",
+    )
+    end = EmptyOperator(task_id='end')
+
+    start &gt;&gt; download &gt;&gt; process &gt;&gt; load &gt;&gt; end
+
+if __name__ == '__main__':
+    dag.test()</pre></div><p><strong>Why:</strong> each step uses the operator that fits the job. <code>EmptyOperator</code> does nothing and only marks the start and end. <code>BashOperator</code> runs a shell command, and Airflow replaces <code>{{ ds }}</code> with the run date before the command runs. <code>PythonOperator</code> calls your function and passes <code>ds</code> in. <code>PostgresOperator</code> sends SQL through a named connection, so no password is in the file. In a real pipeline the Bash step would be a <code>curl</code> download.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 2: File Sensor with Timeout</div>
 <p>1. Create a DAG with a FileSensor waiting for <code>/tmp/trigger_{{ ds }}.txt</code></p>
@@ -344,14 +384,45 @@ if __name__ == '__main__':
 <p>3. Trigger the DAG — observe the sensor polling in the logs</p>
 <p>4. Create the file: <code>touch /tmp/trigger_2024-01-01.txt</code></p>
 <p>5. Watch the sensor succeed and downstream tasks execute</p>
+<div class="hint"><code>filepath</code> accepts a template, so write <code>filepath='/tmp/trigger_{{ ds }}.txt'</code>. The date in the file you create with <code>touch</code> must be the logical date of your run, which is shown in the run details. It is not always today's date. With <code>timeout=120</code> you have two minutes to create the file before the sensor fails.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre># dags/file_sensor_demo.py
+from airflow import DAG
+from airflow.operators.python import PythonOperator
+from airflow.sensors.filesystem import FileSensor
+from datetime import datetime
+
+def process_file(ds, **kwargs):
+    print(f'File for {ds} has arrived. Processing it now.')
+
+with DAG(
+    dag_id='file_sensor_demo',
+    schedule='@daily',
+    start_date=datetime(2024, 1, 1),
+    catchup=False,
+) as dag:
+    wait_for_trigger = FileSensor(
+        task_id='wait_for_trigger',
+        filepath='/tmp/trigger_{{ ds }}.txt',
+        poke_interval=10,     # check every 10 seconds
+        timeout=120,          # fail after 2 minutes
+        mode='poke',
+    )
+    process = PythonOperator(task_id='process', python_callable=process_file)
+
+    wait_for_trigger &gt;&gt; process
+
+if __name__ == '__main__':
+    open('/tmp/trigger_2026-12-27.txt', 'w').close()   # the stand-in runs for 2026-12-27
+    dag.test()</pre></div><p><strong>Why:</strong> the sensor checks for the file every 10 seconds and succeeds on the first check that finds it. Only then does <code>process</code> start. If 120 seconds pass with no file, the sensor fails and <code>process</code> is not run. <code>mode='poke'</code> is fine here because the wait is short. The last three lines are only for the stand-in box: they create the file first, because the stand-in checks once. On a real Airflow, trigger the DAG and then run <code>touch</code> with the run's date.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 3: Sensor Mode Comparison</div>
 <p>1. Create two identical sensors — one with mode='poke', one with mode='reschedule'</p>
 <p>2. Set both to wait for a non-existent file with poke_interval=30</p>
 <p>3. Observe in the UI: poke holds the worker slot; reschedule shows up_for_reschedule state</p>
 <p>4. Document when to use each mode (long waits → reschedule)</p>
+<div class="hint">Copy the <code>FileSensor</code> from Exercise 2 twice, with different <code>task_id</code> values and a <code>filepath</code> that does not exist. Give one <code>mode='poke'</code> and the other <code>mode='reschedule'</code>, both with <code>poke_interval=30</code> and a <code>timeout</code>. In Grid view the poke sensor stays in <em>running</em>, and the reschedule sensor shows <em>up_for_reschedule</em> between checks. No local Airflow? Run the "Sensor Poke vs Reschedule" simulation on the Learn tab and compare the slot counts.</div>
 </div></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Assignment 1: Operator Catalog (Mini)</div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><div class="card-title">Assignment 1: Operator Catalog (Mini)</div>
 <p>Create a reference table of 10 commonly-used operators with: operator name, provider package, purpose, key parameters, and a one-line code example for each.</p>
 </div><div class="card"><div class="card-title">Assignment 2: Sensor-Gated ETL Pipeline (Medium)</div>
 <p>Build a DAG that: (a) waits for a file with FileSensor, (b) validates the file with PythonOperator, (c) loads to a database with PostgresOperator, (d) archives the file with BashOperator. Handle the sensor timeout gracefully.</p>
@@ -377,9 +448,9 @@ if __name__ == '__main__':
 <div class="answer-item"><div class="answer-q">Q5: To create a custom operator you extend:</div><div class="answer-correct">✅ B) BaseOperator</div><div class="answer-explain">BaseOperator is the parent class that all Airflow operators inherit from. Extending it gives your custom operator scheduling, retries, templating, and context injection for free. The other options (Operator, TaskOperator, CustomOperator) do not exist as real Airflow classes.</div></div>
 </div>
 <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you apply this in production?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failure modes?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance implications and mitigation strategies.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is an operator in Airflow, and what are the three families of operators?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>An <strong>operator</strong> is the blueprint for one task. It describes the work, and Airflow turns it into a task instance for each DAG run. <strong>Action operators</strong> do work themselves, such as <code>PythonOperator</code> and <code>BashOperator</code>. <strong>Transfer operators</strong> move data from one system to another. <strong>Sensors</strong> wait until a condition is true, such as a file arriving.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>A pipeline must wait for a file that can arrive any time within six hours. How do you set up the sensor?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Use the sensor that matches the source, for example <code>FileSensor</code> or <code>S3KeySensor</code>, with <strong><code>mode='reschedule'</code></strong>. In the default poke mode the sensor holds a worker slot for the whole wait, which can starve other tasks. Reschedule mode gives the slot back between checks. Set a sensible <code>poke_interval</code>, such as a few minutes, and always set a <strong><code>timeout</code></strong> a little over six hours. Without one, the default is 7 days.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>No built-in or provider operator fits a task your team repeats in many DAGs. What do you do, and what would you avoid?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Write a <strong>custom operator</strong>: a class that extends <code>BaseOperator</code>, stores its own parameters in <code>__init__</code>, calls <code>super().__init__(**kwargs)</code>, and puts the work in <code>execute(self, context)</code>. Save it in <code>plugins/</code> so every DAG can import one shared version. Avoid copy-pasting the logic into each DAG. Also avoid running <code>python script.py</code> from a <code>BashOperator</code>, because you lose the full traceback and the Airflow context.</p></div></div>
 </div>
 <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
 <div class="card mb-12"><div class="card-title">🚫 Using mode='poke' for Long-Running Sensors</div><p>Poke mode holds a worker slot for the entire wait. If you are waiting hours for a file, use <code>mode='reschedule'</code> to free the slot between checks.</p></div>
@@ -414,8 +485,8 @@ if __name__ == '__main__':
 <script>
 window.FLASHCARD_DATA = [{"q": "What is an operator?", "a": "A class that defines a single unit of work (task) in a DAG"}, {"q": "Name 4 common operators", "a": "BashOperator, PythonOperator, PostgresOperator, S3ToRedshiftOperator"}, {"q": "What is a sensor?", "a": "An operator that waits for an external condition before allowing downstream tasks to run"}, {"q": "poke vs reschedule mode?", "a": "poke: holds worker slot (blocking). reschedule: releases slot between checks (non-blocking)"}, {"q": "What is FileSensor?", "a": "Sensor that waits until a specified file path exists"}, {"q": "What is ExternalTaskSensor?", "a": "Sensor that waits for a task in another DAG to complete"}, {"q": "How to create a custom operator?", "a": "Extend BaseOperator, implement __init__() and execute(self, context)"}, {"q": "What are provider packages?", "a": "Pip-installable packages adding operators/hooks for specific services (GCP, AWS, Snowflake, etc.)"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-14';</script>
 </body>

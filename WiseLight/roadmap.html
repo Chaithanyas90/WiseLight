@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Roadmap — WiseLight</title>
-  <link rel="stylesheet" href="assets/css/main.css?v=12">
+  <link rel="stylesheet" href="assets/css/main.css?v=13">
   <style>
     /* ── Roadmap layout ── */
     .roadmap-hero {
@@ -98,7 +98,16 @@
       text-transform: uppercase;
       letter-spacing: .08em;
     }
-    .rm-status-icon { font-size: 1rem; }
+    .rm-status-icon { font-size: 1rem; margin-left: auto; }
+    .rm-path-tag { font-size: .68rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; margin-left: 8px; border: 1px solid var(--border); color: var(--text-muted); }
+    .rm-path-tag.core { color: var(--accent); border-color: var(--accent); }
+    .rm-card.elective { border-style: dashed; }
+    .rm-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; font-size: .85rem; }
+    .rm-choice-label { font-weight: 600; }
+    .rm-choice-btn { font: inherit; font-size: .82rem; padding: 5px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-primary); cursor: pointer; }
+    .rm-choice-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+    .rm-choice-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .rm-choice-note { color: var(--text-muted); font-size: .78rem; }
     .rm-name {
       font-size: .95rem;
       font-weight: 700;
@@ -191,8 +200,8 @@
       <div id="rmBody"></div>
     </div>
   </main>
-  <script src="assets/js/curricula.js?v=13"></script>
-  <script src="assets/js/app.js?v=15"></script>
+  <script src="assets/js/curricula.js?v=25"></script>
+  <script src="assets/js/app.js?v=28"></script>
   <script>
     window.CDE_ACTIVE_PAGE = 'roadmap';
     document.addEventListener('DOMContentLoaded', () => {
@@ -218,11 +227,23 @@
       }
 
       const phases = WL.phases(cur.id);
-      const pct = Progress.totalPct(cur.id);
-      document.getElementById('rmMeta').innerHTML =
-        `<span>${WL.totalDays(cur.id)} days</span><span>${phases.length} phases</span><span>${cur.categories.length} categories</span><span>Job-ready focus</span>`;
+      const electives = WL.hasElectives(cur.id);
+      const pct = electives ? Progress.corePct(cur.id) : Progress.totalPct(cur.id);
+      document.getElementById('rmMeta').innerHTML = electives
+        ? `<span>${WL.coreDays(cur.id)}-day core path</span><span>${WL.totalDays(cur.id) - WL.coreDays(cur.id)} elective days</span><span>${phases.length} phases</span><span>${cur.categories.length} stages</span><span>Job-ready focus</span>`
+        : `<span>${WL.totalDays(cur.id)} days</span><span>${phases.length} phases</span><span>${cur.categories.length} categories</span><span>Job-ready focus</span>`;
       document.getElementById('rmBar').style.width = pct + '%';
-      document.getElementById('rmProgress').textContent = `${Progress.totalDone(cur.id)} days completed · ${pct}% of ${cur.title}`;
+      document.getElementById('rmProgress').textContent = electives
+        ? `${Progress.coreDone(cur.id)} of ${Progress.coreTotal(cur.id)} core days completed · ${pct}% of the core path`
+        : `${Progress.totalDone(cur.id)} days completed · ${pct}% of ${cur.title}`;
+
+      // Learner choices (for example one cloud for the core path)
+      const choiceHtml = Object.entries(cur.choices || {}).map(([name, g]) => {
+        const sel = WL.choice(cur.id, name);
+        return `<div class="rm-choice" role="group" aria-label="${WLUI.esc(g.label)}"><span class="rm-choice-label">${WLUI.esc(g.label)} for the core path:</span>` +
+          g.options.map(o => `<button type="button" class="rm-choice-btn${o.key === sel ? ' active' : ''}" data-choice="${name}" data-key="${o.key}" aria-pressed="${o.key === sel}">${WLUI.esc(o.label)}</button>`).join('') +
+          `<span class="rm-choice-note">The other options stay available as electives.</span></div>`;
+      }).join('');
 
       let html = '';
       cur.categories.forEach((cat, ci) => {
@@ -233,15 +254,16 @@
             <span class="cat-num">${String(ci + 1).padStart(2, '0')}</span>
             <h2 class="level-title" id="cat-${cat.id}">${WLUI.esc(cat.title)}</h2>
             <span class="level-sub">Phases ${ps[0].num}–${ps[ps.length - 1].num} · ${days} Days</span>
-          </div>
+          </div>${ps.some(p => p.choice) ? choiceHtml : ''}
           <div class="roadmap-grid">` + ps.map(p => {
             const ppct = Progress.phasePct(p.key, cur.id);
             const done = ppct === 100;
-            const cls = done ? 'completed' : p.folder ? 'available' : 'planned';
+            const cls = (done ? 'completed' : p.folder ? 'available' : 'planned') + (electives && !WL.isCore(p) ? ' elective' : '');
+            const pathTag = !electives ? '' : WL.isCore(p) ? '<span class="rm-path-tag core">Core</span>' : '<span class="rm-path-tag elective">Elective</span>';
             const icon = done ? '<i class="fa-solid fa-circle-check" style="color:var(--success)" aria-hidden="true"></i>' : p.folder ? '<i class="fa-solid fa-book-open" style="color:var(--accent)" aria-hidden="true"></i>' : '<i class="fa-solid fa-screwdriver-wrench" style="color:var(--text-muted)" aria-hidden="true"></i>';
             const avail = p.folder ? (p.authored >= p.days ? `${p.authored} lessons` : `${p.authored} of ${p.days} lessons available`) : 'Coming soon';
             return `<a href="${WLUI.phaseHref(p, '')}" class="rm-card ${cls}" id="${p.key}">
-              <div class="rm-card-top"><span class="rm-phase-num">Phase ${p.num}</span><span class="rm-status-icon" aria-hidden="true">${icon}</span></div>
+              <div class="rm-card-top"><span class="rm-phase-num">Phase ${p.num}</span>${pathTag}<span class="rm-status-icon" aria-hidden="true">${icon}</span></div>
               <div class="rm-name">${phaseIcon(p)} ${WLUI.esc(p.name)}</div>
               <div class="rm-days">${p.days} days · ${avail}${ppct > 0 ? ' · ' + ppct + '% done' : ''}</div>
               <div class="rm-topics">${(p.topics || []).map(t => `<span class="rm-tag">${WLUI.esc(t)}</span>`).join('')}</div>
@@ -250,6 +272,10 @@
           }).join('') + `</div></section>`;
       });
       body.innerHTML = html;
+      body.querySelectorAll('.rm-choice-btn').forEach(btn => btn.addEventListener('click', () => {
+        WL.setChoice(cur.id, btn.dataset.choice, btn.dataset.key);
+        location.reload();
+      }));
       if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView({ block: 'center' }); }
     });
   </script>

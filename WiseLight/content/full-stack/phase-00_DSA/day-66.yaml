@@ -1,0 +1,278 @@
+day: 66
+title: String Algorithms
+subtitle: Find patterns without backing up in the text, and find palindromes in linear time.
+module: "Module 0.10 — Specialised Topics, Design and Interview Readiness"
+hook: "Searching a huge log for one phrase, a simple method rereads the same letters again and again. A little preparation on the phrase removes the waste."
+bigidea: "Study the pattern first, so that a mismatch tells you how far you can safely jump."
+recap: "Yesterday: you did dynamic programming on trees, sets and digits."
+before:
+  - text: "You know strings and rolling hashes (Days 15 and 25)"
+    href: "day-25.html"
+  - text: "You can expand around a centre to find palindromes (Day 63)"
+    href: "day-63.html"
+objectives:
+  - {icon: "🔁", title: "Build the KMP prefix function", why: "It searches in linear time."}
+  - {icon: "🇿", title: "Compute the Z array", why: "A second, often simpler, tool."}
+  - {icon: "🪞", title: "Understand Manacher's algorithm", why: "All palindromic substrings in linear time."}
+  - {icon: "📚", title: "Know suffix arrays in outline", why: "They answer many substring questions."}
+sections:
+  - heading: "🔁 Naive search and KMP"
+    body: |
+      If you mistype a long password halfway, you sometimes know that the end of what you typed is already a fresh start.
+
+      **Naive matching** tries each position of the text and can cost `O(n × m)`.
+
+      **KMP** first builds the **prefix function** of the pattern: for each position, the length of the longest proper prefix that is also a suffix there.
+
+      | Pattern | a | b | a | b | a | c | a |
+      | Value | 0 | 0 | 1 | 2 | 3 | 0 | 1 |
+
+      On a mismatch the pattern falls back to that length, and the text position **never moves backwards**. The total is `O(n + m)`.
+
+      TIP: The password shows reusing a partial match. Where it stops working: you rely on memory and feel, while the table gives the exact fallback.
+  - heading: "🇿 The Z array"
+    body: |
+      At each page of a book, you note how much it repeats the opening sentence.
+
+      `z[i]` is the length of the longest substring starting at i that matches the **start** of the string. It is computed in `O(n)` by reusing the rightmost matched window.
+
+      To search, build the Z array of `pattern + "#" + text`. Every position with value m is a match.
+
+      **Rabin-Karp** (Day 25) is the hashing alternative.
+  - heading: "🪞 Palindromes in linear time"
+    body: |
+      Inside a mirrored room, what you saw on one side tells you what is on the other.
+
+      Expanding around every centre costs `O(n²)` in the worst case. **Manacher** keeps the palindrome reaching furthest right. Inside it, the mirror position already tells the minimum radius, so only new characters are compared. The total is `O(n)`.
+
+      A separator such as `#` between letters treats odd and even lengths alike.
+
+      **Shortest palindrome** by adding letters in front: find the longest palindromic prefix, then prepend the rest reversed.
+  - heading: "📚 Suffix arrays"
+    body: |
+      The index of a book lists entries in order so you can jump to any of them.
+
+      A **suffix array** lists the starting positions of all suffixes in sorted order. For `banana` it is `5 3 1 0 4 2`. Any substring is a prefix of some suffix, so binary search finds it.
+
+      The **LCP array** stores the common prefix length of neighbours, which finds the longest repeated substring.
+
+      INFO: Sorting suffixes directly is simple but costs more than the specialised methods.
+    deeper:
+      label: "Go deeper: repeated string match (optional)"
+      body: |
+        To find how many copies of A are needed to contain B, repeat A until it is at least as long as B, then check that and one more copy. If neither contains B, it is impossible.
+terms:
+  - [Pattern, "The string being searched for."]
+  - [Proper prefix, "A prefix shorter than the whole."]
+  - [Prefix function, "Longest prefix that is also a suffix, per position."]
+  - [Z array, "Match length with the start, per position."]
+  - [Radius, "How far a palindrome reaches from its centre."]
+  - [Suffix array, "Sorted starting positions of suffixes."]
+  - [LCP, "Longest common prefix."]
+diagram:
+  title: "KMP on a mismatch"
+  desc: "Fall back in the pattern and keep the text position."
+  caption: "The text is read only forwards."
+  nodes:
+    - {label: "Matched", sub: "k letters", kind: src}
+    - {label: "Mismatch", sub: "next letter", kind: bad}
+    - {label: "Fall back", sub: "k = lps[k-1]", kind: proc}
+    - {label: "Continue", sub: "same text spot", kind: out}
+check:
+  q: "Why is KMP linear even though it sometimes falls back several times?"
+  a: "Each fallback reduces the matched length, which grows by at most one per text character. So the total number of fallbacks is at most the text length."
+examples:
+  - title: "Prefix function and KMP search"
+    why: "Find every match in one pass."
+    steps:
+      - "The table is built by matching the pattern with itself."
+      - "After a full match, fall back and continue."
+    code: |
+      function prefix(p) {
+        const lps = [0];
+        for (let i = 1, k = 0; i < p.length; i++) {
+          while (k && p[i] !== p[k]) k = lps[k - 1];
+          if (p[i] === p[k]) k++;
+          lps[i] = k;
+        }
+        return lps;
+      }
+
+      function kmp(text, p) {
+        const lps = prefix(p), found = [];
+        for (let i = 0, k = 0; i < text.length; i++) {
+          while (k && text[i] !== p[k]) k = lps[k - 1];
+          if (text[i] === p[k]) k++;
+          if (k === p.length) {
+            found.push(i - k + 1);
+            k = lps[k - 1];
+          }
+        }
+        return found.join(" ");
+      }
+
+      console.log(prefix("ababaca").join(" "));
+      console.log(kmp("abababcab", "abab"));
+  - title: "Z array and its uses"
+    why: "One function solves search and repetition."
+    steps:
+      - "`l` and `r` bound the rightmost match."
+      - "A separator stops matches running across."
+    code: |
+      function zArray(s) {
+        const z = new Array(s.length).fill(0);
+        for (let i = 1, l = 0, r = 0; i < s.length; i++) {
+          if (i < r) z[i] = Math.min(r - i, z[i - l]);
+          while (i + z[i] < s.length && s[z[i]] === s[i + z[i]]) z[i]++;
+          if (i + z[i] > r) { l = i; r = i + z[i]; }
+        }
+        return z;
+      }
+
+      console.log(zArray("aabxaab").join(" "));
+      const p = "aa", t = "baaab";
+      console.log(zArray(p + "#" + t).map((v, i) => v === p.length ? i - p.length - 1 : -1).filter(i => i >= 0).join(" "));
+  - title: "Manacher, shortest palindrome and suffixes"
+    why: "Three more tools."
+    steps:
+      - "Separators make every palindrome odd length."
+      - "The shortest palindrome uses the longest palindromic prefix."
+      - "Sorting suffixes is enough for small text."
+    code: |
+      function manacher(s) {
+        const t = "#" + [...s].join("#") + "#", r = new Array(t.length).fill(0);
+        for (let i = 0, c = 0, right = 0; i < t.length; i++) {
+          if (i < right) r[i] = Math.min(right - i, r[2 * c - i]);
+          while (i - r[i] - 1 >= 0 && t[i + r[i] + 1] === t[i - r[i] - 1]) r[i]++;
+          if (i + r[i] > right) { c = i; right = i + r[i]; }
+        }
+        const best = Math.max(...r), i = r.indexOf(best);
+        return s.slice((i - best) / 2, (i + best) / 2);
+      }
+
+      function shortest(s) {
+        const back = [...s].reverse().join("");
+        let cut = s.length;
+        while (!back.endsWith(s.slice(0, cut))) cut--;
+        return back.slice(0, s.length - cut) + s;
+      }
+
+      console.log(manacher("babad"), manacher("forgeeksskeegfor"));
+      console.log(shortest("aacecaaa"), shortest("abcd"));
+      const word = "banana";
+      console.log([...word].map((_, i) => i).sort((a, b) => word.slice(a) < word.slice(b) ? -1 : 1).join(" "));
+tryit:
+  title: "Count comparisons of naive search"
+  intro: "See how repeats make the simple method work hard."
+  code: |
+    const text = "aaaaaaaaab";
+    const pattern = "aaab";
+    let comparisons = 0, found = -1;
+    for (let i = 0; i + pattern.length <= text.length && found < 0; i++) {
+      let j = 0;
+      while (j < pattern.length) {
+        comparisons++;
+        if (text[i + j] !== pattern[j]) break;
+        j++;
+      }
+      if (j === pattern.length) found = i;
+    }
+    console.log("found at " + found + " after " + comparisons + " comparisons");
+  next:
+    - do: "Change the pattern to `\"b\"`. It takes one comparison per position."
+      replace: [["\"aaab\"", "\"b\""]]
+      expect: "found at 9 after 10 comparisons"
+    - do: "Search for `\"aaa\"`. It is found at once."
+      replace: [["\"aaab\"", "\"aaa\""]]
+      expect: "found at 0 after 3 comparisons"
+    - do: "Search for `\"c\"`. Nothing is found."
+      replace: [["\"aaab\"", "\"c\""]]
+      expect: "found at -1 after 10 comparisons"
+practice:
+  - title: "Repeating unit"
+    task: |
+      Is `"abcabcabc"` made of a repeated block? Print the block length.
+    hint: "With the prefix function, p = n − lps[n−1]. It works if n is divisible by p."
+    solution: |
+      const s = "abcabcabc";
+      const lps = [0];
+      for (let i = 1, k = 0; i < s.length; i++) {
+        while (k && s[i] !== s[k]) k = lps[k - 1];
+        if (s[i] === s[k]) k++;
+        lps[i] = k;
+      }
+      const p = s.length - lps[s.length - 1];
+      console.log(s.length % p === 0 ? p : s.length);
+    why: "The longest border overlaps itself shifted by the block length, which is 3."
+  - title: "Repeated string match"
+    task: |
+      How many copies of `"abcd"` are needed to contain `"cdabcdab"`?
+    hint: "Repeat until long enough, then try one extra."
+    solution: |
+      const a = "abcd", b = "cdabcdab";
+      let s = a, count = 1;
+      while (s.length < b.length) { s += a; count++; }
+      console.log(s.includes(b) ? count : (s + a).includes(b) ? count + 1 : -1);
+    why: "B starts inside one copy, so at most one extra copy is needed."
+  - title: "Longest repeated substring"
+    task: |
+      Find it in "banana" using sorted suffixes.
+    hint: "Compare each suffix with its neighbour."
+assignments:
+  - {tier: 1, title: "Table by hand", task: "Compute the prefix function of aabaaab on paper."}
+  - {tier: 2, title: "Compare counts", task: "Count comparisons of KMP and naive search on a text of many repeated letters."}
+quiz:
+  - q: "What is the worst case of naive matching?"
+    options: ["O(n)", "O(n × m)", "O(log n)", "O(1)"]
+    answer: 1
+    explain: "Almost the whole pattern is checked at each position."
+  - q: "What does KMP never do?"
+    options: ["Read the pattern", "Move backwards in the text", "Use extra memory", "Compare characters"]
+    answer: 1
+    explain: "Only the pattern position falls back."
+  - q: "What is z[i]?"
+    options: ["The length matching the start of the string from i", "The count of letter z", "The radius at i", "The suffix rank"]
+    answer: 0
+    explain: "It compares the substring at i with the prefix."
+  - q: "Time of Manacher?"
+    options: ["O(n²)", "O(n log n)", "O(n)", "O(2ⁿ)"]
+    answer: 2
+    explain: "The right boundary only moves forward."
+  - q: "Why add # between letters?"
+    options: ["To sort", "To treat even and odd palindromes alike", "To hash", "To compress"]
+    answer: 1
+    explain: "Every palindrome then has a centre."
+  - q: "What does a suffix array contain?"
+    options: ["All substrings", "Starting positions of suffixes in sorted order", "Letter counts", "Palindromes"]
+    answer: 1
+    explain: "It is compact and searchable."
+interview:
+  - {level: Advanced, q: "Explain KMP.", a: "Precompute for each pattern position the longest prefix that is also a suffix, and use it to shift the pattern after a mismatch without rereading text."}
+  - {level: Intermediate, q: "KMP or Rabin-Karp?", a: "KMP guarantees linear time. Rabin-Karp is convenient for many patterns of one length but has a bad worst case."}
+  - {level: Advanced, q: "What is a suffix array used for?", a: "Substring search, longest repeated substring and text indexing."}
+mistakes:
+  - ["Using the whole string as a border", "The prefix must be proper."]
+  - ["No separator in the Z trick", "Matches can exceed the pattern length."]
+  - ["Resetting k to 0", "Fall back with lps instead."]
+  - ["Slicing inside a loop", "Each slice costs its length."]
+summary:
+  - "Preprocessing the pattern avoids rework."
+  - "KMP and Z are linear."
+  - "Manacher finds palindromes in O(n)."
+  - "Suffix arrays index all substrings."
+cheatsheet:
+  - ["lps", "Longest proper border", "KMP"]
+  - ["Fallback", "`k = lps[k-1]`", "Mismatch"]
+  - ["Z search", "`p + \"#\" + t`", "value = m"]
+  - ["Period", "`n - lps[n-1]`", "Repeats"]
+  - ["Manacher", "Mirror radius", "`O(n)`"]
+  - ["Suffix array", "Sorted suffix starts", "Search"]
+flashcards:
+  - ["KMP time?", "O(n + m)."]
+  - ["Proper prefix means?", "Not the whole string."]
+  - ["Extra memory of KMP?", "O(m)."]
+  - ["Z array time?", "O(n)."]
+  - ["Manacher finds?", "Palindromic substrings."]
+  - ["LCP is between?", "Neighbouring sorted suffixes."]
+  - ["Separator must be?", "A character in neither string."]
+  - ["Suffix array of banana starts with?", "5, the suffix a."]

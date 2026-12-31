@@ -4,10 +4,12 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Phase 15 Day 3 — Consumers &amp; Consumer Groups | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<title>Phase 17 Day 3 — Consumers &amp; Consumer Groups | CDE</title>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
 <link href="../../../assets/css/termrunner.css?v=2" rel="stylesheet"/>
+<script src="day-03.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -40,7 +42,7 @@
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline produces thousands of order events per second. You need multiple workers to process them in parallel without any worker duplicating or skipping a message — that is exactly what Kafka consumers and consumer groups solve.</p><p class="wl-bigidea"><strong>Big idea:</strong> Consumer groups let you scale message processing safely across many workers.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline produces thousands of order events per second. You need multiple workers to process them in parallel without any worker duplicating or skipping a message — that is exactly what Kafka consumers and consumer groups solve.</p><p class="wl-bigidea"><strong>Big idea:</strong> Consumer groups let you scale message processing safely across many workers.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Partitions and offsets.</strong> You know that a partition is an ordered log and an offset is a position in it (<a href="day-01.html">Day 1</a>).</li><li><strong>Producing keyed messages.</strong> You can send messages with a key from Python or the console producer (<a href="day-02.html">Day 2</a>).</li><li><strong>Python loops and <code>try</code>/<code>finally</code>.</strong> The consumer code runs a <code>while True</code> loop and cleans up in <code>finally</code> (<a href="../phase-01_Python/day-04.html">Python, Day 4</a> and <a href="../phase-01_Python/day-09.html">Day 9</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">📥</span><div class="obj-text"><strong>Read messages using the Python Consumer API</strong>Knowing the Consumer API lets you pull events from any Kafka topic into your processing logic.</div></div>
@@ -49,9 +51,10 @@
 <div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Handle rebalancing and exactly-once delivery</strong>Rebalance callbacks and idempotent writes protect in-flight work when your consumer fleet changes.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you wrote a producer and chose its key, acks, idempotence and batching settings. Today you read those messages back: you build a consumer, put it in a consumer group, and decide when to commit offsets.</p>
 <div class="section-block">
-<div class="section-heading">👥 Consumer Groups and Partition Assignment</div><p>Picture a busy pizza kitchen with six order stations. If each cook owns one station, orders flow smoothly and nobody argues over a ticket. Kafka does the same thing for a consumer group.</p><p>A consumer group is a set of consumer processes that share the same <code>group.id</code>. Kafka splits the topic's partitions among them so each partition is handled by exactly one consumer at a time. As a data engineer, you use this to scale reading across several processes without two group members reading the same partition at once.</p>
-<ul class="wl-points"><li><strong>One partition, one consumer:</strong> at any moment, a partition belongs to a single consumer in the group. Two cooks never work the same station.</li><li><strong>Parallel processing:</strong> with a six-partition topic, up to six consumers can work at once. They don't need to coordinate with each other.</li><li><strong>Idle consumers:</strong> add a seventh consumer to that six-partition topic and it just waits. Every station already has a cook, so there is nothing left to hand over.</li><li><strong>group.id:</strong> consumers that share the same <code>group.id</code> are treated as a single logical subscriber by the broker.</li></ul>
+<div class="section-heading">👥 Consumer Groups and Partition Assignment</div><p>Picture a busy pizza kitchen with six order stations. If each cook owns one station, orders flow smoothly and nobody argues over a ticket. Kafka does the same thing for a consumer group.</p><p>A consumer group is a set of consumer processes that share the same <code>group.id</code>. The broker treats them as a single logical subscriber. Kafka splits the topic's partitions among them so each partition is handled by exactly one consumer at a time. As a data engineer, you use this to scale reading across several processes without two group members reading the same partition at once.</p>
+<ul class="wl-points"><li><strong>One partition, one consumer:</strong> at any moment, a partition belongs to a single consumer in the group. Two cooks never work the same station.</li><li><strong>Parallel processing:</strong> with a six-partition topic, up to six consumers can work at once. They don't need to coordinate with each other.</li><li><strong>Idle consumers:</strong> add a seventh consumer to that six-partition topic and it just waits. Every station already has a cook, so there is nothing left to hand over.</li></ul>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of a warehouse conveyor belt. Each worker (consumer) handles their own section (partition), and no two workers grab the same item. The analogy stops working here: Kafka can hand sections to different workers when someone joins or leaves, and a real conveyor belt can't do that.</div></div>
 </div>
 <div class="section-block">
@@ -66,24 +69,25 @@ consumer = Consumer({
 for message in consumer:
     process(message)               # your processing logic
     consumer.commit()              # commit only after success</pre></div>
+<p>The <code>for message in consumer</code> line above is shorthand to show the order of the steps. With <code>confluent-kafka</code> you fetch each message with <code>consumer.poll()</code> inside a <code>while</code> loop, as Example 1 on the Code tab shows.</p>
 <ul class="wl-points"><li><strong>Kafka never deletes on read:</strong> reading doesn't remove anything. Messages stay in the partition, and the committed offset only records how far your group has got.</li><li><strong>Auto-commit</strong> (<code>enable.auto.commit=True</code>): Kafka saves your position in the background every five seconds. It's easy, but a crash can lose messages.</li><li><strong>Manual commit</strong> (<code>enable.auto.commit=False</code>): you call <code>consumer.commit()</code> yourself, and only once processing has succeeded. That gives you at-least-once delivery.</li><li><strong>auto.offset.reset:</strong> <code>earliest</code> starts at the oldest available message, and <code>latest</code> only sees new arrivals. It applies only when no committed offset exists.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Setting</th><th>Value</th><th>Behaviour</th></tr><tr><td><code>enable.auto.commit</code></td><td><code>True</code></td><td>Client commits offset to the broker every 5 s automatically</td></tr><tr><td><code>enable.auto.commit</code></td><td><code>False</code></td><td>Your code calls <code>consumer.commit()</code> explicitly</td></tr><tr><td><code>auto.offset.reset</code></td><td><code>earliest</code></td><td>Reads from oldest available message in partition</td></tr><tr><td><code>auto.offset.reset</code></td><td><code>latest</code></td><td>Reads only messages arriving after consumer starts</td></tr></table></div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>With auto-commit, the bookmark can move before your code has finished the work. If a crash hits in that gap, nobody retries the message, so it is effectively lost.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🔄 Rebalancing: Redistributing Partitions</div><p>Imagine a group of friends splitting a pile of chores, and then someone leaves or a new friend shows up. The chores need to be divided again. Kafka calls this a rebalance.</p><p>A rebalance happens whenever group membership changes: a consumer joins, crashes, or is removed. Kafka uses it to make sure every partition still has exactly one owner.</p><ol class="wl-steps"><li>Something changes in the group: a consumer joins, crashes, or is removed.</li><li>Kafka revokes partitions from consumers. With the eager approach it takes all of them back.</li><li>Kafka hands the partitions out again so each one has one owner.</li><li>Consumers pick up their assigned partitions and carry on.</li></ol>
+<div class="section-heading">🔄 Rebalancing: Redistributing Partitions</div><p>Imagine a group of friends splitting a pile of chores, and then someone leaves or a new friend shows up. The chores need to be divided again. Kafka calls this a rebalance.</p><p>A rebalance happens whenever group membership changes. Kafka uses it to make sure every partition still has exactly one owner.</p><ol class="wl-steps"><li>Something changes in the group: a consumer joins, crashes, or is removed. Each of these starts a rebalance.</li><li>Kafka revokes partitions from consumers. With the eager approach it takes all of them back.</li><li>Kafka hands the partitions out again so each one has one owner.</li><li>Consumers pick up their assigned partitions and carry on.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Enable cooperative-sticky rebalancing
 consumer = Consumer({
     'group.id': 'group_name',
     'partition.assignment.strategy': 'cooperative-sticky'  # incremental rebalance
 })</pre></div>
-<ul class="wl-points"><li><strong>Trigger events:</strong> a consumer joining, crashing, or being removed each starts a rebalance.</li><li><strong>Eager (default):</strong> everyone gives up every partition, then Kafka assigns them from scratch. The whole group pauses for a moment, like a kitchen that stops all stoves to reshuffle stations.</li><li><strong>Cooperative (incremental):</strong> only the partitions that actually have to move are taken back. Everyone else keeps cooking without interruption.</li><li><strong>cooperative-sticky strategy:</strong> you switch it on with <code>partition.assignment.strategy=cooperative-sticky</code>, which gives you incremental rebalancing.</li></ul>
+<ul class="wl-points"><li><strong>Eager (default):</strong> everyone gives up every partition, then Kafka assigns them from scratch. The whole group pauses for a moment, like a kitchen that stops all stoves to reshuffle stations.</li><li><strong>Cooperative (incremental):</strong> only the partitions that actually have to move are taken back. Everyone else keeps cooking without interruption.</li><li><strong>cooperative-sticky strategy:</strong> you switch it on with <code>partition.assignment.strategy=cooperative-sticky</code>, which gives you incremental rebalancing.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Strategy</th><th>Partitions Revoked</th><th>Processing Pause</th></tr><tr><td>Eager (default)</td><td>All partitions from all consumers</td><td>Whole group pauses briefly</td></tr><tr><td>Cooperative-sticky</td><td>Only partitions that must move</td><td>Unaffected consumers keep running</td></tr></table></div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>If you don't set an <code>on_revoke</code> callback, offsets for messages still in progress may not be committed before the partitions are taken away. Those messages then come back as duplicates the next time the partitions are assigned.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">🎯 Delivery Guarantees: Three Semantics</div><p>Think of sending a parcel. You can mark it delivered before it arrives, after it arrives, or build a system where double deliveries don't matter. Kafka has the same three choices.</p><p>The delivery semantics are at-most-once, at-least-once, and exactly-once. What separates them is when you commit offsets compared with when you process the message.</p>
-<ul class="wl-points"><li><strong>At-most-once:</strong> you commit the offset <em>before</em> processing. If a crash happens mid-processing, the message is gone for good and nobody retries it.</li><li><strong>At-least-once:</strong> you commit the offset <em>after</em> processing. A crash before the commit means the message comes again, so you may see duplicates, but nothing is lost.</li><li><strong>Exactly-once:</strong> you get it through Kafka transactions (atomic producer-consumer), or through an idempotent downstream write. A database UPSERT keyed on the message ID is an example.</li><li><strong>Practical choice:</strong> for most data-engineering pipelines, at-least-once plus an idempotent write (UPSERT or deduplication) is the sweet spot.</li><li><strong>Full Kafka transactions</strong> bring extra complexity, so keep them for financial or audit-critical flows.</li></ul>
+<ul class="wl-points"><li><strong>At-most-once:</strong> you commit the offset <em>before</em> processing. If a crash happens mid-processing, the message is gone for good and nobody retries it.</li><li><strong>At-least-once:</strong> you commit the offset <em>after</em> processing. A crash before the commit means the message comes again, so you may see duplicates, but nothing is lost.</li><li><strong>Exactly-once:</strong> you get it through Kafka transactions (atomic producer-consumer), or through an idempotent downstream write. A database UPSERT (update the row if it exists, insert it if not) keyed on the message ID is an example.</li><li><strong>Practical choice:</strong> for most data-engineering pipelines, at-least-once plus an idempotent write (UPSERT or deduplication) is the sweet spot.</li><li><strong>Full Kafka transactions</strong> bring extra complexity, so keep them for financial or audit-critical flows.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Semantic</th><th>Commit Timing</th><th>Risk</th></tr><tr><td>At-most-once</td><td>Before processing</td><td>Message lost on crash</td></tr><tr><td>At-least-once</td><td>After processing</td><td>Duplicate messages possible</td></tr><tr><td>Exactly-once</td><td>Atomic transaction or idempotent sink</td><td>No loss, no duplicates</td></tr></table></div>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>An idempotent write means that processing the same message again changes nothing extra. For example, a database UPSERT keyed on the message ID overwrites the same row instead of adding a duplicate.</div></div>
 </div>
@@ -96,8 +100,10 @@ consumer = Consumer({
     'max.poll.records': 500,          # records returned per poll() call
     'auto.offset.reset': 'earliest'
 })</pre></div>
-<ul class="wl-points"><li><strong>session.timeout.ms:</strong> this is how long the broker waits for a heartbeat before it declares the consumer dead and triggers a rebalance. The default is 45 000 ms.</li><li><strong>max.poll.interval.ms:</strong> this is the longest allowed gap between two <code>poll()</code> calls. If you go over it, the broker removes you from the group.</li><li><strong>max.poll.records:</strong> this caps how many records one <code>poll()</code> call returns. If processing is slow, lowering it makes it less likely you'll exceed <code>max.poll.interval.ms</code>.</li><li><strong>Tuning together:</strong> these three settings work as a team. Adjusting them lets you trade raw throughput against resilience to failures, depending on your workload.</li></ul>
+<ul class="wl-points"><li><strong>session.timeout.ms:</strong> this is how long the broker waits for a heartbeat (a small "I am alive" signal the consumer sends regularly) before it declares the consumer dead and triggers a rebalance. The default is 45 000 ms.</li><li><strong>max.poll.interval.ms:</strong> this is the longest allowed gap between two <code>poll()</code> calls. If you go over it, the broker removes you from the group.</li><li><strong>max.poll.records:</strong> this caps how many records one <code>poll()</code> call returns. If processing is slow, lowering it makes it less likely you'll exceed <code>max.poll.interval.ms</code>.</li><li><strong>Tuning together:</strong> these three settings work as a team. Adjusting them lets you trade raw throughput against resilience to failures, depending on your workload.</li></ul>
+<div class="advanced" data-label="Go deeper: defaults and when to adjust each setting (optional)">
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Setting</th><th>Default</th><th>When to Adjust</th></tr><tr><td><code>session.timeout.ms</code></td><td>45 000 ms</td><td>Increase on slow networks to avoid false rebalances</td></tr><tr><td><code>max.poll.interval.ms</code></td><td>300 000 ms</td><td>Increase for heavy batch processing loops</td></tr><tr><td><code>max.poll.records</code></td><td>500</td><td>Lower when each record takes significant processing time</td></tr><tr><td><code>auto.offset.reset</code></td><td><code>latest</code></td><td>Set to <code>earliest</code> to reprocess all historical data</td></tr></table></div>
+</div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>If your processing loop keeps running past <code>max.poll.interval.ms</code>, the broker evicts the consumer and starts a rebalance. Before you decide the consumer is simply too slow, try lowering <code>max.poll.records</code> or raising the interval.</div></div>
 </div>
 <div class="section-block">
@@ -273,11 +279,34 @@ kafka-console-consumer --bootstrap-server localhost:9092 --topic payments --grou
 <p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Run the reset without <code>--execute</code>: it only prints the plan.</li><li>Start a second group, <code>fraud</code>, with <code>--from-beginning</code>: it reads all six payments independently of <code>billing</code>.</li><li>Use <code>--shift-by -1</code> to replay one message per partition.</li></ul>
 </div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<p>Exercise 1 follows Example 1 on the Code tab: the same poll loop with your own group name. To produce test messages, use the console producer from Day 1 or your producer from Day 2. The Python exercises need a running broker. The command-line parts also work in the Kafka sandbox on the Code tab.</p>
 <div class="card"><div class="card-title">Exercise 1: Single Consumer</div>
 <p>1. Write a consumer that subscribes to "orders" and prints each message</p>
 <p>2. Produce 20 messages while the consumer is running — observe real-time delivery</p>
 <p>3. Stop the consumer, produce 10 more, restart — observe it resumes from committed offset</p>
 <p>4. Change <code>auto.offset.reset</code> to 'latest' — observe behavior difference</p>
+<div class="hint">Copy Example 1 and change only <code>group.id</code>. For step 4, remember that <code>auto.offset.reset</code> is used only when the group has no committed offset. Change <code>group.id</code> to a new name as well, or you will see no difference.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>from confluent_kafka import Consumer
+
+consumer = Consumer({
+    'bootstrap.servers': 'localhost:9092',
+    'group.id': 'orders-printer',
+    'auto.offset.reset': 'earliest',
+    'enable.auto.commit': True,
+})
+consumer.subscribe(['orders'])
+
+try:
+    while True:
+        msg = consumer.poll(timeout=1.0)
+        if msg is None:
+            continue
+        if msg.error():
+            print(f"Error: {msg.error()}")
+            continue
+        print(f"[P{msg.partition()}][O{msg.offset()}] {msg.value().decode('utf-8')}")
+finally:
+    consumer.close()</pre></div><p><strong>Why:</strong> the group <code>orders-printer</code> stores a committed offset for each partition, and <code>consumer.close()</code> commits the last position when you stop with Ctrl+C. On restart the consumer starts at that bookmark, so it prints only the 10 new messages. With a brand new group and <code>latest</code>, it would skip everything already in the topic.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 2: Consumer Group Scaling</div>
 <p>1. Create a topic with 4 partitions</p>
@@ -285,14 +314,23 @@ kafka-console-consumer --bootstrap-server localhost:9092 --topic payments --grou
 <p>3. Start a 2nd consumer in the same group — observe rebalance (2 partitions each)</p>
 <p>4. Start a 3rd and 4th — each gets 1 partition</p>
 <p>5. Start a 5th — observe it gets NO partitions (idle consumer)</p>
+<div class="hint">You do not need Python for this. Open one terminal per consumer and start <code>kafka-console-consumer</code> with the same <code>--group workers</code> in each. In one more terminal, run <code>kafka-consumer-groups --describe --group workers</code> after each new consumer joins.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · bash</span><button class="code-copy">📋 Copy</button></div><pre>kafka-topics --create --bootstrap-server localhost:9092 --topic work --partitions 4 --replication-factor 1
+
+# run this same command in terminal 1, then 2, 3, 4 and 5
+kafka-console-consumer --bootstrap-server localhost:9092 --topic work --group workers
+
+# in a spare terminal, after each consumer joins
+kafka-consumer-groups --bootstrap-server localhost:9092 --describe --group workers</pre></div><p><strong>Why:</strong> the describe output has one row per partition and shows which consumer owns it. With 1 consumer, all four rows show the same consumer. With 2, each owns two partitions. With 4, each owns one. The fifth consumer owns no row at all, because a partition has only one owner in a group. This needs a real cluster: the sandbox runs one command at a time, so it cannot keep five consumers running.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 3: Manual Commit</div>
 <p>1. Disable auto-commit and implement manual commit after every 10 messages</p>
 <p>2. Process messages then kill the consumer mid-batch (before commit)</p>
 <p>3. Restart — observe messages are redelivered (at-least-once semantics)</p>
 <p>4. Compare with auto-commit: kill during processing — are messages lost?</p>
+<div class="hint">Start from Example 2 and set <code>BATCH_SIZE = 10</code>. Print each offset as you read it so you can see which ones come back. To "kill" the consumer without a clean commit, close the terminal window or use <code>kill -9</code>. Ctrl+C runs the <code>finally</code> block, which commits.</div>
 </div></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Assignment 1: Delivery Semantics Guide (Mini)</div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><div class="card-title">Assignment 1: Delivery Semantics Guide (Mini)</div>
 <p>Document the three delivery guarantees: at-most-once (commit before process), at-least-once (process then commit), exactly-once (transactions). For each: explain the config, diagram the failure scenario, and recommend use cases.</p>
 </div><div class="card"><div class="card-title">Assignment 2: Multi-Topic Consumer (Medium)</div>
 <p>Build a consumer that subscribes to 3 topics (orders, payments, shipments) using pattern subscription. Route messages to different handlers based on topic. Implement graceful shutdown with signal handling and offset commit on exit.</p>
@@ -318,15 +356,15 @@ kafka-console-consumer --bootstrap-server localhost:9092 --topic payments --grou
 <div class="answer-item"><div class="answer-q">Q5: Exactly-once in Kafka requires:</div><div class="answer-correct">✅ B) Transactions or idempotent downstream processing</div><div class="answer-explain">Exactly-once requires either Kafka transactions (which atomically link the producer write and consumer offset commit) or an idempotent downstream system such as a database UPSERT that ignores duplicate inserts. Option A (acks=0) is the opposite — it disables acknowledgements entirely and maximises the chance of message loss.</div></div>
 </div>
 <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Production application?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failures?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance and mitigation strategies.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is a consumer group, and what happens if it has more consumers than the topic has partitions?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A consumer group is a set of consumers that share a <code>group.id</code>. Kafka gives each partition to exactly one consumer in the group, so the group reads the topic in parallel without two members reading the same partition. If there are more consumers than partitions, the extra consumers get no partition and sit idle until a rebalance gives them one.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How do you choose between auto-commit and manual commit?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Auto-commit saves the offset in the background every five seconds. It is simple, but the bookmark can move before processing has finished, so a crash can skip messages. With <code>enable.auto.commit=False</code> I call <code>consumer.commit()</code> only after processing succeeds. That gives <strong>at-least-once</strong> delivery: a crash causes redelivery, never loss. I pair it with an idempotent write, such as an UPSERT keyed on the message ID, so duplicates do no harm.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Your consumers keep getting removed from the group and rebalancing. What do you check?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>First I check whether processing one batch takes longer than <code>max.poll.interval.ms</code>. If it does, the broker evicts the consumer. I would lower <code>max.poll.records</code> or raise the interval. Next I check <code>session.timeout.ms</code> against network conditions, because missed heartbeats also trigger a rebalance. To reduce the cost of each rebalance I would switch to <code>cooperative-sticky</code> so only the partitions that must move are revoked, and commit offsets in an <code>on_revoke</code> callback.</p></div></div>
 </div>
 <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
 <div class="card mb-12"><div class="card-title">🚫 Auto-Commit Before Processing</div><p>With auto-commit, offsets may be committed before processing finishes. If the consumer crashes mid-processing, those messages are lost (at-most-once). Disable auto-commit and commit manually after successful processing for at-least-once.</p></div>
 <div class="card mb-12"><div class="card-title">🚫 More Consumers Than Partitions</div><p>Kafka assigns at most one consumer per partition within a group. If you have 6 partitions and 8 consumers, 2 sit idle. Scale partitions BEFORE adding consumers.</p></div>
 <div class="card mb-12"><div class="card-title">🚫 Not Handling Rebalances</div><p>When a consumer joins/leaves the group, partitions are reassigned. Without a rebalance callback, in-flight processing may produce duplicates or miss commits. Use on_revoke to commit offsets before losing partitions.</p></div>
-<details class="wl-more"><summary>2 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Blocking Too Long in poll() Loop</div><p>If processing takes longer than max.poll.interval.ms, the consumer is considered dead and gets kicked from the group. Keep processing fast or increase the interval for batch workloads.</p></div><div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>Third common error.</p></div></details>
+<details class="wl-more"><summary>2 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Blocking Too Long in poll() Loop</div><p>If processing takes longer than max.poll.interval.ms, the consumer is considered dead and gets kicked from the group. Keep processing fast or increase the interval for batch workloads.</p></div><div class="card mb-12"><div class="card-title">🚫 Sharing One group.id Between Two Applications</div><p>Two different applications that use the same <code>group.id</code> are treated as one group, so Kafka splits the partitions between them and each application sees only part of the data. Give every application its own <code>group.id</code>.</p></div></details>
 </div>
 <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
 <li class="obj-item">Consumers read messages from topic partitions and track progress via committed offsets</li>
@@ -355,8 +393,8 @@ kafka-console-consumer --bootstrap-server localhost:9092 --topic payments --grou
 <script>
 window.FLASHCARD_DATA = [{"q": "What is a consumer group?", "a": "Set of consumers sharing the same group.id — partitions distributed among them"}, {"q": "Max parallelism for a consumer group?", "a": "Equal to the number of partitions — extra consumers beyond that sit idle"}, {"q": "Auto-commit vs manual?", "a": "Auto: periodic background commit (simple). Manual: commit after processing (safer, more control)"}, {"q": "What triggers rebalancing?", "a": "Consumer joining, leaving, crashing, or new partitions added"}, {"q": "Eager vs cooperative rebalance?", "a": "Eager: revoke all, reassign (stop-the-world). Cooperative: incremental moves only"}, {"q": "3 delivery semantics?", "a": "At-most-once (may lose), at-least-once (may duplicate), exactly-once (transactions/idempotent)"}, {"q": "What is consumer lag?", "a": "Difference between latest offset (log-end) and consumer's committed offset — measures how far behind"}, {"q": "What does session.timeout.ms control?", "a": "Time before broker considers consumer dead if no heartbeat received"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script src="../../../assets/js/termrunner.js?v=2"></script>
 <script src="../../../assets/vendor/js-yaml-4.min.js"></script>

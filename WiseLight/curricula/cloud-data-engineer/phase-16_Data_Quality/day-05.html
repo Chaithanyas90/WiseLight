@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 
 <html data-theme="light" lang="en">
-<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 16 Day 5 — Anomaly Detection &amp; Drift | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 19 Day 5 — Anomaly Detection &amp; Drift | CDE</title><link href="../../../assets/css/main.css?v=13" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-05.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -27,7 +29,7 @@
 <button class="tab-btn" data-tab="summary">📋 Summary</button>
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline ran overnight and loaded only 500 rows instead of the usual 10,000 — but no error was raised. Anomaly detection is the layer that catches silent failures like this before they reach your stakeholders.</p><p class="wl-bigidea"><strong>Big idea:</strong> Measure what 'normal' looks like so you can spot when something quietly goes wrong.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline ran overnight and loaded only 500 rows instead of the usual 10,000 — but no error was raised. Anomaly detection is the layer that catches silent failures like this before they reach your stakeholders.</p><p class="wl-bigidea"><strong>Big idea:</strong> Measure what 'normal' looks like so you can spot when something quietly goes wrong.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Profiling numbers.</strong> Row count, null rate, and what schema drift is (<a href="day-02.html">Day 2</a>).</li><li><strong>NumPy basics.</strong> You can pass a list of numbers to functions such as <code>np.mean</code> (<a href="../phase-06_Python_Libraries/day-01.html">Python Libraries, Day 1</a>).</li><li><strong>Python sets and dictionaries.</strong> Schema comparison uses set subtraction (<a href="../phase-01_Python/day-06.html">Python, Day 6</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">📐</span><div class="obj-text"><strong>Apply Z-score and IQR to flag outliers</strong>These two statistical methods give you a principled, reproducible way to decide whether a data point is unexpectedly far from normal.</div></div>
@@ -36,6 +38,9 @@
 <div class="obj-item"><span class="obj-icon">📊</span><div class="obj-text"><strong>Measure distribution drift with PSI and KS</strong>PSI and the KS test tell you whether the statistical shape of a column has shifted enough to affect models or reports.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you wrote dbt tests, which are rules you decide in advance. Today you catch problems nobody wrote a rule for, by comparing today's numbers with recent history.</p>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div><strong>Four statistics words used today.</strong> The <strong>mean</strong> is the average. The <strong>standard deviation</strong> is one number that says how far values usually sit from the mean: small when values are bunched together, large when they are spread out. <strong>Quartiles</strong> cut sorted data into four equal parts: a quarter of the values lie below Q1 and three quarters lie below Q3. A <strong>distribution</strong> is the overall shape of a column: which values are common and which are rare.</div></div>
+<div class="wl-later"><strong>You will meet this later.</strong> <strong>SciPy</strong> is a Python library of scientific and statistical functions. It is not taught in this course. Example 1 uses one function from it, <code>ks_2samp</code>, and you install it with <code>pip install scipy</code>.</div>
 <div class="section-block">
 <div class="section-heading">📐 Z-score and IQR Outlier Detection</div><p>Picture a bakery that usually sells about 200 loaves a day. One morning the till says 2,000. You would double-check that number before celebrating. That instinct is what outlier detection automates.</p><p>Z-score and IQR are two simple formulas that flag values sitting suspiciously far from the rest of your data. A data engineer cares because a weird value is often the first visible sign of a broken pipeline.</p>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Z-score formula
@@ -47,7 +52,7 @@ lower = q1 - 1.5 * iqr
 upper = q3 + 1.5 * iqr  # flag if value &lt; lower or value &gt; upper</pre></div>
 <ul class="wl-points"><li><strong>Z-score</strong> answers one question: how many standard deviations is this value from the dataset mean? A value close to the mean gets a small number. A far-off value gets a big one.</li><li><strong>Threshold of ±3</strong> is the usual cut-off. In a normal distribution, a value beyond it shows up by pure chance less than 0.3 % of the time, so it deserves a look.</li><li><strong>IQR method</strong> works from quartiles instead of the mean. Take Q3 − Q1 as the interquartile range, then flag anything outside <code>[Q1 − 1.5×IQR, Q3 + 1.5×IQR]</code>.</li><li><strong>Choosing between them</strong> depends on the shape of your data. Use Z-score when it is roughly bell-shaped. Use IQR when it is skewed or already contains extreme outliers.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Method</th><th>Assumes normal dist?</th><th>Robust to extreme outliers?</th><th>Flag condition</th></tr><tr><td>Z-score</td><td>Yes</td><td>No</td><td><code>abs(z) &gt; 3</code></td></tr><tr><td>IQR</td><td>No</td><td>Yes</td><td><code>value outside [Q1−1.5×IQR, Q3+1.5×IQR]</code></td></tr></table></div>
-<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a school grading curve. A student scoring three standard deviations above the class average is extraordinary. The analogy stops working because grades are capped at 100, while pipeline metrics like row counts have no ceiling.</div></div>
+<div class="advanced" data-label="Go deeper: the grading-curve analogy and where it stops (optional)"><div class="callout tip"><span class="callout-icon">💡</span><div>Think of a school grading curve. A student scoring three standard deviations above the class average is extraordinary. The analogy stops working because grades are capped at 100, while pipeline metrics like row counts have no ceiling.</div></div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">📉 Volume Drift and Null Spikes</div><p>Imagine a shop whose daily customer count suddenly halves, or whose receipts start showing blank customer names. You would suspect the door or the printer, not the customers.</p><p>Volume drift and null spikes are the data version of that. They are two common signs that something went wrong upstream in your pipeline, and both are cheap to check.</p>
@@ -64,7 +69,7 @@ if today_null_rate &gt; threshold:
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>A fixed rule like 'alert if rows &lt; 5,000' will cry wolf every weekend. Base your alerts on a rolling historical average instead of a hard-coded number.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🗂️ Schema Drift: Structural Changes Over Time</div><p>Think of a library catalogue. If someone quietly renames a shelf or swaps a book's category, every reader who relied on the old layout gets lost without any warning.</p><p>Schema drift is the same thing for tables. Columns or data types change without notice, and downstream pipelines can break silently. Catching it early is one of the cheapest wins you can get.</p><ol class="wl-steps"><li>Store a baseline when the table is first certified: a dictionary of column names and their types.</li><li>On every pipeline run, read the live schema from the table.</li><li>Diff the live schema against the baseline to find added columns, removed columns and type changes.</li><li>Rate each finding by severity and alert on the critical ones straight away.</li></ol>
+<div class="section-heading">🗂️ Schema Drift: Structural Changes Over Time</div><p>Think of a library catalogue. If someone quietly renames a shelf or swaps a book's category, every reader who relied on the old layout gets lost without any warning.</p><p>Schema drift is the same thing for tables. Columns or data types change without notice, and downstream pipelines can break silently. Catching it early is one of the cheapest wins you can get.</p>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Compare baseline schema to current schema
 added   = current_columns - baseline_columns   # info severity
 removed = baseline_columns - current_columns   # critical severity
@@ -73,21 +78,21 @@ type_changes = {
     for col in baseline_columns &amp; current_columns
     if baseline_types[col] != current_types[col]  # critical severity
 }</pre></div>
-<ul class="wl-points"><li><strong>Baseline schema</strong> is your reference photo of the table. It is a stored dictionary mapping each column name to its type, captured when the table is first certified.</li><li><strong>Added columns</strong> get <em>info</em> severity. They may be safe, but someone should still review them.</li><li><strong>Removed columns or type changes</strong> get <em>critical</em> severity. They can break consumers and corrupt aggregations immediately.</li><li><strong>Every run</strong> should read the live schema and diff it against the stored baseline automatically. Nobody should have to remember to check by hand.</li></ul>
+<ul class="wl-points"><li><strong>Baseline schema</strong> is your reference photo of the table. It is a stored dictionary mapping each column name to its type, captured when the table is first certified.</li><li><strong>Added columns</strong> get <em>info</em> severity. They may be safe, but someone should still review them.</li><li><strong>Removed columns or type changes</strong> get <em>critical</em> severity. They can break consumers and corrupt aggregations immediately, so alert on them straight away.</li><li><strong>Every run</strong> should read the live schema and diff it against the stored baseline automatically. Nobody should have to remember to check by hand.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Change type</th><th>Severity</th><th>Risk</th></tr><tr><td>Column added</td><td><code>info</code></td><td>May break pipelines expecting exact column list</td></tr><tr><td>Column removed</td><td><code>critical</code></td><td>Breaks any consumer that reads that column</td></tr><tr><td>Type changed (e.g. <code>STRING</code> → <code>INTEGER</code>)</td><td><code>critical</code></td><td>Can silently corrupt downstream aggregations</td></tr></table></div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>A type change from <code>STRING</code> to <code>INTEGER</code> can quietly corrupt downstream aggregations. Alert immediately on removals and type changes, even outside business hours.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">📊 Distribution Drift: PSI and KS Test</div><p>Suppose a clothing shop trained its stock-ordering rules on winter shoppers, and then summer arrives. The rules still run, but the crowd has changed, so the orders come out wrong.</p><p>Distribution drift is that shift in a column's overall shape between two time periods. It matters because it can degrade the accuracy of machine-learning models. PSI and the KS test are two ways to measure it.</p>
-<ul class="wl-points"><li><strong>PSI (Population Stability Index)</strong> buckets values from two periods and measures how the proportions in each bucket differ between them.</li><li><strong>PSI thresholds</strong> give you three zones. Below 0.1 is stable. From 0.1 to 0.2 is a moderate warning. Above 0.2 signals a significant shift.</li><li><strong>KS test (Kolmogorov-Smirnov)</strong> measures the maximum difference between the cumulative distribution functions of two samples.</li><li><strong>KS p-value below 0.05</strong> means the two samples are unlikely to come from the same distribution.</li><li><strong>ML models</strong> trained on old data may produce wrong predictions when the input distribution changes significantly.</li></ul>
+<ul class="wl-points"><li><strong>PSI (Population Stability Index)</strong> buckets values from two periods and measures how the proportions in each bucket differ between them.</li><li><strong>PSI thresholds</strong> give you three zones. Below 0.1 is stable. From 0.1 to 0.2 is a moderate warning. Above 0.2 signals a significant shift.</li><li><strong>KS test (Kolmogorov-Smirnov)</strong> compares two samples and reports the biggest gap between their shapes. Formally, it is the maximum difference between their cumulative distribution functions.</li><li><strong>KS p-value below 0.05</strong> means the two samples are unlikely to come from the same distribution. The p-value is the chance of seeing a gap this large when nothing has really changed.</li><li><strong>ML models</strong> trained on old data may produce wrong predictions when the input distribution changes significantly.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Measure</th><th>What it compares</th><th>Alert threshold</th></tr><tr><td>PSI</td><td>Bucketed value proportions across two periods</td><td><code>PSI &gt; 0.2</code> = significant shift</td></tr><tr><td>KS test</td><td>Cumulative distribution functions of two samples</td><td><code>p-value &lt; 0.05</code> = different distributions</td></tr></table></div>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>Drift is not always a problem. A seasonal sales spike or a deliberate A/B test will both show up as drift. Check whether a known business event explains the shift before you raise an incident.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🔔 Adaptive Thresholds and Alerting Strategy</div><p>A smoke alarm that beeps every time you make toast soon gets ignored. Alerts work the same way: too many false ones and people stop listening.</p><p>An adaptive threshold avoids this. It works out the expected value from recent history, so an alert fires only when a deviation is statistically unusual and not on every normal wobble.</p><ol class="wl-steps"><li>Detect: when a pipeline finishes, run the Z-score, IQR, KS and PSI checks.</li><li>Classify: label each finding as <em>critical</em> or <em>warning</em>.</li><li>Route: send each alert to the channel that matches its severity.</li></ol>
-<ul class="wl-points"><li><strong>Static threshold</strong> is a fixed line such as 'alert if rows &lt; 5,000'. It raises false alarms on weekends, when traffic is naturally lower.</li><li><strong>Adaptive threshold</strong> uses a rolling window or a day-of-week baseline to define what 'normal' looks like for that specific time period.</li><li><strong>Detect layer</strong> runs the Z-score, IQR, KS and PSI checks every time a pipeline completes.</li><li><strong>Classify layer</strong> decides how serious each finding is. A schema removal or a volume drop above 50 % is <em>critical</em>. Moderate drift or a null spike is a <em>warning</em>.</li><li><strong>Route layer</strong> sends critical alerts to an on-call channel immediately. Warnings are batched into a daily digest.</li><li><strong>30–90 days of daily profiles</strong> let you compute rolling baselines, spot gradual trends and pinpoint exactly when a problem started.</li></ul>
+<div class="section-heading">🔔 Adaptive Thresholds and Alerting Strategy</div><p>A smoke alarm that beeps every time you make toast soon gets ignored. Alerts work the same way: too many false ones and people stop listening.</p><p>An adaptive threshold avoids this. It works out the expected value from recent history, so an alert fires only when a deviation is statistically unusual and not on every normal wobble.</p>
+<ul class="wl-points"><li><strong>Static threshold</strong> is a fixed line such as 'alert if rows &lt; 5,000'. It raises false alarms on weekends, when traffic is naturally lower.</li><li><strong>Adaptive threshold</strong> uses a rolling window or a day-of-week baseline to define what 'normal' looks like for that specific time period.</li><li><strong>Detect layer</strong> runs the Z-score, IQR, KS and PSI checks every time a pipeline completes.</li><li><strong>Classify layer</strong> decides how serious each finding is. A schema removal or a volume drop above 50 % is <em>critical</em>. Moderate drift or a null spike is a <em>warning</em>.</li><li><strong>Route layer</strong> sends critical alerts to an on-call channel immediately. Warnings are batched into a daily digest.</li><li><strong>30–90 days of daily profiles</strong> let you compute rolling baselines, spot gradual trends and pinpoint exactly when a problem started. With fewer than 30 days, none of that is possible.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Layer</th><th>Action</th><th>Example trigger</th></tr><tr><td>Detect</td><td>Run statistical checks on pipeline completion</td><td>Z-score, IQR, KS, PSI</td></tr><tr><td>Classify</td><td>Label severity of each finding</td><td><code>critical</code>: &gt;50 % volume drop; <code>warning</code>: null spike</td></tr><tr><td>Route</td><td>Send alerts to the right channel</td><td>Critical → on-call channel; warnings → daily digest</td></tr></table></div>
-<div class="callout warn"><span class="callout-icon">⚠️</span><div>Without at least 30 days of stored daily profiles, you cannot compute a meaningful baseline. Rolling baselines, trend detection and incident investigation all become impossible without that history.</div></div>
+
 </div>
 <div class="section-block">
 <div class="section-heading">📖 Key terms</div>
@@ -161,7 +166,7 @@ def detect_null_spike(historical_null_rates, current_null_rate, multiplier=3):
 # Example
 counts = [10000, 10200, 9800, 10100, 10050, 9900, 500]  # Today = 500
 print(detect_volume_anomaly(counts))
-# {'today': 500, 'mean': 10008.3, 'zscore': -68.12, 'is_anomaly': True, 'direction': 'drop'}
+# {'today': 500, 'mean': 10008.3, 'zscore': -72.9, 'is_anomaly': True, 'direction': 'drop'}
 </pre></div>
 <h3 class="mt-16">Example 2 — Schema Drift Detection</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to compare an expected schema stored as a dictionary against the actual schema observed at runtime, producing a structured report that downstream alerting logic can act on.</p><ol class="wl-steps"><li>The function converts both schemas to sets of column names and uses set arithmetic to find added and removed columns in one line each.</li><li>It then iterates over columns present in both schemas and records any where the expected and actual types differ.</li><li>The severity field is set to 'critical' when columns are removed or types change, 'info' when columns are only added, and 'none' when schemas match exactly.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
 <pre>def detect_schema_drift(expected_schema, actual_schema):
@@ -253,28 +258,65 @@ print("\n=== Schema Drift Check ===")
 print(f"  Added columns   : {list(added) or 'none'}")
 print(f"  Removed columns : {list(removed) or 'none'}")
 print(f"  Type changes    : {type_changes or 'none'}")
-print(f"  Severity        : {severity}")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change injected_count to 8000 and observe how the Z-score and IQR anomaly verdicts shift.</li><li>Add a duplicate column name like 'order_id': 'STRING' to actual_schema and watch severity change.</li><li>Replace random.seed(42) with random.seed(99) to generate a different baseline and recheck thresholds.</li></ul></div></div>
+print(f"  Severity        : {severity}")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change injected_count to 8000 (both checks still fire), then to 9000 (neither fires), and find where each verdict flips.</li><li>Change 'order_id' to 'STRING' in actual_schema and watch a second type change appear in the report.</li><li>Replace random.seed(42) with random.seed(99) to generate a different baseline and recheck thresholds.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<p>Exercise 1 follows Example 1 on the Learn tab: the same Z-score check, plus the IQR formula from the first theory section. No table to hand? The solutions simulate the data.</p>
 <div class="card"><div class="card-title">Exercise 1: Volume Anomaly Detector</div>
 <p>1. Collect 30 days of row counts from a table (or simulate realistic data)</p>
 <p>2. Implement Z-score detection with threshold=3</p>
 <p>3. Inject an anomaly (set one day to 10% of normal) and verify detection</p>
 <p>4. Try IQR method: anomaly if value &lt; Q1-1.5*IQR or &gt; Q3+1.5*IQR</p>
 <p>5. Compare sensitivity of Z-score vs IQR — which catches more edge cases?</p>
+<div class="hint">Simulate the history with <code>np.random.default_rng(42).integers(9500, 10500, 30)</code>. Keep today out of the history when you compute the mean and standard deviation, as Example 1 does, or a huge anomaly will hide itself. For IQR, <code>np.percentile(history, [25, 75])</code> returns Q1 and Q3. To compare the two methods, test a value that is only slightly low, such as 9,300.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>import numpy as np
+
+# Step 1: simulate 30 days of row counts (about 10,000 a day)
+rng = np.random.default_rng(42)
+history = list(rng.integers(9500, 10500, 30))
+
+def zscore_check(history, today, threshold=3):
+    mean, std = np.mean(history), np.std(history)
+    z = (today - mean) / std if std &gt; 0 else 0
+    return round(float(z), 2), bool(abs(z) &gt; threshold)
+
+def iqr_check(history, today):
+    q1, q3 = np.percentile(history, [25, 75])
+    iqr = q3 - q1
+    lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    return (round(float(lower)), round(float(upper))), bool(today &lt; lower or today &gt; upper)
+
+# Steps 2 to 5: a normal day, a 10% day, and a borderline day
+for today in [10100, 1000, 9300]:
+    print(today, 'z-score:', zscore_check(history, today),
+          'IQR:', iqr_check(history, today))</pre></div><p><strong>Why:</strong> Both methods pass the normal day and catch the 10% day. The borderline day shows the difference: 9,300 has a Z-score of -2.85, just inside the limit of 3, yet it falls below the IQR lower bound of 9,369. On this evenly spread history IQR is the stricter test. With bell-shaped data the two usually agree more closely.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 2: Distribution Drift Detection</div>
 <p>1. Generate two samples: baseline (normal, mean=50) and current (mean=55)</p>
 <p>2. Run KS test and verify drift is detected (p &lt; 0.05)</p>
 <p>3. Gradually shift the mean (50→51→52...) and find the detection threshold</p>
 <p>4. Apply to a real column: compare this week vs last week distributions</p>
+<div class="hint"><code>rng.normal(loc=50, scale=10, size=1000)</code> draws 1,000 values around a mean of 50. Build the baseline once, then loop over the means 50 to 55, draw a new sample each time and pass both samples to <code>stats.ks_2samp</code>, as Example 1 does. Print the p-value for each step and look for the first one below 0.05.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>import numpy as np
+from scipy import stats
+
+rng = np.random.default_rng(42)
+
+# Step 1: baseline sample, normal with mean 50
+baseline = rng.normal(loc=50, scale=10, size=1000)
+
+# Steps 2 and 3: shift the mean one step at a time and test each sample
+for mean in [50, 51, 52, 53, 54, 55]:
+    current = rng.normal(loc=mean, scale=10, size=1000)
+    ks_stat, p_value = stats.ks_2samp(baseline, current)
+    print('mean', mean, 'ks', round(ks_stat, 3),
+          'p', round(p_value, 4), 'drift' if p_value &lt; 0.05 else 'no drift')</pre></div><p><strong>Why:</strong> With this seed the test reports no drift at mean 50 (p = 0.47) and drift from mean 51 upward. Your threshold will move if you change the seed or the sample size. Larger samples detect smaller shifts, and that is the reason a tiny, harmless shift on a huge table can still give p below 0.05. Check for a business explanation before you alert.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 3: Automated Drift Monitor</div>
 <p>1. Build a script that profiles key columns daily and stores the profile</p>
 <p>2. Compare today vs yesterday: volume, null rates, distinct counts, distributions</p>
 <p>3. Alert (print/log) when any metric exceeds its threshold</p>
 <p>4. Generate a daily drift report summarizing all checked tables</p>
+<div class="hint">Keep it small. A profile can be one dictionary per day: row count, null rate per column and distinct count per column. Save each day as a JSON file named by date (<a href="../phase-01_Python/day-08.html">Python, Day 8</a> covers JSON files). To compare, load the files for today and yesterday and reuse your Exercise 1 and 2 functions plus <code>detect_schema_drift</code> from Example 2. The report is one printed line per metric: name, yesterday, today, and OK or ALERT.</div>
 </div></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Assignment 1: Detection Methods Comparison (Mini)</div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><div class="card-title">Assignment 1: Detection Methods Comparison (Mini)</div>
 <p>Compare anomaly detection methods: Z-score, IQR, moving average, Prophet, isolation forest. For each: strengths, weaknesses, when to use, and sensitivity to seasonality.</p>
 </div><div class="card"><div class="card-title">Assignment 2: Multi-Metric Monitor (Medium)</div>
 <p>Build a monitoring class that tracks 5 metrics per table (volume, null rate, distinct count, mean, freshness). Store 30 days of history. Alert on anomalies using adaptive thresholds (mean + 3*std of rolling 14-day window).</p>
@@ -338,8 +380,8 @@ print(f"  Severity        : {severity}")</pre></div><p class="mt-8"><strong>Try 
 </div>
 </main>
 <script>window.FLASHCARD_DATA = [{"q": "Z-score anomaly?", "a": "Value > 3 std devs from mean"}, {"q": "IQR method?", "a": "Flag below Q1-1.5*IQR or above Q3+1.5*IQR"}, {"q": "Volume drift?", "a": "Unexpected row count changes vs history"}, {"q": "Schema drift?", "a": "Unannounced column/type/structure changes"}, {"q": "PSI?", "a": "Population Stability Index — >0.2 = significant"}, {"q": "Detect volume?", "a": "Compare today vs rolling avg ± threshold"}, {"q": "Distribution drift cause?", "a": "Upstream changes, new sources, population shifts"}, {"q": "Monitor schema?", "a": "Store baseline, compare each run, alert on diff"}];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-16';</script>
 </body></html>

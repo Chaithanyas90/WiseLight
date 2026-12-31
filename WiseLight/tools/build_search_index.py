@@ -4,7 +4,7 @@ Re-run after adding or editing lesson pages:
     python tools/build_search_index.py            (from the WiseLight folder)
 then bump SEARCH_INDEX_V in assets/js/app.js (and the app.js ?v= on pages) so browsers fetch the new index.
 
-Indexes every authored day page (curricula/<track>/phase-*/day-*.html): the page title and subtitle,
+Indexes every authored day page (curricula/**/phase-*/day-*.html and shared/modules/**/phase-*/day-*.html): the page title and subtitle,
 each lesson section (Concepts, Worked Code, ...) and each h2/h3/h4 heading, with a
 short snippet and a list of distinct keywords. Heading anchors use the same slug
 rule as assets/js/app.js (assignHeadingIds) so results deep-link to the heading.
@@ -112,7 +112,9 @@ def index_page(path):
 
 def main():
     pages = []
-    for path in sorted(glob.glob(os.path.join(ROOT, 'curricula', '*', 'phase-*', 'day-*.html'))):
+    found = (glob.glob(os.path.join(ROOT, 'curricula', '**', 'phase-*', 'day-*.html'), recursive=True)
+             + glob.glob(os.path.join(ROOT, 'shared', 'modules', '**', 'phase-*', 'day-*.html'), recursive=True))
+    for path in sorted(found):
         p = index_page(path)
         if p:
             pages.append(p)

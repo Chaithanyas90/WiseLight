@@ -4,10 +4,12 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Phase 15 Day 2 — Producers &amp; Message Publishing | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<title>Phase 17 Day 2 — Producers &amp; Message Publishing | CDE</title>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
 <link href="../../../assets/css/termrunner.css?v=2" rel="stylesheet"/>
+<script src="day-02.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -40,7 +42,7 @@
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every time a user places an order or triggers an event, your pipeline must reliably write that message to Kafka — choosing the right partition, confirming delivery, and avoiding duplicates even when the network hiccups.</p><p class="wl-bigidea"><strong>Big idea:</strong> A well-configured producer is the difference between a trustworthy pipeline and silent data loss.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every time a user places an order or triggers an event, your pipeline must reliably write that message to Kafka — choosing the right partition, confirming delivery, and avoiding duplicates even when the network hiccups.</p><p class="wl-bigidea"><strong>Big idea:</strong> A well-configured producer is the difference between a trustworthy pipeline and silent data loss.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Topics, partitions and offsets.</strong> You can say what each one is and create a topic from the command line (<a href="day-01.html">Day 1</a>).</li><li><strong>Replication and ISR.</strong> You know that each partition has a leader and in-sync replicas (<a href="day-01.html">Day 1</a>).</li><li><strong>Python dictionaries and JSON.</strong> You can build a dictionary and turn it into JSON text with <code>json.dumps</code> (<a href="../phase-01_Python/day-06.html">Python, Day 6</a> and <a href="../phase-01_Python/day-08.html">Day 8</a>).</li><li><strong>Installing a package.</strong> You can run <code>pip install</code> (<a href="../phase-01_Python/day-10.html">Python, Day 10</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">📤</span><div class="obj-text"><strong>Write a Python producer with confluent-kafka</strong>Knowing the Producer API lets you publish events from any Python service into Kafka.</div></div>
@@ -49,20 +51,25 @@
 <div class="obj-item"><span class="obj-icon">🛡️</span><div class="obj-text"><strong>Configure acks and idempotence for reliability</strong>These settings decide whether your pipeline can lose, duplicate, or guarantee every message.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you learned how a Kafka cluster stores events in topics, partitions and offsets, and how replication keeps them safe. Today you write to that cluster: you build a producer and choose its serializer, key, acks and batching settings.</p>
 <div class="section-block">
 <div class="section-heading">📤 How a Producer Sends a Message</div><p>Picture sending a parcel at the post office. You can't hand over a loose item. You pack it into a standard box first, and only then does the courier take it.</p><p>A Kafka producer works the same way. It's a client that writes messages to a topic, and it turns your data into bytes with a serializer before anything touches the network. As a data engineer, you choose that packing format, and the choice affects testing, development and production.</p><ol class="wl-steps"><li>Your application builds a message with an optional key and a value.</li><li>The serializer converts the key and value into raw bytes.</li><li>The producer sends those bytes over the network to the topic.</li></ol>
 <ul class="wl-points"><li><strong>Message structure:</strong> a message has two parts. The <strong>key</strong> is an optional label, such as a user ID. The <strong>value</strong> is the actual content, such as an order object.</li><li><strong>Serializer:</strong> this function turns a Python object into raw bytes. Kafka only stores bytes, so nothing gets in without it.</li><li><strong>String serializer:</strong> the plainest option, just text. It's the easiest choice for basic testing.</li><li><strong>JSON serializer:</strong> people can read it and it bends easily as your data changes. That makes it a good fit while you're developing.</li><li><strong>Avro serializer:</strong> a compact binary format, checked against a Schema Registry. Production teams prefer it because it catches schema mismatches early.</li></ul>
+<div class="wl-later"><strong>You will meet this later.</strong> A Schema Registry is a service that stores the agreed shape (schema) of your messages so producers and consumers can check against it. Day 5 teaches it. Today you only need to know that Avro, the binary format from the Lakehouse phase, is usually paired with one.</div>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Serializer</th><th>Format</th><th>Best For</th></tr><tr><td><code>String</code></td><td>Plain text</td><td>Testing, simple values</td></tr><tr><td><code>JSON</code></td><td>Human-readable</td><td>Development, flexible schemas</td></tr><tr><td><code>Avro</code></td><td>Compact binary + schema</td><td>Production, schema enforcement</td></tr></table></div>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Serialization is like packing a parcel: you put the item into a standard box before the courier takes it. The analogy stops working at the other end. Kafka's courier doesn't unpack anything, so the consumer needs its own deserializer to open the box.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">🔀 Partitioning: Routing Messages Consistently</div><p>Think of a supermarket with several checkout lanes. If a shopper always uses the same lane, their items are scanned in the order they put them down. Across lanes, there's no shared order.</p><p>Partitions behave like those lanes. After serialization, the producer picks which partition gets the message. Kafka only promises ordering inside a single partition, so this choice decides whether your events stay in order.</p><ol class="wl-steps"><li>The producer finishes serializing the message.</li><li>It checks whether the message has a key.</li><li>It picks a partition: by key, by spreading messages around, or by your custom rule.</li></ol>
-<ul class="wl-points"><li><strong>Key-based (default):</strong> Kafka calculates <code>hash(key) % num_partitions</code>. The same key therefore always goes to the same partition, and its events stay in order.</li><li><strong>Round-robin:</strong> with no key, messages are dealt out evenly like cards. Throughput is great, but you lose ordering.</li><li><strong>Custom partitioner:</strong> you write the routing rule yourself. For example, you could send all EU orders to partition 0 for compliance.</li><li><strong>Hot partition:</strong> a key with few distinct values, such as a country code, can pile 80 % of the traffic onto one partition. That partition becomes a bottleneck.</li></ul>
+<ul class="wl-points"><li><strong>Key-based (default):</strong> Kafka calculates <code>hash(key) % num_partitions</code>. The same key therefore always goes to the same partition, and its events stay in order.</li><li><strong>Round-robin:</strong> with no key, messages are dealt out evenly like cards. Throughput is great, but you lose ordering.</li><li><strong>Custom partitioner:</strong> you write the routing rule yourself. For example, you could send all EU orders to partition 0 for compliance.</li></ul>
+<div class="advanced" data-label="Go deeper: the three partitioning strategies side by side (optional)">
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Strategy</th><th>Key Required</th><th>Ordering Guaranteed</th><th>Example Use Case</th></tr><tr><td>Key-based</td><td>Yes</td><td>Yes, per key</td><td>All events for <code>user-123</code> in order</td></tr><tr><td>Round-robin</td><td>No</td><td>No</td><td>High-throughput logging</td></tr><tr><td>Custom partitioner</td><td>Optional</td><td>Depends on logic</td><td>EU orders to partition 0</td></tr></table></div>
-<div class="callout warn"><span class="callout-icon">⚠️</span><div>Be careful with a key that has few distinct values, like a country code. If 80 % of your users live in one country, one partition takes 80 % of the traffic. It turns into a bottleneck while the others sit mostly idle.</div></div>
+</div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div><strong>Hot partition:</strong> be careful with a key that has few distinct values, like a country code. If 80 % of your users live in one country, one partition takes 80 % of the traffic. It turns into a bottleneck, called a hot partition, while the others sit mostly idle.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">✅ Acknowledgments: Choosing Durability Level</div><p>When you post a letter, you can just drop it in the box and walk away. Or you can pay for tracked delivery with a signature. Safer costs a bit more time.</p><p>The <code>acks</code> setting is that choice for Kafka. It says how many brokers must confirm a write before the producer treats it as successful. For a data engineer, it's the dial between speed and not losing data.</p>
+<p>A note on spelling: the short syntax boxes on this page use the <code>kafka-python</code> library, which writes settings with underscores (<code>linger_ms</code>). The full examples on the Code tab use <code>confluent-kafka</code>, which writes the same settings with dots (<code>linger.ms</code>). The settings mean the same thing in both.</p>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>producer = KafkaProducer(
     bootstrap_servers='broker:9092',
     acks='all',                  # wait for all in-sync replicas
@@ -73,16 +80,16 @@
 <div class="callout warn"><span class="callout-icon">⚠️</span><div><code>acks=all</code> on its own isn't enough. If <code>min.insync.replicas</code> stays at its default of 1, the guarantee shrinks to the same level as <code>acks=1</code>.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🔁 Idempotence: Preventing Duplicate Messages</div><p>Imagine you press the lift button, nothing seems to happen, so you press it again. Now the lift may think two people called it. Producers can do the same thing with retries.</p><p>Idempotence stops that. With it enabled, each message is stored exactly once, even if the producer retries after a network error.</p><ol class="wl-steps"><li>The producer sends a message and hits a network error.</li><li>It retries, even though the broker may already have written the first copy.</li><li>The broker compares the sequence number with the ones it has already seen.</li><li>If it's a repeat, the broker quietly drops it.</li></ol>
+<div class="section-heading">🔁 Idempotence: Preventing Duplicate Messages</div><p>Imagine you press the lift button, nothing seems to happen, so you press it again. Now the lift may think two people called it. Producers can do the same thing with retries.</p><p>Idempotence stops that. With it enabled, each message is stored exactly once, even if the producer retries after a network error.</p><ol class="wl-steps"><li>With idempotence on, every message carries a sequence number. The broker keeps track of these for each producer.</li><li>The producer sends a message and hits a network error.</li><li>It retries, even though the broker may already have saved the first copy. Without idempotence you would end up with a duplicate.</li><li>The broker compares the sequence number with the ones it has already seen.</li><li>If it's a repeat, the broker silently discards it.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>producer = KafkaProducer(
     bootstrap_servers='broker:9092',
     enable_idempotence=True,     # assigns sequence numbers to deduplicate retries
 )</pre></div>
-<ul class="wl-points"><li><strong>The problem:</strong> after a network error the producer tries again. The broker may have already saved the first copy, so you end up with a duplicate.</li><li><strong>Sequence number:</strong> with idempotence on, every message carries a sequence number. The broker keeps track of these for each producer.</li><li><strong>Deduplication:</strong> a retry that arrives with a sequence number the broker has already seen is silently discarded.</li><li><strong>Result:</strong> you get exactly-once delivery per partition. Each message is stored once, however many retries happen.</li><li><strong>Auto-configuration:</strong> turning idempotence on sets <code>acks=all</code> and a high <code>retries</code> value for you. You don't need to configure them separately.</li></ul>
+<ul class="wl-points"><li><strong>Result:</strong> you get exactly-once delivery per partition. Each message is stored once, however many retries happen.</li></ul>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>Setting <code>enable.idempotence=True</code> already switches on <code>acks=all</code> and a high <code>retries</code> value. You don't have to set those two yourself.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">⚡ Batching and Compression for Throughput</div><p>Would you drive to the shop once per item on your list? No, you'd fill a basket and make one trip. Producers think the same way.</p><p>A Kafka producer collects messages in an in-memory record accumulator. It then sends them together as a batch, which means fewer network calls. A few settings let you tune how big the basket gets and how long you wait to fill it.</p><ol class="wl-steps"><li>Your application hands messages to the producer.</li><li>The producer stores them in the record accumulator.</li><li>It waits until the batch is full or the wait time is up.</li><li>If you've configured compression, it compresses the batch, then sends it in a single call.</li><li>Before your application exits, you call <code>producer.flush()</code> to send whatever is left.</li></ol>
+<div class="section-heading">⚡ Batching and Compression for Throughput</div><p>Would you drive to the shop once per item on your list? No, you'd fill a basket and make one trip. Producers think the same way.</p><p>A Kafka producer collects messages in an in-memory record accumulator. It then sends them together as a batch, which means fewer network calls. A few settings let you tune how big the basket gets and how long you wait to fill it.</p><ol class="wl-steps"><li>Your application hands messages to the producer.</li><li>The producer stores them in the record accumulator.</li><li>It waits until the batch is full or the wait time is up.</li><li>If you've configured compression, it compresses the batch, then sends it in a single call.</li><li>Before your application exits, you call <code>producer.flush()</code>. It empties the buffer and sends whatever is left.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>producer = KafkaProducer(
     bootstrap_servers='broker:9092',
     batch_size=16384,            # max batch size in bytes (default 16 KB)
@@ -91,7 +98,7 @@
 )
 
 producer.flush()                # drain buffered messages before exit</pre></div>
-<ul class="wl-points"><li><strong>batch.size:</strong> the maximum size of one batch, in bytes. The default is 16 KB. Larger batches mean fewer network calls.</li><li><strong>linger.ms:</strong> how many milliseconds the producer waits for more messages before sending. The default is 0. Setting 5–50 ms fills batches better, at the cost of a little extra latency.</li><li><strong>Compression options:</strong> <code>snappy</code> is fast with a moderate ratio. <code>lz4</code> is the fastest. <code>zstd</code> gives the best compression ratio but uses slightly more CPU.</li><li><strong>Compression benefit:</strong> when you enable compression, it reduces network bandwidth and broker storage.</li><li><strong>producer.flush():</strong> this call empties the buffer of any remaining messages. Make it before your application exits.</li></ul>
+<ul class="wl-points"><li><strong>batch.size:</strong> the maximum size of one batch, in bytes. The default is 16 KB. Larger batches mean fewer network calls.</li><li><strong>linger.ms:</strong> how many milliseconds the producer waits for more messages before sending. The default is 0. Setting 5–50 ms fills batches better, at the cost of a little extra latency.</li><li><strong>Compression options:</strong> <code>snappy</code> is fast with a moderate ratio. <code>lz4</code> is the fastest. <code>zstd</code> gives the best compression ratio but uses slightly more CPU.</li><li><strong>Compression benefit:</strong> when you enable compression, it reduces network bandwidth and broker storage.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Codec</th><th>Speed</th><th>Compression Ratio</th><th>CPU Cost</th></tr><tr><td><code>lz4</code></td><td>Fastest</td><td>Moderate</td><td>Lowest</td></tr><tr><td><code>snappy</code></td><td>Fast</td><td>Moderate</td><td>Low</td></tr><tr><td><code>zstd</code></td><td>Moderate</td><td>Best</td><td>Slightly higher</td></tr></table></div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Always call <code>producer.flush()</code> before your application exits. Any messages still waiting in the record accumulator will be lost without it.</div></div>
 </div>
@@ -288,12 +295,36 @@ kafka-console-consumer --bootstrap-server localhost:9092 --topic orders --from-b
 <p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Read one partition only with <code>--partition 0 --offset earliest</code>.</li><li>Send a line without the separator while <code>parse.key=true</code> is set: the producer fails.</li><li>Produce to a topic that does not exist: the cluster auto-creates it with one partition and warns you.</li></ul>
 </div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<p>Exercise 1 follows Example 1 on the Code tab closely: same configuration, same callback, a longer loop. Exercises 1 and 3 need Python and a running broker (the Docker Compose file from Day 1). Exercise 2 can be done entirely in the Kafka sandbox on the Code tab.</p>
 <div class="card"><div class="card-title">Exercise 1: Basic Producer</div>
 <p>1. Install: <code>pip install confluent-kafka</code></p>
 <p>2. Write a producer that sends 100 JSON messages to topic <code>test-events</code></p>
 <p>3. Use sequential keys (event-001, event-002...) and observe partition distribution</p>
 <p>4. Add a delivery callback that prints partition + offset for each message</p>
 <p>5. Verify with <code>kafka-console-consumer --from-beginning</code></p>
+<div class="hint">Start from Example 1 and replace the three-item list with a <code>for i in range(1, 101)</code> loop. Build the key with <code>f"event-{i:03d}"</code>, which gives <code>event-001</code>, <code>event-002</code> and so on. Keep <code>producer.flush()</code> at the end.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>from confluent_kafka import Producer
+import json
+
+producer = Producer({'bootstrap.servers': 'localhost:9092'})
+
+def on_delivery(err, msg):
+    if err:
+        print(f"FAILED: {err}")
+    else:
+        print(f"key={msg.key().decode()} partition={msg.partition()} offset={msg.offset()}")
+
+for i in range(1, 101):
+    key = f"event-{i:03d}"
+    event = {'event_id': key, 'seq': i}
+    producer.produce(
+        topic='test-events',
+        key=key,
+        value=json.dumps(event),
+        callback=on_delivery,
+    )
+
+producer.flush(timeout=10)</pre></div><p><strong>Why:</strong> every key is different, so <code>hash(key) % num_partitions</code> spreads the 100 messages across all partitions. The callback only runs when the broker has answered, and <code>flush()</code> waits for those answers before the script exits. To verify, run <code>kafka-console-consumer --bootstrap-server localhost:9092 --topic test-events --from-beginning</code>.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 2: Key-Based Partitioning</div>
 <p>1. Create a topic with 4 partitions</p>
@@ -301,14 +332,25 @@ kafka-console-consumer --bootstrap-server localhost:9092 --topic orders --from-b
 <p>3. Observe: messages with the same key always land in the same partition</p>
 <p>4. Verify ordering within a partition is maintained</p>
 <p>5. Send messages without keys — observe round-robin distribution</p>
+<div class="hint">This is the "Run it for real" block with a different topic and keys. Use <code>--property parse.key=true --property key.separator=:</code> on the producer and <code>--property print.partition=true</code> on the consumer. The solution sends 8 keyed lines to keep it short. Repeat the pattern until you have 20.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · bash</span><button class="code-copy">📋 Copy</button></div><pre>kafka-topics --create --bootstrap-server localhost:9092 --topic key-demo --partitions 4 --replication-factor 1
+
+# keyed messages: key and value are separated by a colon
+printf 'user-A:1\nuser-B:1\nuser-C:1\nuser-D:1\nuser-A:2\nuser-B:2\nuser-C:2\nuser-D:2\n' | kafka-console-producer --bootstrap-server localhost:9092 --topic key-demo --property parse.key=true --property key.separator=:
+
+# messages without a key
+printf 'no-key-1\nno-key-2\nno-key-3\nno-key-4\n' | kafka-console-producer --bootstrap-server localhost:9092 --topic key-demo
+
+kafka-console-consumer --bootstrap-server localhost:9092 --topic key-demo --from-beginning --property print.partition=true --property print.offset=true --property print.key=true</pre></div><p><strong>Why:</strong> in the output every <code>user-A</code> line shows the same partition number, and its values appear in the order you sent them (1 before 2). The lines with a <code>null</code> key are spread over the partitions instead. With only 4 keys and 4 partitions, two keys may share a partition. That is normal for hashing.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 3: Producer Tuning</div>
 <p>1. Set <code>linger.ms=0</code> and send 1000 messages — note the time taken</p>
 <p>2. Change to <code>linger.ms=50</code> and resend — compare throughput</p>
 <p>3. Test with <code>acks=0</code> vs <code>acks=all</code> — measure latency difference</p>
 <p>4. Enable <code>compression.type=snappy</code> and compare message sizes on broker</p>
+<div class="hint">Measure with <code>start = time.time()</code> before the loop and <code>time.time() - start</code> after <code>producer.flush()</code>. Change one setting at a time in the config dictionary from Example 1 so you know what caused the difference. Compression shows best with long, repetitive JSON values. If you cannot see sizes on the broker, compare the run times instead.</div>
 </div></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Assignment 1: Acks Deep Dive (Mini)</div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><div class="card-title">Assignment 1: Acks Deep Dive (Mini)</div>
 <p>Document the trade-offs between acks=0, acks=1, and acks=all. For each: latency impact, durability guarantee, data loss risk, and ideal use case (logging vs. financial transactions).</p>
 </div><div class="card"><div class="card-title">Assignment 2: High-Throughput Producer (Medium)</div>
 <p>Build a producer that can sustain 10K msg/sec. Tune: batch.size, linger.ms, buffer.memory, compression.type. Benchmark with different configurations and document results in a table.</p>
@@ -334,15 +376,15 @@ kafka-console-consumer --bootstrap-server localhost:9092 --topic orders --from-b
 <div class="answer-item"><div class="answer-q">Q5: Which compression codec offers best compression ratio?</div><div class="answer-correct">✅ D) zstd</div><div class="answer-explain">zstd offers the best compression ratio among the listed codecs, reducing broker storage and network usage the most. snappy and lz4 are faster to compress and decompress but produce larger compressed output, making them better choices when CPU is the bottleneck.</div></div>
 </div>
 <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Production application?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failures?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance and mitigation strategies.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What does a Kafka producer do between your <code>produce()</code> call and the broker?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>It serializes the key and value into bytes, picks a partition (by <code>hash(key) % num_partitions</code>, or by spreading messages when there is no key), and places the message in an in-memory batch. A background thread sends the batch when it is full or when <code>linger.ms</code> has passed, then the delivery callback reports success or failure.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Which producer settings would you use for a payments topic, and why?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>I would set <code>acks=all</code> and <code>enable.idempotence=True</code>, and make sure the topic has replication factor 3 with <code>min.insync.replicas=2</code>. <code>acks=all</code> waits for every in-sync replica, <code>min.insync.replicas=2</code> stops that guarantee from shrinking to one broker, and idempotence removes duplicates caused by retries. I would key by account or order ID so events for one entity stay in order, and always call <code>flush()</code> before exit.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>One partition of your topic receives most of the traffic. How do you find the cause and fix it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>That is a <strong>hot partition</strong>, almost always caused by a key with few distinct values or one dominant value, such as a country code. I would check the key distribution in a sample of messages. The fix is a key with more distinct values that still groups what must stay ordered, such as <code>user_id</code>, or a custom partitioner. Adding partitions alone does not help, because one key still maps to one partition.</p></div></div>
 </div>
 <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
 <div class="card mb-12"><div class="card-title">🚫 Not Calling flush() or poll()</div><p>Messages sit in the producer buffer until flushed. If the application exits without calling <code>producer.flush()</code>, buffered messages are lost. Always flush before shutdown.</p></div>
 <div class="card mb-12"><div class="card-title">🚫 Ignoring Delivery Callbacks</div><p>Without a callback, you never know if messages failed silently. Always register a delivery report callback and handle errors — log them, retry, or route to a dead letter topic.</p></div>
 <div class="card mb-12"><div class="card-title">🚫 Poor Key Selection</div><p>Using a high-cardinality key (UUID) distributes evenly but loses ordering. Using a low-cardinality key (country code) creates hot partitions. Choose keys that balance both (user_id, device_id).</p></div>
-<details class="wl-more"><summary>2 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Oversized Messages</div><p>Default max message size is 1MB. Sending larger messages causes silent drops. For big payloads, store in S3/HDFS and send a reference (URI) as the Kafka message instead.</p></div><div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>Third common error.</p></div></details>
+<details class="wl-more"><summary>2 more pitfalls</summary><div class="card mb-12"><div class="card-title">🚫 Oversized Messages</div><p>Default max message size is 1MB. Sending larger messages causes silent drops. For big payloads, store in S3/HDFS and send a reference (URI) as the Kafka message instead.</p></div><div class="card mb-12"><div class="card-title">🚫 Setting acks=all and Stopping There</div><p>If <code>min.insync.replicas</code> is left at its default of 1, <code>acks=all</code> can be satisfied by the leader alone, which is no safer than <code>acks=1</code>. Set <code>min.insync.replicas=2</code> on the topic or broker as well.</p></div></details>
 </div>
 <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
 <li class="obj-item">Producers serialize messages (key + value) and send them to specific topic partitions</li>
@@ -371,8 +413,8 @@ kafka-console-consumer --bootstrap-server localhost:9092 --topic orders --from-b
 <script>
 window.FLASHCARD_DATA = [{"q": "Producer basic flow?", "a": "Create Producer config → produce(topic, key, value) → flush() to ensure delivery"}, {"q": "3 acks levels?", "a": "0=fire-and-forget, 1=leader ack, all=all ISR ack (safest)"}, {"q": "How is partition chosen?", "a": "hash(key) % partitions if key present; round-robin if null key"}, {"q": "What is idempotence?", "a": "Producer assigns sequence numbers so broker deduplicates retries — no duplicate messages"}, {"q": "What does batch.size control?", "a": "Maximum bytes accumulated before sending a batch to the broker"}, {"q": "What does linger.ms do?", "a": "Adds artificial delay to accumulate more messages per batch (improves throughput)"}, {"q": "Best practice for production?", "a": "acks=all, enable.idempotence=true, min.insync.replicas=2, compression=lz4/zstd"}, {"q": "What is a delivery callback?", "a": "Function called when broker acknowledges (or fails) a message — for error handling"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script src="../../../assets/js/termrunner.js?v=2"></script>
 <script src="../../../assets/vendor/js-yaml-4.min.js"></script>

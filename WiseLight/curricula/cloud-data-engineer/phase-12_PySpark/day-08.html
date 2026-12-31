@@ -5,8 +5,10 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
 <title>Phase 12 Day 8 — UDFs, Higher-Order Functions &amp; Complex Types | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-08.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -39,7 +41,7 @@
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline receives product orders where each row contains an array of item tags, a nested address struct, and a custom scoring formula that no built-in function covers. You need to process all of it efficiently without grinding your cluster to a halt.</p><p class="wl-bigidea"><strong>Big idea:</strong> Choose the right function type — built-in, pandas UDF, or Python UDF — and handle complex column types cleanly.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline receives product orders where each row contains an array of item tags, a nested address struct, and a custom scoring formula that no built-in function covers. You need to process all of it efficiently without grinding your cluster to a halt.</p><p class="wl-bigidea"><strong>Big idea:</strong> Choose the right function type — built-in, pandas UDF, or Python UDF — and handle complex column types cleanly.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>The Py4J cost.</strong> You know why work that leaves the JVM is slow (<a href="day-01.html">Day 1</a>).</li><li><strong>Python functions and lambdas.</strong> (<a href="../phase-01_Python/day-05.html">Python, Day 5</a> and <a href="../phase-01_Python/day-12.html">Day 12</a>).</li><li><strong>Struct, array and map types.</strong> You have defined them in a schema (<a href="day-02.html">Day 2</a>).</li><li><strong>pandas Series.</strong> A pandas UDF receives one (<a href="../phase-06_Python_Libraries/day-02.html">Python Libraries, Day 2</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🐍</span><div class="obj-text"><strong>Write Python UDFs and understand their cost</strong>Knowing the serialization overhead helps you decide when a UDF is worth the performance trade-off.</div></div>
@@ -48,6 +50,7 @@
 <div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Access and modify nested StructType fields</strong>Structs model nested JSON objects; dot notation and getField let you reach inside them without flattening the whole schema.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you used window functions to compute across neighbouring rows. Today you handle what built-in column functions seem not to cover: your own Python functions (UDFs), and columns that hold arrays, maps and structs.</p>
 <div class="section-block">
 <div class="section-heading">🐍 Python UDFs: Flexible but Slow</div><p>Imagine you run a kitchen and a recipe needs a tiny trick the kitchen tools can't do. So you carry each ingredient to a friend next door, they do the trick by hand, and they carry it back. It works, but it is a lot of walking.</p><p>That is a Python UDF (User-Defined Function). It lets you run your own Python logic as a column transformation inside a Spark DataFrame. A data engineer cares because it is flexible, but it is the slow path, so you reach for it carefully.</p>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import udf
@@ -75,8 +78,9 @@ import pandas as pd
 @pandas_udf(StringType())          # receives a pandas Series
 def upper_udf(s: pd.Series) -&gt; pd.Series:
     return s.str.upper()           # vectorized operation on whole batch</pre></div>
-<ul class="wl-points"><li><strong>Apache Arrow:</strong> data moves between the JVM and Python in large columnar batches with almost no copying overhead, and Arrow is what makes that possible.</li><li><strong>Speed gain:</strong> expect pandas UDFs to run roughly 10–100x faster than standard Python UDFs.</li><li><strong>No row-by-row pickling:</strong> Spark gathers a batch into an Arrow buffer and hands it to Python as a Series in one step, so there is no per-row packing and unpacking.</li><li><strong>Four subtypes exist:</strong> <code>Series → Series</code> is the map style, <code>Series → scalar</code> is for aggregates, <code>Iterator[Series] → Iterator[Series]</code> works on an iterator of batches (handy for stateful logic or model inference), and <code>Iterator[Tuple[...]] → Iterator[Series]</code> fits batch inference.</li></ul>
-<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Subtype</th><th>Input</th><th>Output</th><th>Typical use</th></tr><tr><td><code>Series → Series</code></td><td>one Series per column</td><td>Series same length</td><td>element-wise transformation</td></tr><tr><td><code>Series → scalar</code></td><td>one Series per column</td><td>single scalar value</td><td>custom aggregation</td></tr><tr><td><code>Iterator[Series] → Iterator[Series]</code></td><td>iterator of Series batches</td><td>iterator of Series batches</td><td>stateful logic, model inference</td></tr></table></div>
+<ul class="wl-points"><li><strong>Apache Arrow:</strong> data moves between the JVM and Python in large columnar batches with almost no copying overhead, and Arrow is what makes that possible.</li><li><strong>Speed gain:</strong> expect pandas UDFs to run roughly 10–100x faster than standard Python UDFs.</li><li><strong>No row-by-row pickling:</strong> Spark gathers a batch into an Arrow buffer and hands it to Python as a Series in one step, so there is no per-row packing and unpacking.</li></ul>
+<div class="advanced" data-label="Go deeper: the four kinds of pandas UDF (optional)"><ul class="wl-points"><li><strong>Four subtypes exist:</strong> <code>Series → Series</code> is the map style, <code>Series → scalar</code> is for aggregates, <code>Iterator[Series] → Iterator[Series]</code> works on an iterator of batches (handy for stateful logic or model inference), and <code>Iterator[Tuple[...]] → Iterator[Series]</code> fits batch inference.</li></ul>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Subtype</th><th>Input</th><th>Output</th><th>Typical use</th></tr><tr><td><code>Series → Series</code></td><td>one Series per column</td><td>Series same length</td><td>element-wise transformation</td></tr><tr><td><code>Series → scalar</code></td><td>one Series per column</td><td>single scalar value</td><td>custom aggregation</td></tr><tr><td><code>Iterator[Series] → Iterator[Series]</code></td><td>iterator of Series batches</td><td>iterator of Series batches</td><td>stateful logic, model inference</td></tr></table></div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">📦 Working with ArrayType Columns</div><p>Think of an order receipt with a list of product tags written in one box. That is an ArrayType column: a whole list of values living inside a single cell.</p><p>Data engineers meet these all the time. You need to flatten them, rebuild them, or tweak every item, and Spark gives you tools for each job.</p>
@@ -311,12 +315,75 @@ for r in rows:
 
 conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set <code>ROWS</code> to 100000: all three timings grow, and row-by-row stays several times slower than built-in (exact ms depend on your machine).</li><li>Add <code>(5, json.dumps(["sql", "spark", "sql"]))</code> to <code>orders</code> and use <code>sorted(set(...))</code> in the transform: order 5 prints <code>['SPARK', 'SQL']</code> with the duplicate removed.</li><li>Before the <code>SELECT id, tags</code> line add <code>conn.create_function("row_udf", 1, row_udf)</code> and <code>print(conn.execute("SELECT row_udf('alice smith') AS titled").fetchall())</code>: SQL calls your Python function and prints <code>[('Alice Smith',)]</code>.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
-<div class="card mb-12"><div class="card-title">Exercise 1: UDF Performance Test</div><p>Write the same string transformation (reverse + uppercase) as: built-in functions, pandas UDF, and Python UDF. Time each on 1M rows. Document the speed ratios.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 2: Explode and Reassemble</div><p>Start with a DataFrame where each row has a comma-separated tags column. Explode into individual rows, filter out certain tags, then collect_list back into arrays per ID. Verify roundtrip integrity.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 3: Nested Struct Manipulation</div><p>Create a DataFrame with nested structs (address with street, city, zip). Extract individual fields, modify them, and reassemble into a new struct using struct() function.</p></div>
+<p>Exercise 1 follows Example 1 on the Code tab closely. Pandas UDFs need two extra packages: <code>pip install pandas pyarrow</code>. Try each exercise for a few minutes before you open a hint.</p>
+<div class="card mb-12"><div class="card-title">Exercise 1: UDF Performance Test</div><p>Write the same string transformation (reverse + uppercase) as: built-in functions, pandas UDF, and Python UDF. Time each on 1M rows. Document the speed ratios.</p>
+<div class="hint">Write the three versions from Example 1 with a new body. Built-in: <code>upper(reverse(col("name")))</code>. Python UDF: return <code>s[::-1].upper()</code> after a <code>None</code> check. Pandas UDF: <code>s.str[::-1].str.upper()</code>. Do not time with <code>.count()</code>, because Spark can skip computing a column the count does not need. Write to the <code>noop</code> format instead, which runs the whole query and saves nothing.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>import time
+import pandas as pd
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import udf, pandas_udf, col, upper, reverse, concat, lit
+from pyspark.sql.types import StringType
+
+spark = SparkSession.builder.appName("UDFSpeedTest").getOrCreate()
+
+# 1 million rows with a text column: "user_0", "user_1", ...
+df = spark.range(1000000).withColumn("name", concat(lit("user_"), col("id").cast("string")))
+
+# Python UDF: one row at a time
+@udf(returnType=StringType())
+def rev_upper(s):
+    if s is None:
+        return None
+    return s[::-1].upper()
+
+# Pandas UDF: a whole batch at a time
+@pandas_udf(StringType())
+def rev_upper_pandas(s: pd.Series) -&gt; pd.Series:
+    return s.str[::-1].str.upper()
+
+tests = {
+    "built-in":   upper(reverse(col("name"))),
+    "pandas UDF": rev_upper_pandas(col("name")),
+    "python UDF": rev_upper(col("name")),
+}
+
+for label, expression in tests.items():
+    start = time.time()
+    # the "noop" format runs the whole query but writes nothing
+    df.select(expression.alias("out")).write.format("noop").mode("overwrite").save()
+    print(f"{label}: {time.time() - start:.2f}s")</pre></div><p><strong>Why:</strong> All three give the same values, but they travel different roads. The built-in version never leaves the JVM. The pandas UDF moves data to Python in large Arrow batches. The Python UDF pickles every one of the million rows on the way out and again on the way back, so it is the slowest. Your exact ratios depend on your machine; the order should be built-in, then pandas UDF, then Python UDF.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Explode and Reassemble</div><p>Start with a DataFrame where each row has a comma-separated tags column. Explode into individual rows, filter out certain tags, then collect_list back into arrays per ID. Verify roundtrip integrity.</p>
+<div class="hint">Follow Example 2. Turn the string into an array with <code>split(col("tags_str"), ",")</code>, then <code>explode()</code> it into rows. Filter the tag column like any other column. Rebuild with <code>groupBy("id").agg(collect_list("tag"))</code>. For the round trip check, skip the filter and compare array sizes with <code>size()</code>.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+from pyspark.sql.functions import col, split, explode, collect_list, size
+
+spark = SparkSession.builder.appName("ExplodeReassemble").getOrCreate()
+
+data = [(1, "python,spark,sql"), (2, "java,scala"), (3, "python,java,go")]
+df = spark.createDataFrame(data, ["id", "tags_str"])
+
+# 1. Split the string into an array, then one row per tag
+tags = df.withColumn("tags", split(col("tags_str"), ","))
+exploded = tags.select("id", explode("tags").alias("tag"))
+exploded.show()
+
+# 2. Filter out the tags you do not want
+kept = exploded.filter(col("tag") != "java")
+
+# 3. Collect the remaining tags back into one array per id
+reassembled = kept.groupBy("id").agg(collect_list("tag").alias("tags"))
+reassembled.orderBy("id").show(truncate=False)
+
+# 4. Round trip check: with no filter, every id gets all its tags back
+roundtrip = exploded.groupBy("id").agg(collect_list("tag").alias("tags_back"))
+check = tags.join(roundtrip, "id").select(
+    "id", (size("tags") == size("tags_back")).alias("same_size"))
+check.orderBy("id").show()</pre></div><p><strong>Why:</strong> <code>explode</code> turns 3 rows into 8, one per tag. After the filter, <code>collect_list</code> rebuilds one array per id without <code>java</code>. The check shows <code>same_size = true</code> for every id, so nothing was lost. <code>collect_list</code> does not promise the original element order, which is why the check compares sizes and not the arrays themselves.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Nested Struct Manipulation</div><p>Create a DataFrame with nested structs (address with street, city, zip). Extract individual fields, modify them, and reassemble into a new struct using struct() function.</p>
+<div class="hint">Define <code>address</code> as a nested <code>StructType</code> in the schema, as you did on Day 2, and pass it as a nested tuple. Read a field with <code>col("address.city")</code>. Rebuild with <code>struct(col("address.street").alias("street"), upper(col("address.city")).alias("city"), col("address.zip").alias("zip")).alias("address")</code>. A struct cannot be edited in place, so you always build a new one.</div></div>
 <details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Higher-Order Array Functions</div><p>Using transform(), filter(), and aggregate() on array columns: double all values, keep only positives, and compute the sum. Compare with explode+groupBy approach in terms of readability and performance.</p></div></details>
 </div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: UDF Library</div><p>Build a reusable UDF library for data engineering: email_domain_extractor, phone_formatter, address_standardizer, date_parser (handles multiple formats). Implement each as both Python UDF and pandas UDF.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: JSON Flattening Pipeline</div><p>Given deeply nested JSON (3+ levels), write a PySpark pipeline that fully flattens it: explode arrays, extract struct fields, handle nullable nested paths. Produce a flat table suitable for analytics.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: When to UDF vs Built-in Decision Tree</div><p>Create a decision flowchart: given a transformation requirement, guide the engineer through: (1) can built-in functions do it? (2) can SQL expression do it? (3) use pandas UDF, (4) last resort: Python UDF. Include 5 real examples.</p></div></details>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: UDF Library</div><p>Build a reusable UDF library for data engineering: email_domain_extractor, phone_formatter, address_standardizer, date_parser (handles multiple formats). Implement each as both Python UDF and pandas UDF.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: JSON Flattening Pipeline</div><p>Given deeply nested JSON (3+ levels), write a PySpark pipeline that fully flattens it: explode arrays, extract struct fields, handle nullable nested paths. Produce a flat table suitable for analytics.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: When to UDF vs Built-in Decision Tree</div><p>Create a decision flowchart: given a transformation requirement, guide the engineer through: (1) can built-in functions do it? (2) can SQL expression do it? (3) use pandas UDF, (4) last resort: Python UDF. Include 5 real examples.</p></div></details>
 </div></div>
 <div class="tab-pane" id="quiz">
 <div class="section-heading"><span class="icon">📊</span>Quiz</div>
@@ -336,6 +403,7 @@ conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class=
 <div class="answer-item"><div class="answer-q">Q5: What does transform() do on an array?</div><div class="answer-correct">✅ B) Applies a function to each element (higher-order)</div><div class="answer-explain">transform() is a higher-order function that applies a lambda to each element of an array column without exploding. It's more efficient than explode+map+collect_list because it avoids the shuffle required to re-group rows. Available in Spark 3.x and later.</div></div>
 </div>
 <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>When would you choose a Python UDF over a built-in PySpark function?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>You should use a Python UDF <strong>only when no built-in function can handle your logic</strong> — for example, calling an external library or applying a complex business rule. Built-in functions in <code>pyspark.sql.functions</code> run entirely inside the JVM with no Python serialization cost, so they are always faster. Always check the 300+ built-in functions first before writing a UDF.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Explain the performance difference between a standard Python UDF and a pandas UDF, and describe how Apache Arrow is involved.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A standard Python UDF serializes (pickles) data <strong>one row at a time</strong> between the JVM and a Python process, making it 5–15% as fast as built-in functions. A <strong>pandas UDF</strong> uses Apache Arrow — a columnar in-memory format — to transfer an entire batch of rows to Python as a <code>pd.Series</code> in one operation, then returns the result batch the same way. This eliminates per-row pickling and makes pandas UDFs roughly <strong>10–100x faster</strong> than standard Python UDFs for the same logic.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A pipeline explodes a tags array column, filters certain tags, then uses collect_list to reassemble arrays per order ID. A colleague suggests replacing this with transform() and filter(). What are the trade-offs?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>The <strong>explode → filter → collect_list</strong> approach requires a shuffle (the groupBy for collect_list), which is expensive at scale and changes row count mid-pipeline. Using <strong>higher-order functions</strong> <code>transform()</code> and <code>filter()</code> (Spark 3.x) operates directly on the array column without exploding, so no shuffle is needed and the row count stays the same — making it faster and simpler for per-element logic. However, if you need to <strong>join against an external table</strong> on individual tag values, the explode approach is still necessary because higher-order functions cannot reference other DataFrame columns inside their lambdas.</p></div></div></div>
@@ -372,8 +440,8 @@ conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class=
 <script>
 window.FLASHCARD_DATA = [{"q": "How to create a Python UDF?", "a": "@udf(returnType=StringType()) decorator on a Python function"}, {"q": "Why are pandas UDFs faster?", "a": "They process data in vectorized batches (pandas Series) instead of row-by-row serialization"}, {"q": "What does explode() do?", "a": "Converts an array/map column into multiple rows — one per element"}, {"q": "How to access a map value?", "a": "col('map_col')['key'] or col('map_col').getItem('key')"}, {"q": "What does transform() do?", "a": "Higher-order function that applies a lambda to each array element"}, {"q": "When should you avoid UDFs?", "a": "When a built-in function exists — built-ins run in JVM without serialization overhead"}, {"q": "How to create an array column?", "a": "array('col1', 'col2', 'col3') or array(lit(1), lit(2))"}, {"q": "Struct field access syntax?", "a": "col('struct_col.nested_field') or col('struct_col').getField('nested_field')"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-12';</script>
 </body>

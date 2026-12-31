@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 
 <html data-theme="light" lang="en">
-<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 18 Day 6 — Storage: PV, PVC &amp; StorageClasses | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/><link href="../../../assets/css/termrunner.css?v=2" rel="stylesheet"/>
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 26 Day 6 — Storage: PV, PVC &amp; StorageClasses | CDE</title><link href="../../../assets/css/main.css?v=13" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/><link href="../../../assets/css/termrunner.css?v=2" rel="stylesheet"/>
+<script src="day-06.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -27,7 +29,8 @@
 <button class="tab-btn" data-tab="summary">📋 Summary</button>
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 3 min</span></div><p class="wl-hook-text">Databases on Kubernetes need storage that outlives pods.</p><p class="wl-bigidea"><strong>Big idea:</strong> A PVC requests storage; a StorageClass provides it.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 3 min</span></div><p class="wl-hook-text">Databases on Kubernetes need storage that outlives pods.</p><p class="wl-bigidea"><strong>Big idea:</strong> A PVC requests storage; a StorageClass provides it.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div>
+<div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Pod volumes.</strong> You have mounted an <code>emptyDir</code> volume and know it is deleted with the pod (<a href="day-02.html">Day 2</a>).</li><li><strong>Deployments.</strong> You know a Deployment treats its pods as identical and replaceable (<a href="day-03.html">Day 3</a>).</li><li><strong>Docker volumes.</strong> You have kept a database's files in a named volume so they outlive the container (<a href="../phase-17_Docker/day-03.html">Docker, Day 3</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🗄️</span><div class="obj-text"><strong>Explain the PV, PVC, and StorageClass relationship</strong>Understanding this three-part model lets you reason about where data lives and who controls it.</div></div>
@@ -36,8 +39,9 @@
 <div class="obj-item"><span class="obj-icon">🔢</span><div class="obj-text"><strong>Deploy StatefulSets for stateful applications</strong>StatefulSets give each replica a stable identity and its own dedicated volume, which databases require.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you injected settings and passwords into pods with ConfigMaps and Secrets. Those hold small text values. Today you give pods real disk space that survives a restart, which is what a database needs.</p>
 <div class="section-block">
-<div class="section-heading">🗄️ The PV and PVC Model</div><p>Picture a big car park. The spaces are real concrete, but you don't walk in and claim one at random. You hold a permit that says what you need. Kubernetes handles storage in a similar way.</p><p>It splits the job into two roles. A <strong>PersistentVolume (PV)</strong> is the real storage. A <strong>PersistentVolumeClaim (PVC)</strong> is a workload asking for some. A data engineer cares because this split lets your app ask for disk without knowing which disk it gets.</p><ol class="wl-steps"><li>An admin makes real storage available as a PV.</li><li>A developer submits a PVC that states the size and access mode the app needs.</li><li>Kubernetes looks for a PV that fits the request and binds the two together.</li></ol>
+<div class="section-heading">🗄️ The PV and PVC Model</div><p>Picture a big car park. The spaces are real concrete, but you don't walk in and claim one at random. You hold a permit that says what you need. Kubernetes handles storage in a similar way.</p><p>It splits the job into two roles. A <strong>PersistentVolume (PV)</strong> is the real storage. A <strong>PersistentVolumeClaim (PVC)</strong> is a workload asking for some. A data engineer cares because this split lets your app ask for disk without knowing which disk it gets.</p>
 
 <ul class="wl-points"><li><strong>PersistentVolume (PV)</strong> is the actual storage, such as a disk, an NFS share or a cloud volume. It belongs to the whole cluster, not to one namespace-bound app.</li><li><strong>PersistentVolumeClaim (PVC)</strong> is the ask. You say how much space you want and how it will be accessed, and Kubernetes finds a PV to bind it to.</li><li><strong>Binding</strong> is strict. It happens only when a PV exactly meets the PVC's capacity and access mode needs.</li><li><strong>Separation of concerns</strong> means admins can prepare storage ahead of time. They don't need to know which app will end up using it.</li><li><strong>Developers</strong> just write a PVC. They never have to care what hardware sits underneath.</li></ul>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of a PV as the parking space and a PVC as your parking permit. The permit describes what you need, and the space is the physical thing. The analogy stops working at matching: a real car park is flexible, but here the PV must exactly satisfy the PVC's access mode and capacity before binding happens.</div></div>
@@ -53,7 +57,8 @@ provisioner: provisioner_plugin  # e.g. ebs.csi.aws.com
 parameters:
   type: disk_type                # e.g. gp3, pd-ssd
 reclaimPolicy: Delete            # Delete | Retain</pre></div>
-<ul class="wl-points"><li><strong>provisioner</strong> names the plugin that builds the disk. For example, <code>kubernetes.io/aws-ebs</code> creates Amazon EBS volumes.</li><li><strong>parameters</strong> hold the provider-specific settings, such as the disk type, the IOPS tier and encryption.</li><li><strong>reclaimPolicy: Delete</strong> removes the disk when its PVC is deleted. <code>Retain</code> keeps the disk so you can recover it by hand.</li><li><strong>Dynamic flow</strong> is the four-step chain above: class, claim, provisioner call, bound PV. Nobody touches a disk manually.</li><li><strong>No manual PV creation</strong> is the norm. This is the standard pattern in all the major cloud environments.</li></ul>
+<ul class="wl-points"><li><strong>provisioner</strong> names the plugin that builds the disk. For example, <code>kubernetes.io/aws-ebs</code> creates Amazon EBS volumes.</li><li><strong>parameters</strong> hold the provider-specific settings, such as the disk type, the IOPS tier and encryption.</li><li><strong>reclaimPolicy: Delete</strong> removes the disk when its PVC is deleted. <code>Retain</code> keeps the disk so you can recover it by hand.</li><li><strong>No manual PV creation</strong> is the norm. Nobody touches a disk by hand, and this is the standard pattern in all the major cloud environments.</li></ul>
+<p>The examples name cloud disks. <strong>EBS</strong> is the disk service of AWS, and <code>gp3</code> is one of its SSD types. <strong>GCE PD</strong> (with <code>pd-ssd</code>) and <strong>Azure Disk</strong> are the same idea on Google Cloud and Azure. <strong>NFS</strong> is a way to share one folder between many machines over the network. You do not need a cloud account today: minikube and kind come with a StorageClass called <code>standard</code>.</p>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>reclaimPolicy</th><th>What happens to the disk</th><th>When to use</th></tr><tr><td><code>Delete</code></td><td>Disk is destroyed with the PVC</td><td>Ephemeral or dev workloads</td></tr><tr><td><code>Retain</code></td><td>Disk survives; admin must clean up</td><td>Production data needing manual recovery</td></tr></table></div>
 </div>
 <div class="section-block">
@@ -68,8 +73,7 @@ reclaimPolicy: Delete            # Delete | Retain</pre></div>
       resources:
         requests:
           storage: capacity      # e.g. 20Gi</pre></div>
-<ul class="wl-points"><li><strong>Stable network identity</strong> means predictable pod names such as <code>postgres-0</code>, <code>postgres-1</code> and <code>postgres-2</code>. Those names survive restarts.</li><li><strong>Ordered startup and shutdown</strong> means pods come up as 0, then 1, then 2, and go down in reverse. That order helps databases with leader election.</li><li><strong>volumeClaimTemplates</strong> stamps out a separate PVC for every replica. So <code>postgres-0</code> always finds its way back to <code>data-postgres-0</code>.</li><li><strong>Scaling down and back up</strong> doesn't cost you data. Existing PVCs are attached again to the right pods.</li><li><strong>Deployments</strong> see pods as interchangeable. A replacement pod starts with no memory of the old data, which is the wrong fit for databases.</li></ul>
-<div class="callout info"><span class="callout-icon">ℹ️</span><div>Scale a StatefulSet down and then up again, and each existing PVC is reattached to the pod it belonged to. Nothing is lost during scaling.</div></div>
+<ul class="wl-points"><li><strong>Stable network identity</strong> means predictable pod names such as <code>postgres-0</code>, <code>postgres-1</code> and <code>postgres-2</code>. Those names survive restarts.</li><li><strong>Ordered startup and shutdown</strong> means pods come up as 0, then 1, then 2, and go down in reverse. That order helps databases with leader election.</li><li><strong>volumeClaimTemplates</strong> stamps out a separate PVC for every replica. So <code>postgres-0</code> always finds its way back to <code>data-postgres-0</code>.</li><li><strong>Scaling down and back up</strong> doesn't cost you data. Each existing PVC is reattached to the pod it belonged to, so nothing is lost.</li><li><strong>Deployments</strong> see pods as interchangeable. A replacement pod starts with no memory of the old data, which is the wrong fit for databases.</li></ul>
 </div>
 <div class="section-block">
 <div class="section-heading">🔑 Access Modes Explained</div><p>Think of a shared document. Can only one person open it, or can many? Can they edit it, or just read it? An access mode answers those questions for a volume.</p><p>You declare it in the PVC. It controls how many nodes may mount the volume and whether they can write to it.</p>
@@ -82,7 +86,7 @@ reclaimPolicy: Delete            # Delete | Retain</pre></div>
 <div class="section-heading">🏗️ Storage Patterns for Data Workloads</div><p>Not every kitchen tool goes in the same drawer. Data tools on Kubernetes each want their storage set up in their own way.</p><p>Pick the wrong pattern and you get lost data or pods stuck in Pending. Here is how the common tools fit.</p>
 
 <ul class="wl-points"><li><strong>Postgres / MySQL</strong> belong in a StatefulSet with an SSD StorageClass, such as <code>gp3</code> on AWS or <code>pd-ssd</code> on GCP. Each replica gets its own RWO PVC.</li><li><strong>Apache Spark</strong> has stateless executors. Input and output live in object storage (S3, ADLS, GCS), and local storage is only for shuffle data.</li><li><strong>Apache Airflow</strong> needs its scheduler and workers to share an RWX PVC for DAG files and logs. That can be NFS or a managed file service, or you can use an object-store DAG sync sidecar instead.</li><li><strong>Wrong pattern examples</strong> include running Postgres in a Deployment rather than a StatefulSet, or putting shared Airflow DAGs on an RWO volume. Both lead to failures.</li></ul>
-<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Tool</th><th>Controller</th><th>Access Mode</th><th>Storage backend</th></tr><tr><td>Postgres / MySQL</td><td><code>StatefulSet</code></td><td><code>RWO</code></td><td>SSD block disk (<code>gp3</code>, <code>pd-ssd</code>)</td></tr><tr><td>Apache Spark</td><td><code>Deployment</code></td><td>None (object store)</td><td>S3 / ADLS / GCS</td></tr><tr><td>Apache Airflow</td><td><code>Deployment</code></td><td><code>RWX</code></td><td>NFS or managed file service</td></tr></table></div>
+<div class="advanced" data-label="Go deeper: the storage patterns as one table (optional)"><div class="wl-table-wrap"><table class="cheat-table"><tr><th>Tool</th><th>Controller</th><th>Access Mode</th><th>Storage backend</th></tr><tr><td>Postgres / MySQL</td><td><code>StatefulSet</code></td><td><code>RWO</code></td><td>SSD block disk (<code>gp3</code>, <code>pd-ssd</code>)</td></tr><tr><td>Apache Spark</td><td><code>Deployment</code></td><td>None (object store)</td><td>S3 / ADLS / GCS</td></tr><tr><td>Apache Airflow</td><td><code>Deployment</code></td><td><code>RWX</code></td><td>NFS or managed file service</td></tr></table></div></div>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Most cloud block disks only support RWO. If pods must share files, as Airflow workers do when reading DAG files, choose a StorageClass backed by a file service that supports RWX.</div></div>
 </div>
 <div class="section-block">
@@ -92,7 +96,7 @@ reclaimPolicy: Delete            # Delete | Retain</pre></div>
 </div>
 <div class="tab-pane" id="visual"><h2>See it</h2><figure class="wl-diagram"><svg aria-labelledby="dg683226t dg683226d" role="img" viewbox="0 0 760 126" xmlns="http://www.w3.org/2000/svg"><title id="dg683226t">How storage is claimed</title><desc id="dg683226d">The pod asks via a claim, the StorageClass provisions a volume, and data persists.</desc><defs><marker id="ah" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="8" refy="5" viewbox="0 0 10 10"><path class="ah" d="M0,0 L10,5 L0,10 z"></path></marker></defs><g class="nd k-src"><rect height="86" rx="12" width="150" x="20" y="20"></rect><circle class="badge" cx="36" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="36" y="36">1</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="95" y="54">Pod</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="95" y="84">mounts /data</text></g><line class="ar" marker-end="url(#ah)" x1="174" x2="204" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="210" y="20"></rect><circle class="badge" cx="226" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="226" y="36">2</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="285" y="54">PVC</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="285" y="84">requests 10Gi</text></g><line class="ar" marker-end="url(#ah)" x1="364" x2="394" y1="63.0" y2="63.0"></line><g class="nd k-proc"><rect height="86" rx="12" width="150" x="400" y="20"></rect><circle class="badge" cx="416" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="416" y="36">3</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="475" y="54">StorageClass</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="475" y="84">provisions disk</text></g><line class="ar" marker-end="url(#ah)" x1="554" x2="584" y1="63.0" y2="63.0"></line><g class="nd k-store"><rect height="86" rx="12" width="150" x="590" y="20"></rect><circle class="badge" cx="606" cy="36" r="10"></circle><text class="bn" dominant-baseline="central" text-anchor="middle" x="606" y="36">4</text><text class="lb" dominant-baseline="middle" text-anchor="middle" x="665" y="54">PV</text><text class="sb" dominant-baseline="middle" text-anchor="middle" x="665" y="84">persistent disk</text></g></svg><figcaption><strong>How storage is claimed.</strong> The pod asks via a claim, the StorageClass provisions a volume, and data persists.</figcaption></figure></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">StorageClass?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Defines provisioner + parameters for dynamic PV creation</p></details></div></div>
 <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
-<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the full dynamic provisioning chain: a StorageClass that defines how to create an SSD disk, a PVC that requests storage from it, and a Pod that mounts the resulting volume. This is the standard pattern for attaching durable storage to any cloud workload.</p><ol class="wl-steps"><li>The StorageClass named &lt;code&gt;fast-ssd&lt;/code&gt; tells Kubernetes to use the AWS EBS provisioner and create a &lt;code&gt;gp3&lt;/code&gt; disk; &lt;code&gt;WaitForFirstConsumer&lt;/code&gt; delays disk creation until a pod is scheduled so the disk is created in the right availability zone.</li><li>The PVC requests 20 Gi with &lt;code&gt;ReadWriteOnce&lt;/code&gt; access and references &lt;code&gt;fast-ssd&lt;/code&gt;; Kubernetes calls the provisioner and auto-creates a PV bound to this claim.</li><li>The Pod declares a volume named &lt;code&gt;data&lt;/code&gt; that points to the PVC by name, then mounts it at &lt;code&gt;/var/lib/postgresql/data&lt;/code&gt; inside the container.</li><li>If the pod is deleted and recreated with the same PVC name, it reattaches to the same disk and all previously written data is still present.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">yaml · PV, PVC, and StorageClass YAML</span><button class="code-copy">📋 Copy</button></div><pre><code># StorageClass (dynamic provisioning)
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows the full dynamic provisioning chain: a StorageClass that defines how to create an SSD disk, a PVC that requests storage from it, and a Pod that mounts the resulting volume. This is the standard pattern for attaching durable storage to any cloud workload.</p><ol class="wl-steps"><li>The StorageClass named <code>fast-ssd</code> tells Kubernetes to use the AWS EBS provisioner and create a <code>gp3</code> disk; <code>WaitForFirstConsumer</code> delays disk creation until a pod is scheduled so the disk is created in the right availability zone.</li><li>The PVC requests 20 Gi with <code>ReadWriteOnce</code> access and references <code>fast-ssd</code>; Kubernetes calls the provisioner and auto-creates a PV bound to this claim.</li><li>The Pod declares a volume named <code>data</code> that points to the PVC by name, then mounts it at <code>/var/lib/postgresql/data</code> inside the container.</li><li>If the pod is deleted and recreated with the same PVC name, it reattaches to the same disk and all previously written data is still present.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">yaml · PV, PVC, and StorageClass YAML</span><button class="code-copy">📋 Copy</button></div><pre><code># StorageClass (dynamic provisioning)
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
@@ -132,7 +136,7 @@ spec:
   - name: data
     persistentVolumeClaim:
       claimName: postgres-data</code></pre></div>
-<div class="wl-why"><p><strong>Why it matters:</strong> This StatefulSet example shows how to give each database replica its own dedicated PVC automatically, which is essential for running multi-replica databases safely on Kubernetes.</p><ol class="wl-steps"><li>The &lt;code&gt;volumeClaimTemplates&lt;/code&gt; field acts as a PVC blueprint; Kubernetes creates one PVC per replica using the template, naming them &lt;code&gt;data-postgres-0&lt;/code&gt;, &lt;code&gt;data-postgres-1&lt;/code&gt;, and &lt;code&gt;data-postgres-2&lt;/code&gt;.</li><li>Each pod mounts only its own PVC at &lt;code&gt;/var/lib/postgresql/data&lt;/code&gt;, so replicas never share or overwrite each other's data.</li><li>Pods start in order (0 → 1 → 2) and shut down in reverse; if you scale down to 1 replica and back to 3, the existing PVCs are reattached to the correct pods — data is preserved.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">yaml · StatefulSet with Volume Templates</span><button class="code-copy">📋 Copy</button></div><pre><code>apiVersion: apps/v1
+<div class="wl-why"><p><strong>Why it matters:</strong> This StatefulSet example shows how to give each database replica its own dedicated PVC automatically, which is essential for running multi-replica databases safely on Kubernetes.</p><ol class="wl-steps"><li>The <code>volumeClaimTemplates</code> field acts as a PVC blueprint; Kubernetes creates one PVC per replica using the template, naming them <code>data-postgres-0</code>, <code>data-postgres-1</code>, and <code>data-postgres-2</code>.</li><li>Each pod mounts only its own PVC at <code>/var/lib/postgresql/data</code>, so replicas never share or overwrite each other's data.</li><li>Pods start in order (0 → 1 → 2) and shut down in reverse; if you scale down to 1 replica and back to 3, the existing PVCs are reattached to the correct pods — data is preserved.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">yaml · StatefulSet with Volume Templates</span><button class="code-copy">📋 Copy</button></div><pre><code>apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: postgres
@@ -249,7 +253,7 @@ kubectl describe pvc data-claim
 kubectl get pv
 kubectl patch pvc data-claim -p '{"spec":{"resources":{"requests":{"storage":"20Gi"}}}}'
 kubectl describe pvc data-claim
-</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Patch the PVC to <code>60Gi</code> instead of <code>20Gi</code>: the sandbox moves it to <code>Pending</code> and records a provisioning failure because the default storage class tops out at <code>50Gi</code>.</li><li>Delete the claim with <code>kubectl delete pvc data-claim</code> and then run <code>kubectl get pvc</code> and <code>kubectl get pv</code>: both tables are empty because the dynamically provisioned volume was deleted too.</li><li>Use <code>kubectl get pv</code> after the initial apply to see the bound PV that Kubernetes created behind the claim.</li></ul><details class="wl-more"><summary>More examples (optional) · 1 more</summary><div class="wl-why"><p><strong>Why it matters:</strong> These kubectl commands let you inspect and manage the storage lifecycle — checking binding status, expanding a volume, and understanding what happens when you delete a PVC.</p><ol class="wl-steps"><li>&lt;code&gt;kubectl get storageclass&lt;/code&gt; lists available StorageClasses so you know which provisioners and disk tiers are available in the cluster.</li><li>&lt;code&gt;kubectl get pv&lt;/code&gt; and &lt;code&gt;kubectl get pvc&lt;/code&gt; show all volumes and claims with their binding status; a PVC stuck in &lt;code&gt;Pending&lt;/code&gt; means no matching PV was found or the provisioner failed.</li><li>&lt;code&gt;kubectl describe pvc postgres-data&lt;/code&gt; gives detailed events that explain why a PVC is unbound — useful for debugging provisioning failures.</li><li>The &lt;code&gt;kubectl patch&lt;/code&gt; command expands the PVC to 50 Gi; this only works if the StorageClass has &lt;code&gt;allowVolumeExpansion: true&lt;/code&gt; set, and the underlying disk type supports online resize.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash · Storage Commands</span><button class="code-copy">📋 Copy</button></div><pre><code># List storage classes
+</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Patch the PVC to <code>60Gi</code> instead of <code>20Gi</code>: the sandbox moves it to <code>Pending</code> and records a provisioning failure because the default storage class tops out at <code>50Gi</code>.</li><li>Delete the claim with <code>kubectl delete pvc data-claim</code> and then run <code>kubectl get pvc</code> and <code>kubectl get pv</code>: both tables are empty because the dynamically provisioned volume was deleted too.</li><li>Use <code>kubectl get pv</code> after the initial apply to see the bound PV that Kubernetes created behind the claim.</li></ul><details class="wl-more"><summary>More examples (optional) · 1 more</summary><div class="wl-why"><p><strong>Why it matters:</strong> These kubectl commands let you inspect and manage the storage lifecycle — checking binding status, expanding a volume, and understanding what happens when you delete a PVC.</p><ol class="wl-steps"><li><code>kubectl get storageclass</code> lists available StorageClasses so you know which provisioners and disk tiers are available in the cluster.</li><li><code>kubectl get pv</code> and <code>kubectl get pvc</code> show all volumes and claims with their binding status; a PVC stuck in <code>Pending</code> means no matching PV was found or the provisioner failed.</li><li><code>kubectl describe pvc postgres-data</code> gives detailed events that explain why a PVC is unbound — useful for debugging provisioning failures.</li><li>The <code>kubectl patch</code> command expands the PVC to 50 Gi; this only works if the StorageClass has <code>allowVolumeExpansion: true</code> set, and the underlying disk type supports online resize.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">bash · Storage Commands</span><button class="code-copy">📋 Copy</button></div><pre><code># List storage classes
 kubectl get storageclass
 
 # List PVs and PVCs
@@ -265,12 +269,103 @@ kubectl patch pvc postgres-data -p '{"spec":{"resources":{"requests":{"storage":
 # Delete PVC (PV reclaim depends on policy)
 kubectl delete pvc postgres-data</code></pre></div></details></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
-<div class="card mb-12"><div class="card-title">Exercise 1: Static PV Provisioning</div><p>Create a PV backed by a hostPath. Create a matching PVC. Deploy postgres using the PVC. Write data, delete the pod, recreate it — verify data persists.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 2: Dynamic Provisioning</div><p>Create a StorageClass with the default provisioner. Create a PVC referencing it — watch the PV get auto-created. Deploy a pod using the PVC. Check PV/PVC status transitions.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 3: StatefulSet</div><p>Deploy a 3-replica StatefulSet for postgres. Verify each pod gets its own PVC (postgres-data-0, -1, -2). Scale down to 1, then back to 3 — confirm PVCs are reattached to the correct pods.</p></div>
-<details class="wl-more"><summary>Want more practice? 1 extra exercises</summary><div class="card mb-12"><div class="card-title">Exercise 4: Access Modes</div><p>Test different access modes: create a RWO PVC and try mounting it on pods on different nodes (should fail). Then create a RWX PVC (if supported) and verify multiple pods can write simultaneously.</p></div></details></div></div>
+<p>Exercise 1 follows the first worked example in the Code section of the Learn tab: a claim, and a postgres Pod that mounts it. The only new part is that you write the PersistentVolume yourself. The exercises need the local cluster from Day 1. Without one, do the PVC steps in the Kubernetes sandbox on the Learn tab and read the hints and solutions.</p>
+<div class="card mb-12"><div class="card-title">Exercise 1: Static PV Provisioning</div><p>Create a PV backed by a hostPath. Create a matching PVC. Deploy postgres using the PVC. Write data, delete the pod, recreate it — verify data persists.</p><div class="hint">A <code>hostPath</code> PV points at a folder on the node. Give the PV and the PVC the same <code>storageClassName</code> (any name, for example <code>manual</code>), the same access mode and the same size, so they bind. The postgres image needs a <code>POSTGRES_PASSWORD</code> variable. Write data with <code>kubectl exec pg -- psql -U postgres -c "..."</code>.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · yaml (static-pv.yaml)</span><button class="code-copy">📋 Copy</button></div><pre>apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pg-pv
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: manual
+  hostPath:
+    path: /mnt/pg-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pg-pvc
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: manual
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pg
+spec:
+  containers:
+  - name: postgres
+    image: postgres:16
+    env:
+    - name: POSTGRES_PASSWORD
+      value: devpassword        # practice only; use a Secret (Day 5) for real work
+    volumeMounts:
+    - name: data
+      mountPath: /var/lib/postgresql/data
+  volumes:
+  - name: data
+    persistentVolumeClaim:
+      claimName: pg-pvc</pre></div><div class="code-block"><div class="code-header"><span class="code-label">solution · bash</span><button class="code-copy">📋 Copy</button></div><pre>kubectl apply -f static-pv.yaml
+kubectl get pv
+kubectl get pvc                          # STATUS is Bound
+kubectl get pods                         # wait for Running
+
+kubectl exec pg -- psql -U postgres -c "CREATE TABLE t (id int);"
+kubectl exec pg -- psql -U postgres -c "INSERT INTO t VALUES (1);"
+
+kubectl delete pod pg
+kubectl apply -f static-pv.yaml          # recreates only the pod
+kubectl exec pg -- psql -U postgres -c "SELECT * FROM t;"</pre></div><p><strong>Why:</strong> the PVC binds to the PV because class, access mode and size match. Postgres keeps its files in <code>/var/lib/postgresql/data</code>, which is the mounted volume, not the container. Deleting the pod leaves the PV and PVC in place, so the new pod mounts the same folder and the row is still there. Wait for the pod to be <code>Running</code> before each <code>exec</code>.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Dynamic Provisioning</div><p>Create a StorageClass with the default provisioner. Create a PVC referencing it — watch the PV get auto-created. Deploy a pod using the PVC. Check PV/PVC status transitions.</p><div class="hint">Run <code>kubectl get storageclass</code> first. The PROVISIONER column shows the plugin your cluster already uses. Put that value in your own StorageClass, then point a PVC at the class with <code>storageClassName</code>. You do not write a PV this time.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · yaml (dynamic.yaml)</span><button class="code-copy">📋 Copy</button></div><pre>apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: my-class
+provisioner: k8s.io/minikube-hostpath    # copy the PROVISIONER value from "kubectl get storageclass"
+reclaimPolicy: Delete
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dyn-claim
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: my-class
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dyn-pod
+spec:
+  containers:
+  - name: app
+    image: nginx:1.27
+    volumeMounts:
+    - name: data
+      mountPath: /data
+  volumes:
+  - name: data
+    persistentVolumeClaim:
+      claimName: dyn-claim</pre></div><div class="code-block"><div class="code-header"><span class="code-label">solution · bash</span><button class="code-copy">📋 Copy</button></div><pre>kubectl get storageclass                 # note the PROVISIONER column
+kubectl apply -f dynamic.yaml
+kubectl get pvc                          # Bound
+kubectl get pv                           # a PV you did not write
+kubectl describe pvc dyn-claim
+
+kubectl delete pod dyn-pod
+kubectl delete pvc dyn-claim
+kubectl get pv                           # the PV is gone too</pre></div><p><strong>Why:</strong> you wrote a class and a claim, and the provisioner created the PV for you. That is dynamic provisioning. The PVC goes from <code>Pending</code> to <code>Bound</code> once the PV exists. Because the class says <code>reclaimPolicy: Delete</code>, deleting the claim also deletes the PV. The provisioner name in the file is the one minikube uses. On another cluster, use the value your own cluster prints.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: StatefulSet</div><p>Deploy a 3-replica StatefulSet for postgres. Verify each pod gets its own PVC (<code>data-postgres-0</code>, <code>data-postgres-1</code>, <code>data-postgres-2</code>). Scale down to 1, then back to 3 — confirm PVCs are reattached to the correct pods.</p><div class="hint">Start from the StatefulSet worked example. On a local cluster change <code>storageClassName</code> to <code>standard</code>, lower the size to <code>1Gi</code>, and add the <code>POSTGRES_PASSWORD</code> variable. PVC names are built as template name, then pod name, which gives <code>data-postgres-0</code>. Scale with <code>kubectl scale statefulset postgres --replicas=1</code> and run <code>kubectl get pvc</code>: all three claims are still there.</div></div>
+<details class="wl-more"><summary>Want more practice? 1 extra exercises</summary><div class="card mb-12"><div class="card-title">Exercise 4: Access Modes</div><p>Test different access modes: create a RWO PVC and try mounting it on pods on different nodes (should fail). Then create a RWX PVC (if supported) and verify multiple pods can write simultaneously.</p><div class="hint">Access modes are checked per node, so two pods on the same node can both mount an RWO volume. To see the failure you need two nodes: <code>minikube start --nodes 2</code>. The second pod then stays in <code>Pending</code> or <code>ContainerCreating</code>, and <code>kubectl describe pod</code> shows the reason under Events. RWX needs a file-sharing backend such as NFS, which a default local cluster does not have.</div></div></details></div></div>
 <div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div>
-<details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Backup Strategy</div><p>Design and implement a volume backup strategy using VolumeSnapshots (if CSI supports it) or a CronJob that runs pg_dump. Schedule daily backups with 7-day retention. Document the restore procedure with tested steps.</p></div>
+<details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-12"><div class="card-title">Assignment 1: Backup Strategy</div><p>Design and implement a volume backup strategy using VolumeSnapshots (if CSI supports it) or a CronJob that runs pg_dump. Schedule daily backups with 7-day retention. Document the restore procedure with tested steps.</p></div>
 <div class="card mb-12"><div class="card-title">Assignment 2: Storage Tier Design</div><p>Create 3 StorageClasses for different tiers: fast-ssd (databases), standard (app data), archive (logs). Deploy services using appropriate tiers. Document selection criteria and cost implications.</p></div>
 <div class="card mb-12"><div class="card-title">Assignment 3: Data Migration</div><p>Migrate data between PVCs: create a job that mounts old PVC (source) and new PVC (destination), copies all data, then switch the deployment to the new PVC. Document the zero-downtime migration procedure.</p></div></details></div></div>
 <div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
@@ -305,8 +400,8 @@ kubectl delete pvc postgres-data</code></pre></div></details></div></div>
 </div>
 </main>
 <script>window.FLASHCARD_DATA = [{"q": "PV vs PVC?", "a": "PV: cluster storage resource. PVC: user request that binds to matching PV"}, {"q": "StorageClass?", "a": "Defines provisioner + parameters for dynamic PV creation"}, {"q": "Dynamic provisioning?", "a": "PVC references StorageClass → PV auto-created without admin intervention"}, {"q": "StatefulSet vs Deployment?", "a": "StatefulSet: stable IDs, ordered ops, per-pod storage. Deployment: interchangeable pods"}, {"q": "Access modes?", "a": "ReadWriteOnce (single node), ReadOnlyMany (multi-node read), ReadWriteMany (multi-node RW)"}, {"q": "Reclaim policies?", "a": "Retain (keep data), Delete (remove PV+data), Recycle (deprecated)"}, {"q": "volumeClaimTemplates?", "a": "StatefulSet feature: creates unique PVC per pod replica automatically"}, {"q": "Spark on K8s storage?", "a": "Typically ephemeral + external object store (S3/ADLS) — not PVCs for data"}];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script><script src="../../../assets/js/termrunner.js?v=2"></script><script src="../../../assets/vendor/js-yaml-4.min.js"></script><script src="../../../assets/js/term-k8s.js?v=1"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-18';</script>
 </body></html>

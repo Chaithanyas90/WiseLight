@@ -3,7 +3,9 @@
 <html data-theme="light" lang="en">
 <head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/>
 <title>Phase 6 Day 10 — Mini Project | CDE Platform</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-10.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -20,7 +22,7 @@
 <div class="page">
 <div class="meta-bar">
 <div class="meta-item">📅 <span>Day 10 of 10</span></div>
-<div class="meta-item">⏱️ <span>~3 hours</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
 <div class="meta-item">🎯 <span>Intermediate</span></div>
 <div class="meta-item">📝 <span>Project Day</span></div>
 </div>
@@ -42,7 +44,8 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 <button class="tab-btn" data-tab="resources">📚 Resources</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every morning, a junior cloud data engineer pulls fresh data from an API, cleans it, and writes a Parquet file that dashboards depend on before business hours start. This lesson shows you exactly how to build that pipeline end to end.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect an API to a validated, partitioned Parquet dataset using a structured four-stage pipeline.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every morning, a junior cloud data engineer pulls fresh data from an API, cleans it, and writes a Parquet file that dashboards depend on before business hours start. This lesson shows you exactly how to build that pipeline end to end.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect an API to a validated, partitioned Parquet dataset using a structured four-stage pipeline.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div>
+<div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Calling an API with retries.</strong> Timeout, <code>raise_for_status()</code> and backoff (<a href="day-08.html">Day 8</a> and <a href="day-09.html">Day 9</a>).</li><li><strong>Cleaning and grouping with pandas.</strong> Types, nulls, new columns and <code>groupby()</code> (<a href="day-02.html">Day 2</a> and <a href="day-03.html">Day 3</a>).</li><li><strong>Polars aggregation.</strong> One stage hands a pandas table to Polars (<a href="day-04.html">Day 4</a>).</li><li><strong>Partitioned Parquet and Excel reports.</strong> The last stage writes both (<a href="day-07.html">Day 7</a> and <a href="day-06.html">Day 6</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🌐</span><div class="obj-text"><strong>Fetch paginated JSON from a REST API</strong>Using requests with timeouts and retries makes your ingestion resilient to transient network failures.</div></div>
@@ -51,13 +54,15 @@
 <div class="obj-item"><span class="obj-icon">📋</span><div class="obj-text"><strong>Persist a run manifest for auditability</strong>A JSON manifest recording row counts, schema, and duration lets you prove a pipeline run succeeded.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you learned pagination, retries, rate limits and watermarks for API ingestion. Today you put the whole phase together in one project: a small pipeline that goes from an API to clean, partitioned Parquet files.</p>
+<div class="wl-later"><strong>You will meet these later.</strong> <strong>Airflow</strong> is a tool that runs pipelines on a schedule; it has its own phase later. <strong>cron</strong> is the Linux scheduler you met in the Linux phase. <strong>CloudWatch</strong> and <strong>Splunk</strong> are services that collect and search log messages. You only need those one-line descriptions today.</div>
 <div class="section-block">
 <div class="section-heading">🏗️ Why a Four-Stage Pipeline Structure</div><p>Picture a restaurant kitchen. One person chops, one cooks, one plates. If the soup is too salty, you know which station to visit. A data pipeline works the same way: a series of steps that moves data from a source to a destination, the same way every time.</p><p>This project splits the work into four named stages: extract, transform, load, and report. A data engineer cares because small, separate pieces are far easier to test, fix and replace than one giant script.</p>
 <ul class="wl-points"><li><strong>Four named stages</strong> give each job its own home. Because extract, transform, load and report are separate, you can test each one on its own.</li><li><strong>Separation of concerns</strong> means each file does one kind of work. Cleaning lives in <code>transform.py</code> and never leaks into <code>extract.py</code>.</li><li><strong>Hand-offs</strong> are simple. Each stage reads a file or DataFrame and writes something for the next stage, so you can swap one stage out without touching the others.</li><li><strong>Independent re-runs</strong> save you time while debugging. You can restart from the stage that broke instead of redoing everything before it.</li></ul>
-<div class="callout tip"><span class="callout-icon">💡</span><div>Think of a car assembly line. Each station does one job, so a scratched door gets fixed at the paint station, not the engine station. The analogy breaks down in one place: an assembly line is strictly one-way, but you can re-run a data pipeline from any stage on its own.</div></div>
+<div class="advanced" data-label="Go deeper: a second picture, the car assembly line (optional)"><div class="callout tip"><span class="callout-icon">💡</span><div>Think of a car assembly line. Each station does one job, so a scratched door gets fixed at the paint station, not the engine station. The analogy breaks down in one place: an assembly line is strictly one-way, but you can re-run a data pipeline from any stage on its own.</div></div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🌐 Stage 1: Extracting API Data Reliably</div><p>Imagine ordering groceries online. You would want the box delivered untouched before you start cooking with it. Extraction is that delivery step: you fetch raw data from an outside source and save it as-is, before any processing.</p><p>A data engineer cares because APIs are other people's servers. They can be slow, flaky or down, so this stage has to be careful.</p><ol class="wl-steps"><li>Send the request with <code>requests.get()</code>, passing your query parameters and a timeout.</li><li>Call <strong>raise_for_status()</strong> so any 4xx or 5xx response stops the run right away.</li><li>Retry after a short wait if the request failed, in case the server just had a hiccup.</li><li>Save the raw result to a file before doing anything else with it.</li><li>Repeat for each city or page and combine everything into one DataFrame.</li></ol>
+<div class="section-heading">🌐 Stage 1: Extracting API Data Reliably</div><p>Imagine ordering groceries online. You would want the box delivered untouched before you start cooking with it. Extraction is that delivery step: you fetch raw data from an outside source and save it as-is, before any processing.</p><p>A data engineer cares because APIs are other people's servers. They can be slow, flaky or down, so this stage has to be careful.</p><ol class="wl-steps"><li>Send the request with <code>requests.get()</code>, passing your query parameters and a <strong>timeout</strong>. The timeout is how many seconds the call will wait for an answer. Leave it out and your pipeline might wait forever.</li><li>Call <strong>raise_for_status()</strong> so any bad HTTP reply (4xx or 5xx) becomes an exception and stops the run right away. Errors then cannot slip through quietly.</li><li><strong>Retry</strong> after a short pause if the request failed. This rescues you from brief server hiccups.</li><li><strong>Store the raw result</strong> in a file before doing anything else with it. If the transform fails later, you re-run it from that file and never call the API again.</li><li><strong>Concatenate</strong>: make the same request for each city or page, then stack all the results into one DataFrame.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>import requests
 
 response = requests.get(
@@ -67,11 +72,11 @@ response = requests.get(
 )
 response.raise_for_status()  # raises exception on 4xx or 5xx
 data = response.json()</pre></div>
-<ul class="wl-points"><li><strong>timeout</strong> is how many seconds <code>requests.get()</code> will wait for an answer. Leave it out and your pipeline might wait forever.</li><li><strong>raise_for_status()</strong> turns a bad HTTP reply (any 4xx or 5xx) into an exception immediately, so errors do not slip through quietly.</li><li><strong>Retry logic</strong> means trying again after a short pause. It rescues you from brief server hiccups.</li><li><strong>Store raw results</strong> in a file first. If the transform fails later, you re-run it from that file and never call the API again.</li><li><strong>Concatenate pages</strong> by making the same request for each city or page, then stacking all the results into one DataFrame.</li></ul>
+
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Always save the raw file. If you transform in the same step and the transform crashes, you have to call the API again, which wastes both quota and time.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🧹 Stage 2: Cleaning and Enriching Data</div><p>Raw data is like vegetables straight from the market: dirty, uneven, and some of it unusable. Transformation is the wash-and-chop step. You cast types, handle nulls and add helpful new columns.</p><p>A data engineer cares because everyone downstream trusts this output. Clean it once here and analysts do not have to fix it in every query.</p><ol class="wl-steps"><li>Cast columns to their correct types, such as turning a text timestamp into a real datetime.</li><li>Decide what to do with nulls, column by column.</li><li>Add derived columns that analysts will want.</li><li>Validate the result with a quick check before passing it on.</li></ol>
+<div class="section-heading">🧹 Stage 2: Cleaning and Enriching Data</div><p>Raw data is like vegetables straight from the market: dirty, uneven, and some of it unusable. Transformation is the wash-and-chop step. You cast types, handle nulls and add helpful new columns.</p><p>A data engineer cares because everyone downstream trusts this output. Clean it once here and analysts do not have to fix it in every query.</p><ol class="wl-steps"><li><strong>Cast</strong> columns to their correct types, such as turning a text timestamp into a real datetime. Skip it and date arithmetic can fail silently.</li><li><strong>Handle nulls</strong> column by column. Drop rows missing the core metric, and fill optional columns with a sensible default. Filling precipitation with zero says there was no rain, not that rain is unknown, so pick defaults that match what the value really means.</li><li>Add <strong>derived columns</strong> that analysts will want, like hour-of-day, Celsius to Fahrenheit, or a Cold/Warm label. That saves them from rebuilding these in every query.</li><li><strong>Validate</strong> the result with an <code>assert</code> before passing it on. For example, check that wind speed is never negative before anything reaches the dashboard.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>import pandas as pd
 
 df["timestamp"] = pd.to_datetime(df["timestamp"])  # cast type
@@ -79,7 +84,7 @@ df = df.dropna(subset=["core_metric"])              # drop missing core rows
 df["precip"] = df["precip"].fillna(0)               # fill optional column
 df["hour"] = df["timestamp"].dt.hour                # derive new column
 assert (df["wind_speed"] &gt;= 0).all()                # validate after cleaning</pre></div>
-<ul class="wl-points"><li><strong>Casting types</strong> changes a generic string column into its proper type. Skip it and date arithmetic can fail silently.</li><li><strong>Null handling</strong> is a per-column decision. Drop rows missing the core metric, and fill optional columns with a sensible default.</li><li><strong>Filling precipitation</strong> with zero says there was no rain, not that rain is unknown. Pick defaults that match what the value really means.</li><li><strong>Derived columns</strong> like hour-of-day, Celsius to Fahrenheit, or a Cold/Warm label save analysts from rebuilding them in every query.</li><li><strong>Validation with assert</strong> stops bad data early. For example, check that wind speed is never negative before anything reaches the dashboard.</li></ul>
+
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Validate after you clean. A simple <code>assert</code> on a numeric column catches corrupted values before they quietly skew your downstream reports.</div></div>
 </div>
 <div class="section-block">
@@ -102,12 +107,12 @@ manifest = {
 }
 with open(manifest_path, "w") as f:
     json.dump(manifest, f)</pre></div>
-<ul class="wl-points"><li><strong>Columnar storage</strong> keeps each column on its own. That compresses nicely and lets Parquet remember every column's data type.</li><li><strong>Predicate pushdown</strong> lets the query engine skip whole row groups that cannot match your filter, so it avoids reading the entire file.</li><li><strong>Partitioning</strong> sorts files into subfolders by a column value, such as <code>city=London/</code>. A query filtering on city opens only that folder.</li><li><strong>Partitioning</strong> also works like a folder-based index, a bit like a database index. It cuts down how much data gets scanned.</li><li><strong>Manifest file</strong> is a small JSON with the run timestamp, row counts, column names and elapsed time. It is your audit trail when dashboard numbers look wrong.</li></ul>
+<ul class="wl-points"><li><strong>Columnar storage</strong> keeps each column on its own. That compresses nicely and lets Parquet remember every column's data type.</li><li><strong>Predicate pushdown</strong> lets the query engine skip whole row groups that cannot match your filter, so it avoids reading the entire file.</li><li><strong>Partitioning</strong> sorts files into subfolders by a column value, such as <code>city=London/</code>. A query filtering on city opens only that folder. It works like a folder-based index, a bit like a database index, and cuts down how much data gets scanned.</li><li><strong>Manifest file</strong> is a small JSON with the run timestamp, row counts, column names and elapsed time. It is your audit trail when dashboard numbers look wrong.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Feature</th><th>CSV</th><th>Parquet</th></tr><tr><td>Storage layout</td><td>Row-based</td><td>Columnar</td></tr><tr><td>Data types stored</td><td>No — all strings</td><td>Yes — typed per column</td></tr><tr><td>Compression</td><td>None by default</td><td>Efficient built-in</td></tr><tr><td>Predicate pushdown</td><td>Not supported</td><td><code>Supported</code></td></tr><tr><td>Partitioning</td><td>Manual folder only</td><td>Native partition columns</td></tr></table></div>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>In production, use Python's <code>logging</code> module rather than <code>print()</code>. Log messages carry timestamps and severity levels, and they can be sent to monitoring tools like CloudWatch or Splunk.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🔁 Orchestrating the Full Pipeline</div><p>A band needs a conductor so everyone plays in the right order. In a pipeline, orchestration is that conductor: one entry point, typically <code>run_pipeline.py</code>, runs every stage in the correct order.</p><p>A data engineer cares because one clear starting point makes the pipeline easy to run, schedule and explain.</p><ol class="wl-steps"><li>Start a timer so you can record elapsed time in the manifest.</li><li>Call the extract stage to get the raw data.</li><li>Call the transform stage (<code>clean_weather</code>) to clean it, then <code>aggregate_daily</code> to aggregate it, as in this example script.</li><li>Call the load stage to write the Parquet files.</li><li>Write the manifest as the audit trail.</li></ol>
+<div class="section-heading">🔁 Orchestrating the Full Pipeline</div><p>A band needs a conductor so everyone plays in the right order. In a pipeline, orchestration is that conductor: one entry point, typically <code>run_pipeline.py</code>, imports each stage function and calls them one after another in the correct order.</p><p>A data engineer cares because one clear starting point makes the pipeline easy to run, schedule and explain.</p><ol class="wl-steps"><li>Start a timer so you can record elapsed time in the manifest.</li><li>Call the extract stage to get the raw data.</li><li>Call the transform stage (<code>clean_weather</code>) to clean it, then <code>aggregate_daily</code> to aggregate it, as in this example script.</li><li>Call the load stage to write the Parquet files.</li><li>Write the manifest as the audit trail.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>from extract import ingest_all_cities
 from transform import clean_weather, aggregate_daily
 from load import write_parquet_lake
@@ -123,8 +128,8 @@ write_parquet_lake(agg_df)            # Stage 3: load
 manifest = {"elapsed": time.time() - start, "rows": len(agg_df)}
 with open("manifest.json", "w") as f:
     json.dump(manifest, f)            # Stage 4: audit trail</pre></div>
-<ul class="wl-points"><li><strong>Single entry point</strong> means <code>run_pipeline.py</code> imports each stage function and calls them one after another.</li><li><strong>Scheduling</strong> is easy. Point a cron job or a workflow tool like Airflow at the entry point, and no stage code needs to change.</li><li><strong>Each stage function</strong> can also be called alone, so you can test it without running the others.</li><li><strong>Separate files</strong> for extract, transform, load and orchestration is the standard layout professional data engineering teams use, at any scale.</li></ul>
-<div class="callout tip"><span class="callout-icon">💡</span><div>Test each stage function on a small sample DataFrame before you connect them. Finding a bug in <code>clean_weather()</code> by itself is much faster than hunting through a full pipeline run.</div></div>
+<ul class="wl-points"><li><strong>Scheduling</strong> is easy. Point a cron job or a workflow tool like Airflow at the entry point, and no stage code needs to change.</li><li><strong>Separate files</strong> for extract, transform, load and orchestration is the standard layout professional data engineering teams use, at any scale.</li></ul>
+<div class="callout tip"><span class="callout-icon">💡</span><div>Each stage function can also be called alone, so test each one on a small sample DataFrame before you connect them. Finding a bug in <code>clean_weather()</code> by itself is much faster than hunting through a full pipeline run.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">📖 Key terms</div>
@@ -150,7 +155,7 @@ with open("manifest.json", "w") as f:
 <div class="tab-pane" id="code">
 <div class="section-heading"><span class="icon">💻</span>Full Pipeline Code</div>
 <h3>Example 1 — Ingest Stage: Fetch Weather Data</h3>
-<div class="wl-why"><p><strong>Why it matters:</strong> Stage 1 shows how to fetch weather data for multiple cities from a real public API and combine the results into a single DataFrame. This pattern — loop over inputs, fetch each, concatenate — is the foundation of most ingestion jobs.</p><ol class="wl-steps"><li>Define a list of city dictionaries with latitude and longitude coordinates.</li><li>Call the Open-Meteo API for each city using &lt;code&gt;requests.get()&lt;/code&gt; with a 15-second timeout and &lt;code&gt;raise_for_status()&lt;/code&gt; to catch HTTP errors immediately.</li><li>Build a DataFrame from the JSON response, adding the city name as a column so rows stay identifiable after concatenation.</li><li>Concatenate all city DataFrames with &lt;code&gt;pd.concat()&lt;/code&gt; and save the raw result to Parquet before any transformation.</li></ol></div><div class="code-block">
+<div class="wl-why"><p><strong>Why it matters:</strong> Stage 1 shows how to fetch weather data for multiple cities from a real public API and combine the results into a single DataFrame. This pattern — loop over inputs, fetch each, concatenate — is the foundation of most ingestion jobs.</p><ol class="wl-steps"><li>Define a list of city dictionaries with latitude and longitude coordinates.</li><li>Call the Open-Meteo API for each city using <code>requests.get()</code> with a 15-second timeout and <code>raise_for_status()</code> to catch HTTP errors immediately.</li><li>Build a DataFrame from the JSON response, adding the city name as a column so rows stay identifiable after concatenation.</li><li>Concatenate all city DataFrames with <code>pd.concat()</code> and save the raw result to Parquet before any transformation.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">python · stage1_ingest.py</span><button class="code-copy">📋 Copy</button></div>
 <pre>import requests
 import pandas as pd
@@ -201,7 +206,7 @@ if __name__ == '__main__':
     print("Raw data saved.")</pre>
 </div>
 <h3 class="mt-16">Example 2 — Clean Stage: Pandas Transformation</h3>
-<div class="wl-why"><p><strong>Why it matters:</strong> Stage 2 demonstrates the full transformation sequence: parse types, drop critical nulls, fill optional nulls, add derived columns, and assert data quality. This is the exact checklist a data engineer runs on every raw dataset.</p><ol class="wl-steps"><li>Parse the &lt;code&gt;time&lt;/code&gt; column with &lt;code&gt;pd.to_datetime()&lt;/code&gt; so date arithmetic works correctly downstream.</li><li>Drop rows where &lt;code&gt;temperature_c&lt;/code&gt; is null because it is the core metric; fill &lt;code&gt;precipitation&lt;/code&gt; and &lt;code&gt;windspeed_kmh&lt;/code&gt; nulls with zero because absence of measurement means zero, not unknown.</li><li>Add derived columns: &lt;code&gt;date&lt;/code&gt;, &lt;code&gt;hour&lt;/code&gt;, &lt;code&gt;week_number&lt;/code&gt;, &lt;code&gt;temp_f&lt;/code&gt;, and a categorical &lt;code&gt;temp_category&lt;/code&gt; label.</li><li>Assert that no wind speed value is negative to catch data quality issues before they propagate to reports.</li></ol></div><div class="code-block">
+<div class="wl-why"><p><strong>Why it matters:</strong> Stage 2 demonstrates the full transformation sequence: parse types, drop critical nulls, fill optional nulls, add derived columns, and assert data quality. This is the exact checklist a data engineer runs on every raw dataset.</p><ol class="wl-steps"><li>Parse the <code>time</code> column with <code>pd.to_datetime()</code> so date arithmetic works correctly downstream.</li><li>Drop rows where <code>temperature_c</code> is null because it is the core metric; fill <code>precipitation</code> and <code>windspeed_kmh</code> nulls with zero because absence of measurement means zero, not unknown.</li><li>Add derived columns: <code>date</code>, <code>hour</code>, <code>week_number</code>, <code>temp_f</code>, and a categorical <code>temp_category</code> label.</li><li>Assert that no wind speed value is negative to catch data quality issues before they propagate to reports.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">python · stage2_clean.py</span><button class="code-copy">📋 Copy</button></div>
 <pre>import pandas as pd
 
@@ -250,7 +255,7 @@ if __name__ == '__main__':
     print("Clean data saved.")</pre>
 </div>
 <h3 class="mt-16">Example 3 — Aggregate Stage: Polars Daily Summary</h3>
-<div class="wl-why"><p><strong>Why it matters:</strong> Stage 3 shows how to hand a pandas DataFrame to Polars for aggregation, taking advantage of Polars' speed for group-by operations, then return the result as a pandas DataFrame for compatibility with the rest of the pipeline.</p><ol class="wl-steps"><li>Convert the pandas DataFrame to a Polars DataFrame with &lt;code&gt;pl.from_pandas()&lt;/code&gt;.</li><li>Extract a date string from the &lt;code&gt;time&lt;/code&gt; column using string slicing, then group by city and date.</li><li>Aggregate mean, max, and min temperature, total precipitation, mean wind speed, and hourly record count in a single &lt;code&gt;.agg()&lt;/code&gt; call.</li><li>Sort the result and convert back to pandas with &lt;code&gt;.to_pandas()&lt;/code&gt; before saving.</li></ol></div><div class="code-block">
+<div class="wl-why"><p><strong>Why it matters:</strong> Stage 3 shows how to hand a pandas DataFrame to Polars for aggregation, taking advantage of Polars' speed for group-by operations, then return the result as a pandas DataFrame for compatibility with the rest of the pipeline.</p><ol class="wl-steps"><li>Convert the pandas DataFrame to a Polars DataFrame with <code>pl.from_pandas()</code>.</li><li>Extract a date string from the <code>time</code> column using string slicing, then group by city and date.</li><li>Aggregate mean, max, and min temperature, total precipitation, mean wind speed, and hourly record count in a single <code>.agg()</code> call.</li><li>Sort the result and convert back to pandas with <code>.to_pandas()</code> before saving.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">python · stage3_aggregate.py</span><button class="code-copy">📋 Copy</button></div>
 <pre>import polars as pl
 import pandas as pd
@@ -286,7 +291,7 @@ if __name__ == '__main__':
     print("Summary saved.")</pre>
 </div>
 <h3 class="mt-16">Example 4 — Store Stage: Partitioned Parquet + Report</h3>
-<div class="wl-why"><p><strong>Why it matters:</strong> Stage 4 shows how to write a partitioned Parquet dataset using PyArrow and produce a styled Excel report for stakeholders who cannot read Parquet files directly.</p><ol class="wl-steps"><li>Remove any existing output directory with &lt;code&gt;shutil.rmtree()&lt;/code&gt; to ensure the write is idempotent — running the pipeline twice produces the same result.</li><li>Convert the DataFrame to a PyArrow Table and call &lt;code&gt;pq.write_to_dataset()&lt;/code&gt; with &lt;code&gt;partition_cols=['city']&lt;/code&gt; and Snappy compression.</li><li>Write the daily summary and a trimmed raw data sheet to Excel using &lt;code&gt;pd.ExcelWriter&lt;/code&gt;, then apply header styling with OpenPyXL.</li><li>Freeze the header row in each sheet so analysts can scroll through data without losing column labels.</li></ol></div><div class="code-block">
+<div class="wl-why"><p><strong>Why it matters:</strong> Stage 4 shows how to write a partitioned Parquet dataset using PyArrow and produce a styled Excel report for stakeholders who cannot read Parquet files directly.</p><ol class="wl-steps"><li>Remove any existing output directory with <code>shutil.rmtree()</code> to ensure the write is idempotent — running the pipeline twice produces the same result.</li><li>Convert the DataFrame to a PyArrow Table and call <code>pq.write_to_dataset()</code> with <code>partition_cols=['city']</code> and Snappy compression.</li><li>Write the daily summary and a trimmed raw data sheet to Excel using <code>pd.ExcelWriter</code>, then apply header styling with OpenPyXL.</li><li>Freeze the header row in each sheet so analysts can scroll through data without losing column labels.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">python · stage4_store_report.py</span><button class="code-copy">📋 Copy</button></div>
 <pre>import pandas as pd
 import pyarrow as pa
@@ -410,8 +415,111 @@ print()
 print(json.dumps(manifest, indent=2))
 </pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add <code>'Paris'</code> to <code>CITIES</code>: <code>rows_ingested</code> rises from 60 to 80 and the daily summary gains Paris rows.</li><li>Lower the Hot threshold in <code>categorise</code> from 30 to 25: the Hot count rises from 11 to 19.</li><li>Raise the missing-value probability from 0.05 to 0.3: <code>rows_dropped</code> rises from 5 to 15.</li></ul></div>
 <!-- EXTENSIONS -->
-<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Steps</div><div class="card"><h3>Step 1 — Extract</h3><ul><li>Choose a public API (OpenWeather, JSONPlaceholder, SWAPI, etc.)</li><li>Write a requests client with timeout + retry + backoff</li><li>Handle pagination or multiple endpoints and store raw payloads</li></ul></div><div class="card"><h3>Step 2 — Transform</h3><ul><li>Load into pandas or polars</li><li>Cast types, validate required columns, measure null percentages</li><li>Add 2-3 derived columns (e.g. hour bucket, metric tier, status flag)</li></ul></div><div class="card"><h3>Step 3 — Load</h3><ul><li>Write Parquet to <code>output/date=YYYY-MM-DD/</code></li><li>Persist row counts and schema to manifest.json</li></ul></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card"><h3>Step 4 — Analyse</h3><ul><li>Print top categories, row counts, and basic summary metrics</li><li>Verify that reading back the Parquet reproduces the same row count</li></ul></div></details></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><h3>Level 1</h3><ul><li>Swap pandas for polars and compare runtime + memory</li><li>Add pydantic validation for incoming JSON records</li></ul></div><div class="card"><h3>Level 2</h3><ul><li>Add incremental loading: only fetch new records since the last run</li><li>Partition output by <code>date</code> and <code>region</code> for faster analytics</li></ul></div><div class="card"><h3>Level 3</h3><ul><li>Containerise the project with Docker and make the run command reproducible</li><li>Publish a small HTML data-quality report</li></ul></div></details></div></div>
+<div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Steps</div><p>Build your own version of the pipeline, one stage at a time. Step 1 follows Example 1 on the Code tab closely, and Step 2 follows Example 2. The solutions use the Open-Meteo weather API from the examples, which needs no key; any public API works the same way. You need an internet connection for Step 1.</p><div class="card"><h3>Step 1 — Extract</h3><ul><li>Choose a public API (OpenWeather, JSONPlaceholder, SWAPI, etc.)</li><li>Write a requests client with timeout + retry + backoff</li><li>Handle pagination or multiple endpoints and store raw payloads</li></ul><div class="hint">Start from Example 1. Wrap the <code>requests.get</code> call in the retry loop from Day 9: a <code>for attempt in range(1, 4)</code> loop with <code>try</code> and <code>except</code>, sleeping <code>2 ** attempt</code> seconds between tries. Before you build the DataFrame, write the untouched JSON answer to a file with <code>json.dump(payload, f)</code>. One request per city counts as "multiple endpoints".</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div>
+<pre>import json
+import os
+import time
+import requests
+import pandas as pd
+
+URL = 'https://api.open-meteo.com/v1/forecast'
+CITIES = [
+    {'name': 'London', 'lat': 51.51, 'lon': -0.13},
+    {'name': 'Tokyo',  'lat': 35.68, 'lon': 139.69},
+]
+RETRYABLE = (requests.exceptions.HTTPError,
+             requests.exceptions.Timeout,
+             requests.exceptions.ConnectionError)
+
+def get_with_retry(url, params, max_attempts=3):
+    for attempt in range(1, max_attempts + 1):
+        try:
+            r = requests.get(url, params=params, timeout=15)
+            r.raise_for_status()
+            return r.json()
+        except RETRYABLE as e:
+            if attempt == max_attempts:
+                raise                              # give up loudly
+            wait = 2 ** attempt                    # backoff: 2 s, then 4 s
+            print(f"  attempt {attempt} failed ({e}); waiting {wait} s")
+            time.sleep(wait)
+
+def extract():
+    os.makedirs('raw', exist_ok=True)
+    frames = []
+    for city in CITIES:                            # one request per city
+        params = {
+            'latitude':      city['lat'],
+            'longitude':     city['lon'],
+            'hourly':        'temperature_2m,precipitation,windspeed_10m',
+            'forecast_days': 3,
+            'timezone':      'auto',
+        }
+        payload = get_with_retry(URL, params)
+
+        # store the raw payload before touching it
+        with open(f"raw/{city['name'].lower()}.json", 'w') as f:
+            json.dump(payload, f)
+
+        frames.append(pd.DataFrame({
+            'city':          city['name'],
+            'time':          payload['hourly']['time'],
+            'temperature_c': payload['hourly']['temperature_2m'],
+            'precipitation': payload['hourly']['precipitation'],
+            'windspeed_kmh': payload['hourly']['windspeed_10m'],
+        }))
+        print(f"  {city['name']}: {len(frames[-1])} rows")
+    return pd.concat(frames, ignore_index=True)
+
+if __name__ == '__main__':
+    raw_df = extract()
+    raw_df.to_parquet('raw/weather_raw.parquet', index=False)
+    print(f"Extracted {len(raw_df)} rows")</pre></div>
+<p><strong>Why:</strong> Each rule from the Extract stage is one line here: a timeout on the call, <code>raise_for_status()</code> straight after it, a growing wait between attempts, and the raw payload saved before any processing. If Step 2 has a bug, you fix it and re-run from the files in <code>raw/</code> without calling the API again.</p></div></div><div class="card"><h3>Step 2 — Transform</h3><ul><li>Load into pandas or polars</li><li>Cast types, validate required columns, measure null percentages</li><li>Add 2-3 derived columns (e.g. hour bucket, metric tier, status flag)</li></ul><div class="hint">Follow Example 2. Check the required columns first, so a renamed API field fails with a clear message. <code>df.isnull().mean() * 100</code> gives the percentage of nulls per column. Build each derived column from an existing one: the hour comes from <code>df['time'].dt.hour</code>, a tier comes from a small function passed to <code>.apply()</code>, and a flag is a comparison such as <code>df['windspeed_kmh'] &gt; 30</code>.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div>
+<pre>import pandas as pd
+
+REQUIRED = ['city', 'time', 'temperature_c', 'precipitation', 'windspeed_kmh']
+
+def transform(df):
+    df = df.copy()
+
+    # 1) validate required columns before anything else
+    missing = [c for c in REQUIRED if c not in df.columns]
+    assert not missing, f"Missing columns: {missing}"
+
+    # 2) cast types
+    df['time'] = pd.to_datetime(df['time'])
+    df['temperature_c'] = df['temperature_c'].astype('float64')
+
+    # 3) measure nulls, then handle them column by column
+    print("Null % per column:")
+    print((df.isnull().mean() * 100).round(1))
+    df = df.dropna(subset=['temperature_c'])               # core metric: drop
+    df['precipitation'] = df['precipitation'].fillna(0.0)  # optional: fill
+    df['windspeed_kmh'] = df['windspeed_kmh'].fillna(0.0)
+
+    # 4) three derived columns
+    df['date'] = df['time'].dt.date.astype(str)            # for partitioning later
+    def hour_bucket(hour):
+        if hour &lt; 6:   return 'night'
+        if hour &lt; 12:  return 'morning'
+        if hour &lt; 18:  return 'afternoon'
+        return 'evening'
+    df['hour_bucket'] = df['time'].dt.hour.apply(hour_bucket)
+    df['is_windy'] = df['windspeed_kmh'] &gt; 30              # status flag
+
+    # 5) validate the result
+    assert (df['windspeed_kmh'] &gt;= 0).all(), "Negative wind speed detected!"
+    return df
+
+if __name__ == '__main__':
+    raw = pd.read_parquet('raw/weather_raw.parquet')
+    clean = transform(raw)
+    clean.to_parquet('weather_clean.parquet', index=False)
+    print(clean.head())
+    print(f"Clean rows: {len(clean)}")</pre></div>
+<p><strong>Why:</strong> The order matters. You check the columns exist before you use them, cast before you compute on dates, and measure the nulls before you drop or fill, so the printout shows what the raw data really looked like. The final <code>assert</code> stops the run if a bad value survived, which is cheaper than a wrong number on a dashboard.</p></div></div><div class="card"><h3>Step 3 — Load</h3><ul><li>Write Parquet to <code>output/date=YYYY-MM-DD/</code></li><li>Persist row counts and schema to manifest.json</li></ul><div class="hint">Your clean table needs a <code>date</code> column stored as text, such as <code>2024-06-01</code>. Then <code>df.to_parquet('output', partition_cols=['date'], index=False)</code> creates one <code>date=YYYY-MM-DD</code> folder per day. Delete the <code>output</code> folder at the start of each run with <code>shutil.rmtree</code>, as Example 4 does, so a second run does not double the rows. For the manifest, build a dict with the run time, <code>len(df)</code> and <code>{col: str(dtype) for col, dtype in df.dtypes.items()}</code>, then write it with <code>json.dump</code>.</div></div><details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card"><h3>Step 4 — Analyse</h3><ul><li>Print top categories, row counts, and basic summary metrics</li><li>Verify that reading back the Parquet reproduces the same row count</li></ul><div class="hint">Read everything back with <code>pd.read_parquet('output')</code>; pandas reads all the date folders as one table. Compare <code>len(back)</code> with the row count in <code>manifest.json</code>. For the top categories use <code>back['city'].value_counts()</code> or a <code>groupby()</code> with <code>mean()</code>.</div></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><h3>Level 1</h3><ul><li>Swap pandas for polars and compare runtime + memory</li><li>Add pydantic validation for incoming JSON records</li></ul></div><div class="card"><h3>Level 2</h3><ul><li>Add incremental loading: only fetch new records since the last run</li><li>Partition output by <code>date</code> and <code>region</code> for faster analytics</li></ul></div><div class="card"><h3>Level 3</h3><ul><li>Containerise the project with Docker and make the run command reproducible</li><li>Publish a small HTML data-quality report</li></ul></div></details></div></div>
 <div class="tab-pane" id="quiz"><div class="section-block"><div class="section-heading">📊 Review Quiz</div><div id="quizContainer"><div class="quiz-q"><div class="quiz-label">Q1. Why is Parquet better than CSV for analytics?</div><div class="quiz-opt" data-correct="false">CSV is columnar and compressed</div><div class="quiz-opt" data-correct="true">Parquet is columnar, compressed, and supports predicate pushdown</div><div class="quiz-opt" data-correct="false">Parquet is plain text and easy to diff</div><div class="quiz-opt" data-correct="false">CSV stores types natively</div></div><div class="quiz-q"><div class="quiz-label">Q2. What does requests.Session() help with?</div><div class="quiz-opt" data-correct="false">Converts JSON to DataFrames</div><div class="quiz-opt" data-correct="true">Reuses connections and persists settings like headers/cookies between requests</div><div class="quiz-opt" data-correct="false">Automatically retries failed requests</div><div class="quiz-opt" data-correct="false">Writes response data to Parquet</div></div><div class="quiz-q"><div class="quiz-label">Q3. What is the difference between pandas and polars?</div><div class="quiz-opt" data-correct="false">pandas is Rust-based and lazy by default</div><div class="quiz-opt" data-correct="true">polars is generally faster and memory-efficient for many workloads; pandas is more mature and widely used</div><div class="quiz-opt" data-correct="false">They are the same library with different names</div><div class="quiz-opt" data-correct="false">polars cannot read Parquet</div></div><div class="quiz-q"><div class="quiz-label">Q4. Why write a manifest.json after the run?</div><div class="quiz-opt" data-correct="false">It replaces the Parquet output</div><div class="quiz-opt" data-correct="true">It records run metadata (row counts, schema, duration, timestamp) for auditability</div><div class="quiz-opt" data-correct="false">It is required by pandas</div><div class="quiz-opt" data-correct="false">It encrypts the dataset</div></div><div class="quiz-q"><div class="quiz-label">Q5. What is a partition in Parquet datasets?</div><div class="quiz-opt" data-correct="false">A duplicate copy of the same file</div><div class="quiz-opt" data-correct="true">A folder-based subdivision of the dataset, often by date or category, used to prune reads</div><div class="quiz-opt" data-correct="false">The header row of a Parquet file</div><div class="quiz-opt" data-correct="false">A way to split a DataFrame into columns</div></div></div><div class="quiz-actions"><button class="btn btn-primary" id="quizSubmit">Submit Answers</button><button class="btn btn-ghost" id="quizReset">Reset</button></div><div class="quiz-result" id="quizResult"></div></div></div>
 <div class="tab-pane" id="answers">
 <div class="section-heading"><span class="icon">✅</span>Quiz Answers &amp; Explanations</div>
@@ -423,6 +531,8 @@ print(json.dumps(manifest, indent=2))
 </div>
 <!-- INTERVIEW -->
 <div class="tab-pane" id="interview">
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
+
 <div class="section-heading"><span class="icon">🎤</span>Phase 6 Capstone Interview Questions</div>
 <div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>Walk me through how you'd build a pipeline to ingest data from a REST API and store it in a data lake.</strong></p><p>Fetch with requests (pagination loop, retry, timeout). Parse JSON to Pandas. Clean dtypes, drop/fill nulls, add derived columns. Validate with assertions. Write as partitioned Parquet (pyarrow.parquet.write_to_dataset). Track watermark for incremental runs. Generate Excel + chart for reporting.</p></div>
 <div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>You have 10M rows to aggregate. Would you use Pandas or Polars? Why?</strong></p><p>Polars. It uses multi-threaded execution and Arrow memory natively. For group-by aggregations on 10M rows, Polars is typically 10–20x faster than Pandas. Pandas is better for flexible row-level transforms (apply, str methods). Production pipelines often use both: Pandas for cleaning, Polars for aggregation.</p></div>
@@ -496,8 +606,8 @@ print(json.dumps(manifest, indent=2))
 </div>
 </div>
 <script>window.FLASHCARD_DATA = [{"q": "Why is Parquet preferred over CSV in analytics pipelines?", "a": "Because it is columnar, compressed, preserves data types, and supports partition pruning and predicate pushdown — scans are faster and cheaper."}, {"q": "What is the benefit of using requests.Session()?", "a": "It reuses HTTP connections and shared headers, which reduces overhead when making many requests to the same API."}, {"q": "How do you implement retries with exponential backoff in requests?", "a": "Mount a urllib3 Retry adapter on the Session: Retry(total=3, backoff_factor=2, status_forcelist=[429,500,502,503,504]). This retries on transient errors with 2s, 4s, 8s delays."}, {"q": "What is the key performance difference between pandas and polars for large aggregations?", "a": "Polars uses multi-threaded execution and Apache Arrow natively — group-by aggregations are typically 5-20x faster than pandas for millions of rows."}, {"q": "How do you write partitioned Parquet files in Python?", "a": "Use pyarrow.parquet.write_to_dataset(table, root_path='output/', partition_cols=['date', 'region']). Queries filtering on those columns skip entire partitions."}, {"q": "What should a pipeline manifest.json record?", "a": "Row count ingested, schema hash or column list, run start/end timestamps, duration, success/failure status, and any skipped or error records."}, {"q": "When should you fill nulls with 0 vs forward-fill vs drop?", "a": "Fill with 0 when 0 is the correct business value (e.g. no rain = 0mm). Forward-fill for time series gaps. Drop when a missing value makes the row invalid for analysis."}, {"q": "What is predicate pushdown in Parquet?", "a": "The ability to skip entire row groups based on min/max statistics stored in the Parquet footer — a WHERE clause is evaluated against metadata before reading any actual data."}];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-06';</script>
 </main></body>

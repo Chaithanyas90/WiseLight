@@ -1,0 +1,279 @@
+day: 64
+title: "Dynamic Programming V: States and Intervals"
+subtitle: Trade stocks with state machines, and solve problems over ranges of an array.
+module: "Module 0.9 — Algorithm Design Paradigms"
+hook: "If you had known every price in advance, what was the most you could have made with at most two trades?"
+bigidea: "Make the situation part of the state, or make the range part of the state."
+recap: "Yesterday: you filled tables over string prefixes."
+before:
+  - text: "You can define states and transitions (Day 60)"
+    href: "day-60.html"
+  - text: "You know palindromes and tries of words (Days 63 and 43)"
+    href: "day-63.html"
+objectives:
+  - {icon: "🔄", title: "Model trading as a state machine", why: "All stock variants become one idea."}
+  - {icon: "📐", title: "Solve interval DP", why: "The answer for a range comes from splits."}
+  - {icon: "✂️", title: "Cut a string into words or palindromes", why: "Partition DP."}
+  - {icon: "🎈", title: "Choose what happens last", why: "It untangles balloon bursting."}
+sections:
+  - heading: "🔄 State machines"
+    body: |
+      A traffic light is always in one state and moves between them by fixed rules.
+
+      Each day you are **holding** a share or **not holding** one (**sold**). Some variants add a **cooldown** state.
+
+      | Variant | Change |
+      | One trade | Buying starts from 0 money |
+      | Unlimited | Buying starts from the current cash |
+      | At most k trades | A pair of states for each trade |
+      | Cooldown | Buy only after resting a day |
+      | Fee | Subtract the fee when selling |
+
+      For each day keep the best money possible in each state: `O(n)` for a fixed number of states.
+
+      TIP: The traffic light shows allowed changes. Where it stops working: a light follows a timer, while you choose whether to move.
+  - heading: "📐 Interval DP"
+    body: |
+      To plan how to join train carriages, you try each place for the final coupling.
+
+      `dp[i][j]` is the best answer for the range i to j. Choose a split point k and combine the two sides. Fill by **increasing length**, so shorter ranges are ready. It is usually `O(n³)`.
+
+      - **Matrix chain:** the order of multiplying matrices changes the work, though not the result.
+      - **Merge stones** (two at a time): best cost of each side plus the total weight.
+  - heading: "🎈 Think about the last step"
+    body: |
+      When demolishing a row of towers, deciding which falls last leaves two separate stretches.
+
+      **Burst balloons:** popping a balloon earns its number times its neighbours. Choosing the **first** to pop mixes the two sides. Choosing the **last** one k in a range keeps them independent: `dp[i][k] + dp[k][j] + a[i] * a[k] * a[j]`.
+  - heading: "✂️ Partitioning"
+    body: |
+      Reading a sentence with no spaces, you look for the last word and check what comes before.
+
+      - **Word break:** `ok[i]` is true if some earlier `ok[j]` is true and the piece from j to i is a word.
+      - **Palindrome partitioning II:** fewest cuts so every piece is a palindrome: `cuts[i] = min(cuts[j - 1] + 1)`.
+
+      WARN: Interval problems that are `O(n³)` suit n of a few hundred at most.
+    deeper:
+      label: "Go deeper: unlimited trades as greedy (optional)"
+      body: |
+        With unlimited trades and no fee, adding every rise from one day to the next gives the same answer as the state machine.
+terms:
+  - [State machine, "A set of situations and allowed moves."]
+  - [Transaction, "A buy followed by a sell."]
+  - [Cooldown, "A required rest after selling."]
+  - [Interval DP, "States that are ranges."]
+  - [Split point, "Where a range is divided."]
+  - [Partition DP, "Cutting a sequence into valid pieces."]
+  - [Associativity, "Grouping does not change the matrix result."]
+diagram:
+  title: "Stock states"
+  desc: "Buy to hold, sell to leave, rest and buy again."
+  caption: "A cooldown adds one step between selling and buying."
+  nodes:
+    - {label: "Free", sub: "may buy", kind: src}
+    - {label: "Holding", sub: "may sell", kind: proc}
+    - {label: "Sold", sub: "just now", kind: store}
+    - {label: "Rest", sub: "then free", kind: out}
+check:
+  q: "Why does choosing the last balloon make the two sides independent?"
+  a: "Until that balloon is popped it stands between them, so neither side ever touches the other."
+examples:
+  - title: "The stock family"
+    why: "One loop with different transitions."
+    steps:
+      - "`hold` is money while owning a share."
+      - "Arrays give one pair of states per trade."
+    code: |
+      function oneTrade(p) {
+        let low = Infinity, best = 0;
+        for (const x of p) { low = Math.min(low, x); best = Math.max(best, x - low); }
+        return best;
+      }
+
+      function unlimited(p, fee = 0) {
+        let free = 0, hold = -Infinity;
+        for (const x of p) [free, hold] = [Math.max(free, hold + x - fee), Math.max(hold, free - x)];
+        return free;
+      }
+
+      function atMost(p, k) {
+        const hold = new Array(k + 1).fill(-Infinity), free = new Array(k + 1).fill(0);
+        for (const x of p) for (let t = 1; t <= k; t++) {
+          hold[t] = Math.max(hold[t], free[t - 1] - x);
+          free[t] = Math.max(free[t], hold[t] + x);
+        }
+        return free[k];
+      }
+
+      function cooldown(p) {
+        let hold = -Infinity, sold = 0, rest = 0;
+        for (const x of p) [hold, sold, rest] = [Math.max(hold, rest - x), hold + x, Math.max(rest, sold)];
+        return Math.max(sold, rest);
+      }
+
+      console.log(oneTrade([7, 1, 5, 3, 6, 4]), unlimited([7, 1, 5, 3, 6, 4]));
+      console.log(atMost([3, 3, 5, 0, 0, 3, 1, 4], 2), atMost([3, 2, 6, 5, 0, 3], 2));
+      console.log(cooldown([1, 2, 3, 0, 2]), unlimited([1, 3, 2, 8, 4, 9], 2));
+  - title: "Matrix chain, balloons and stones"
+    why: "Three interval problems."
+    steps:
+      - "A memo replaces filling by length."
+      - "Each tries every split."
+    code: |
+      const memo = f => { const m = new Map(); return (i, j) => { const k = i + "," + j; if (!m.has(k)) m.set(k, f(i, j)); return m.get(k); }; };
+      const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
+
+      function chain(d) {
+        const go = memo((i, j) => j - i < 2 ? 0 :
+          Math.min(...range(i + 1, j).map(k => go(i, k) + go(k, j) + d[i] * d[k] * d[j])));
+        return go(0, d.length - 1);
+      }
+
+      function balloons(nums) {
+        const a = [1, ...nums, 1];
+        const go = memo((i, j) => j - i < 2 ? 0 :
+          Math.max(...range(i + 1, j).map(k => go(i, k) + go(k, j) + a[i] * a[k] * a[j])));
+        return go(0, a.length - 1);
+      }
+
+      function stones(s) {
+        const sum = [0];
+        for (const x of s) sum.push(sum[sum.length - 1] + x);
+        const go = memo((i, j) => i === j ? 0 :
+          Math.min(...range(i, j).map(k => go(i, k) + go(k + 1, j))) + sum[j + 1] - sum[i]);
+        return go(0, s.length - 1);
+      }
+
+      console.log(chain([40, 20, 30, 10, 30]));
+      console.log(balloons([3, 1, 5, 8]));
+      console.log(stones([3, 2, 4, 1]));
+  - title: "Word break and palindrome cuts"
+    why: "Look at the last piece."
+    steps:
+      - "`ok[0]` is the empty start."
+      - "Cuts start at -1 for the empty string."
+    code: |
+      function wordBreak(s, words) {
+        const set = new Set(words), ok = [true];
+        for (let i = 1; i <= s.length; i++) {
+          ok[i] = false;
+          for (let j = 0; j < i; j++) if (ok[j] && set.has(s.slice(j, i))) { ok[i] = true; break; }
+        }
+        return ok[s.length];
+      }
+
+      function minCuts(s) {
+        const isPal = t => t === [...t].reverse().join("");
+        const cuts = [-1];
+        for (let i = 1; i <= s.length; i++) {
+          cuts[i] = Infinity;
+          for (let j = 0; j < i; j++) if (isPal(s.slice(j, i))) cuts[i] = Math.min(cuts[i], cuts[j] + 1);
+        }
+        return cuts[s.length];
+      }
+
+      console.log(wordBreak("leetcode", ["leet", "code"]), wordBreak("catsandog", ["cats", "dog", "sand", "and", "cat"]));
+      console.log(minCuts("aab"), minCuts("racecar"));
+tryit:
+  title: "Watch the trading states"
+  intro: "It prints the money in each state day by day."
+  code: |
+    const prices = [2, 4, 1, 7];
+    let free = 0, hold = -Infinity;
+    for (const p of prices) {
+      [free, hold] = [Math.max(free, hold + p), Math.max(hold, free - p)];
+      console.log("price " + p + ": free " + free + ", holding " + hold);
+    }
+    console.log("profit: " + free);
+  next:
+    - do: "Use falling prices `[7, 5, 3]`. The profit is 0."
+      replace: [["[2, 4, 1, 7]", "[7, 5, 3]"]]
+      expect: "profit: 0"
+    - do: "Use rising prices `[1, 2, 3, 4]`. The profit is 3."
+      replace: [["[2, 4, 1, 7]", "[1, 2, 3, 4]"]]
+      expect: "profit: 3"
+    - do: "Subtract a fee of 2 when selling, `hold + p - 2`. The profit becomes 4."
+      replace: [["hold + p)", "hold + p - 2)"]]
+      expect: "profit: 4"
+practice:
+  - title: "Sum of rises"
+    task: |
+      Add all daily rises of `[7,1,5,3,6,4]`.
+    hint: "Add the difference when it is positive."
+    solution: |
+      const p = [7, 1, 5, 3, 6, 4];
+      let total = 0;
+      for (let i = 1; i < p.length; i++) total += Math.max(0, p[i] - p[i - 1]);
+      console.log(total);
+    why: "It is 4 + 3, matching the unlimited trades answer."
+  - title: "Three matrices"
+    task: |
+      Sizes are 10×30, 30×5 and 5×60. Which order needs fewer multiplications?
+    hint: "Multiplying p×q by q×r costs p×q×r."
+    solution: |
+      const first = 10 * 30 * 5 + 10 * 5 * 60;
+      const second = 30 * 5 * 60 + 10 * 30 * 60;
+      console.log(first, second);
+    why: "Grouping the first two costs 4,500 and the other way 27,000."
+  - title: "Count the breakings"
+    task: |
+      Count the ways to split "catsanddog" with cats, dog, sand, and, cat.
+    hint: "Add instead of using true and false."
+assignments:
+  - {tier: 1, title: "Draw the machine", task: "Draw the cooldown state machine with its transitions."}
+  - {tier: 2, title: "Bottom up chain", task: "Rewrite matrix chain as a table filled by increasing length."}
+quiz:
+  - q: "What are the basic stock states?"
+    options: ["Up and down", "Holding and not holding", "Odd and even days", "High and low"]
+    answer: 1
+    explain: "They decide what you may do."
+  - q: "Interval DP is filled in order of?"
+    options: ["Increasing length", "Decreasing values", "Random ranges", "The first index only"]
+    answer: 0
+    explain: "Short ranges are needed first."
+  - q: "In burst balloons, k is chosen as the..."
+    options: ["First popped", "Last popped", "Largest", "Middle"]
+    answer: 1
+    explain: "That separates the two sides."
+  - q: "Typical time of interval DP?"
+    options: ["O(n)", "O(n log n)", "O(n³)", "O(2ⁿ)"]
+    answer: 2
+    explain: "n² ranges times n splits."
+  - q: "Matrix chain changes what?"
+    options: ["The result", "The number of multiplications", "The matrix sizes", "Nothing"]
+    answer: 1
+    explain: "The result is the same in any grouping."
+  - q: "Word break asks whether..."
+    options: ["A string can be cut into dictionary words", "Words are sorted", "A word is a palindrome", "Letters repeat"]
+    answer: 0
+    explain: "Each piece must be in the dictionary."
+interview:
+  - {level: Intermediate, q: "How do you handle stock problems with rules?", a: "Define states such as holding, sold and resting, and write how money changes between them each day."}
+  - {level: Advanced, q: "What is interval DP?", a: "DP whose state is a range, solved by trying each split point and filling short ranges first."}
+  - {level: Intermediate, q: "Solve word break.", a: "A position is reachable if an earlier reachable position is followed by a dictionary word ending here."}
+mistakes:
+  - ["Updating states in the wrong order", "A day's buy may use the same day's sale."]
+  - ["Choosing the first balloon", "The subproblems depend on each other."]
+  - ["Missing padding ones", "Edge balloons need neighbours."]
+  - ["Cubic DP on large n", "It will be too slow."]
+summary:
+  - "Put the situation in the state."
+  - "Put the range in the state."
+  - "Think about the last action."
+  - "Partition DP looks at the last piece."
+cheatsheet:
+  - ["Hold", "`max(hold, free - p)`", "Buy"]
+  - ["Free", "`max(free, hold + p)`", "Sell"]
+  - ["Fee", "Subtract on sale", "Cost"]
+  - ["Interval", "Try every k", "`O(n³)`"]
+  - ["Word break", "`ok[j]` and word", "Partition"]
+  - ["Cuts", "`cuts[j] + 1`", "Fewest"]
+flashcards:
+  - ["One trade method?", "Track the lowest price so far."]
+  - ["Cooldown means?", "No buying right after selling."]
+  - ["State for k trades?", "Trade number and holding or not."]
+  - ["Fill interval tables by?", "Length."]
+  - ["Cost of p×q by q×r?", "p × q × r."]
+  - ["Padding value in balloons?", "1."]
+  - ["Cuts for a palindrome?", "0."]
+  - ["ok[0] in word break?", "true."]

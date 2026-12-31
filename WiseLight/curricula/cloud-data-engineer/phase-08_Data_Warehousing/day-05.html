@@ -5,8 +5,10 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Day 5 — Partitioning, Clustering &amp; File Layout | Phase 8 | Cloud Data Engineer</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
-<link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/><link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/></head>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
+<link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/><link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/><script src="day-05.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
+</head>
 <body>
 <div class="sidebar" id="sidebar"></div>
 <main class="main-content">
@@ -46,7 +48,7 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
 <!-- OBJECTIVES -->
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A query that scans 2 TB of data costs ten times more and takes ten times longer than one that scans 200 GB — even when both return the same answer. Partitioning, clustering, and smart file layout are the techniques that make the difference.</p><p class="wl-bigidea"><strong>Big idea:</strong> Store data so that queries can skip as much of it as possible.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A query that scans 2 TB of data costs ten times more and takes ten times longer than one that scans 200 GB — even when both return the same answer. Partitioning, clustering, and smart file layout are the techniques that make the difference.</p><p class="wl-bigidea"><strong>Big idea:</strong> Store data so that queries can skip as much of it as possible.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Parquet and columnar files.</strong> You have written and read a Parquet file (<a href="../phase-06_Python_Libraries/day-07.html">Python Libraries, Day 7</a>).</li><li><strong>How each warehouse skips data.</strong> Snowflake micro-partitions (<a href="day-02.html">Day 2</a>), BigQuery partitions and clustering (<a href="day-03.html">Day 3</a>) and Redshift sort keys (<a href="day-04.html">Day 4</a>).</li><li><strong>The landing zone and the data lake.</strong> You know that raw files sit in object storage before they reach warehouse tables (<a href="day-01.html">Day 1</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">📁</span><div class="obj-text"><strong>Compare partitioning across three DWH platforms</strong>Knowing how Snowflake, BigQuery, and Redshift each implement partitioning lets you write queries that skip data automatically.</div></div>
@@ -56,6 +58,8 @@
 </div></div>
 <!-- THEORY -->
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you chose distribution and sort keys in Redshift. Today you put the three warehouses side by side and see that partitioning, clustering and file layout are one idea: do not read data you do not need.</p>
+<div class="wl-later"><strong>You will meet these later.</strong> Half of today is about files in a data lake, and the tools that work on those files come later in the course. <strong>Spark</strong> is an engine that processes big data on many machines, and <strong>PySpark</strong> is its Python interface. Each has its own phase. In today's code, read <code>df.write.partitionBy(...).parquet(path)</code> as "save this table as Parquet files, one folder per value", and <code>df.coalesce(n)</code> as "write it as n files". <strong>Kafka</strong> carries a continuous stream of messages between programs. Kafka Connect and the schema registry belong to it. <strong>Delta Lake</strong> is a table format built on Parquet files, taught in the Lakehouse phase. <strong>Hive</strong> is an older SQL engine for big data. <strong>Athena</strong> and <strong>Presto</strong> run SQL directly over files in storage. <strong>S3</strong> is the Amazon file storage service you met on Day 4. You only need these one-line descriptions today.</div>
 <div class="section-block">
 <div class="section-heading">📁 What Partitioning Does and Why</div><p>Imagine a huge warehouse where every box is thrown into one giant pile. To find last Tuesday's order, you would have to dig through everything. Now imagine the same boxes sorted onto labelled shelves. You walk straight to the right shelf.</p><p>That is partitioning. You split a large table into physically separate pieces. A query that needs one piece never touches the others. As a data engineer, you care because less data read means faster queries and a smaller bill.</p>
 
@@ -79,9 +83,9 @@ CREATE TABLE table_name (
   other_column VARCHAR(256)
 )
 SORTKEY (sort_column);  -- rows sorted on disk; zone maps skip 1 MB blocks</pre></div>
-<ul class="wl-points"><li><strong>BigQuery</strong> stores each partition as its own physical segment. Add <code>require_partition_filter = TRUE</code> and nobody can run an accidental full scan by forgetting the filter.</li><li><strong>Snowflake micro-partitions</strong> are immutable files of 50–500 MB that Snowflake creates for you. For each column, it keeps min and max metadata so it can skip files quickly.</li><li><strong>Snowflake CLUSTER BY</strong> is your nudge when the automatic layout is not enough. It places rows with similar values close together so pruning works better.</li><li><strong>Redshift SORTKEY</strong> makes Redshift sort rows on disk and store them in 1 MB blocks. Each block carries a zone map that records its min and max values.</li><li><strong>Zone map pruning</strong> is a simple range check. If a block's max is below your filter's lower bound, or its min is above the upper bound, the block is skipped.</li></ul>
+<ul class="wl-points"><li><strong>BigQuery</strong> stores each partition as its own physical segment. Add <code>require_partition_filter = TRUE</code> and nobody can run an accidental full scan by forgetting the filter.</li><li><strong>Snowflake micro-partitions</strong> are immutable files of 50–500 MB that Snowflake creates for you. For each column, it keeps min and max metadata so it can skip files quickly.</li><li><strong>Snowflake CLUSTER BY</strong> is your nudge when the automatic layout is not enough. BigQuery and Redshift make you declare the partition or sort key upfront, but here you add clustering only when pruning is not good enough. It places rows with similar values close together so pruning works better.</li><li><strong>Redshift SORTKEY</strong> makes Redshift sort rows on disk and store them in 1 MB blocks. Each block carries a zone map that records its min and max values.</li><li><strong>Zone map pruning</strong> is a simple range check. If a block's max is below your filter's lower bound, or its min is above the upper bound, the block is skipped.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Platform</th><th>Partition mechanism</th><th>Key option / command</th><th>Declared upfront?</th></tr><tr><td>BigQuery</td><td>Explicit segments by date or range</td><td><code>PARTITION BY</code>, <code>require_partition_filter</code></td><td>Yes</td></tr><tr><td>Snowflake</td><td>Automatic micro-partitions (50–500 MB)</td><td><code>CLUSTER BY</code> (optional)</td><td>No (clustering optional)</td></tr><tr><td>Redshift</td><td>1 MB disk blocks with zone maps</td><td><code>SORTKEY</code></td><td>Yes</td></tr></table></div>
-<div class="callout info"><span class="callout-icon">ℹ️</span><div>With BigQuery and Redshift, you declare the partition or sort key upfront. Snowflake builds micro-partitions on its own, so you add <code>CLUSTER BY</code> only when pruning is not good enough.</div></div>
+
 </div>
 <div class="section-block">
 <div class="section-heading">🗂️ Hive-Style Directories in Data Lakes</div><p>In a data lake there is no table engine managing shelves for you. There are just files in object storage. So you make the shelves yourself, using folders.</p><p>This is the Hive-style directory layout. The folder names carry the partition values, and query engines read those names to decide what to open and what to ignore.</p>
@@ -99,9 +103,9 @@ SORTKEY (sort_column);  -- rows sorted on disk; zone maps skip 1 MB blocks</pre>
 <div class="section-block">
 <div class="section-heading">💾 File Formats: Parquet, ORC, Avro, CSV</div><p>Think of file formats as different ways to pack a suitcase. Some let you grab just the socks. Others make you unpack everything to find them.</p><p>Your choice of format decides how fast data is read and how much space it takes. Pick well and you get speed and savings almost for free.</p>
 
-<ul class="wl-points"><li><strong>Parquet</strong> is columnar. If your query needs 3 of 50 columns, the other 47 are skipped entirely. It also compresses very well.</li><li><strong>Parquet support</strong> covers Spark, BigQuery, Redshift, Athena and Snowflake external tables. That wide support is why it is the default choice.</li><li><strong>ORC</strong> is also columnar and brings similar benefits. Reach for it mainly when your pipeline is Hive-centric.</li><li><strong>Avro</strong> is row-based and fits Kafka event streaming nicely. Kafka Connect supports it natively, and a schema registry handles schema evolution.</li><li><strong>Avro analytical performance</strong> is weak. Even if you want one column, you still read every field of every row.</li><li><strong>CSV / JSON</strong> offer no compression and no schema enforcement. Keep them in the raw landing zone and never use them for curated analytical tables.</li></ul>
+<ul class="wl-points"><li><strong>Parquet</strong> is columnar. If your query needs 3 of 50 columns, the other 47 are skipped entirely. It also compresses very well.</li><li><strong>Parquet support</strong> covers Spark, BigQuery, Redshift, Athena and Snowflake external tables. That wide support is why it is the default choice.</li><li><strong>ORC</strong> is also columnar and brings similar benefits. Reach for it mainly when your pipeline is Hive-centric.</li><li><strong>Avro</strong> is row-based and fits Kafka event streaming nicely. Kafka Connect supports it natively, and a schema registry handles schema evolution.</li><li><strong>Avro analytical performance</strong> is weak. Even if you want one column, you still read every field of every row. Avro is not a drop-in replacement for Parquet: if you use it for analytics just because it is already in your pipeline, expect much slower queries.</li><li><strong>CSV / JSON</strong> offer no compression and no schema enforcement. Keep them in the raw landing zone and never use them for curated analytical tables.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Format</th><th>Layout</th><th>Best use case</th><th>Avoid when</th></tr><tr><td><code>Parquet</code></td><td>Columnar</td><td>Analytical lakes and DWH ingest</td><td>Row-level streaming ingestion</td></tr><tr><td><code>ORC</code></td><td>Columnar</td><td>Hive-centric pipelines</td><td>Non-Hive stacks (use Parquet instead)</td></tr><tr><td><code>Avro</code></td><td>Row-based</td><td>Kafka streaming with schema registry</td><td>Running analytical queries</td></tr><tr><td><code>CSV / JSON</code></td><td>Row-based</td><td>Raw landing zone only</td><td>Curated or analytical tables</td></tr></table></div>
-<div class="callout warn"><span class="callout-icon">⚠️</span><div>Avro is not a drop-in replacement for Parquet. If you use it for analytics just because it is already in your pipeline, expect much slower queries.</div></div>
+
 </div>
 <div class="section-block">
 <div class="section-heading">⚡ File Size, Compaction, and Partition Granularity</div><p>Picture a library where every page of every book is filed as its own card. Finding anything would take forever, even though the shelves are well labelled. Files work the same way.</p><p>Even with a good format and a good layout, too many tiny files or too fine a partition scheme will slow you down. This section is about getting the sizes right.</p>
@@ -147,7 +151,8 @@ WHERE year = 2024 AND month = 1 AND day = 15;
 <!-- CODE -->
 <div class="tab-pane" id="code">
 <div class="section-heading"><span class="icon">💻</span>Code Examples</div>
-<h3>Example 1 — Partition Layout with PySpark</h3>
+<p>Examples 1 and 2 are PySpark scripts. You have not learned Spark yet, so they are folded away below. Open them if you are curious, and come back to them after the PySpark phase. Example 3 is plain SQL on the three warehouses you know. Example 4 is a short PySpark script that Exercise 2 builds on, with every line explained.</p>
+<details class="wl-more"><summary>More examples (optional) · 2 more</summary><h3>Example 1 — Partition Layout with PySpark</h3>
 <div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to write a PySpark DataFrame to S3 with Hive-style partitioning and how to control file count with coalesce. Getting this right is the foundation of efficient data lake storage.</p><ol class="wl-steps"><li>Extract year, month, and day columns from the sale_date field so PySpark can use them as partition keys.</li><li>Call partitionBy('year', 'month', 'day') on the DataFrameWriter to create one subdirectory per date combination.</li><li>Use coalesce(4) before writing to merge output into four files per partition, avoiding the small files problem.</li><li>Write in Parquet format so downstream engines (Athena, Spark, BigQuery) can read it efficiently.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">python · spark_partitioning.py</span><button class="code-copy">📋 Copy</button></div>
 <pre>from pyspark.sql import SparkSession
@@ -197,6 +202,7 @@ df.write \
 # ZSTD: better compression (smaller files), slightly slower
 # Gzip: smallest files, slowest decompression (avoid for frequently queried data)</pre>
 </div>
+</details>
 <h3 class="mt-16">Example 3 — Partition Pruning in BigQuery and Snowflake</h3>
 <div class="wl-why"><p><strong>Why it matters:</strong> This SQL example shows the correct and incorrect ways to write partition filter predicates across BigQuery, Snowflake, and Redshift, making the pruning rules concrete and comparable.</p><ol class="wl-steps"><li>In BigQuery, a BETWEEN predicate on the partition column triggers physical segment skipping; omitting it causes a full scan (or an error if require_partition_filter is set).</li><li>In Snowflake, a range predicate on sale_date lets the engine compare against micro-partition min/max metadata; wrapping the column in MONTH() defeats this.</li><li>In Redshift, the same range predicate on the SORTKEY column allows zone map pruning, skipping 1 MB blocks whose max value falls below the filter threshold.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">sql · cross_platform_partitioning.sql</span><button class="code-copy">📋 Copy</button></div>
@@ -242,7 +248,7 @@ spark = SparkSession.builder.appName('Compaction').getOrCreate()
 
 def compact_partition(table_path: str, partition_date: date,
                       target_file_size_mb: int = 128) -&gt; None:
-    partition_str = partition_date.strftime('year=%Y/month=%-m/day=%-d')
+    partition_str = partition_date.strftime('year=%Y/month=%m/day=%d')
     path = f'{table_path}/{partition_str}'
 
     df = spark.read.parquet(path)
@@ -252,12 +258,17 @@ def compact_partition(table_path: str, partition_date: date,
     est_bytes = row_count * 100
     target_files = max(1, est_bytes // (target_file_size_mb * 1024 * 1024))
 
+    # Spark cannot overwrite a path it is still reading from, so write the
+    # compacted files to a temporary path first.
+    tmp_path = f'{path}__compacting'
     df.coalesce(target_files) \
       .write \
       .mode('overwrite') \
-      .parquet(path)
+      .parquet(tmp_path)
 
-    print(f'Compacted {partition_str}: {row_count} rows -&gt; {target_files} files')
+    # Then swap tmp_path in for path with your storage tool (a rename on HDFS,
+    # or copy-then-delete on object storage), outside of Spark.
+    print(f'Compacted {partition_str}: {row_count} rows -&gt; {target_files} files in {tmp_path}')
 
 # Example: compact yesterday's partition
 yesterday = date.today() - timedelta(days=1)
@@ -302,13 +313,33 @@ EXPLAIN QUERY PLAN SELECT SUM(revenue) FROM fact_sales WHERE region = 'North';</
 <!-- PRACTICE -->
 <div class="tab-pane" id="practice">
 <div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 1: File Format Selection</div><p>For each use case, choose Parquet, Avro, ORC, or CSV: (a) Kafka consumer writes events to S3 for downstream ML; (b) Nightly ETL result table queried by Athena; (c) Raw data from source system saved to landing zone; (d) Hive-based data mart updated by hourly batch jobs.</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 2: Small Files Problem</div><p>A streaming Kafka consumer writes one Parquet file per event batch (100KB each). After 1 month there are 4.3 million files. (a) What problems does this cause in Spark? (b) Write a Spark compaction job that reads all files for the current month and writes them back as 128MB files. (c) How would Delta Lake's OPTIMIZE command solve this?</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 3: Cross-Platform Partition Strategy</div><p>Design the storage strategy for a 2TB events table that will be queried in: (a) BigQuery (time-based analytics); (b) Snowflake (time-based analytics); (c) Amazon Athena over S3 (Spark-based analytics). For each, define the partition column, clustering/sort key, and file format. Explain the differences.</p></div>
+<p>These are design exercises, so you need no cluster and no cloud account. Exercise 1 follows the file format table in the Theory section. Exercise 2 follows Example 4 on the Code tab.</p>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: File Format Selection</div><p>For each use case, choose Parquet, Avro, ORC, or CSV: (a) Kafka consumer writes events to S3 for downstream ML; (b) Nightly ETL result table queried by Athena; (c) Raw data from source system saved to landing zone; (d) Hive-based data mart updated by hourly batch jobs.</p><div class="hint">Use the "Best use case" column of the file format table. For each case ask: is the data written one whole row at a time as events arrive, or read a few columns at a time for analysis? Case (a) has both a writer and a reader, so think about each one.</div><div class="solution"><ul><li><strong>(a) Kafka consumer writing events to S3 for ML:</strong> Avro for the files written straight from the stream, because whole rows are written one at a time and the schema can change. Convert them to Parquet in a later batch step, because ML training reads a few columns of many rows.</li><li><strong>(b) Nightly ETL result queried by Athena:</strong> Parquet. Athena reads only the columns a query needs.</li><li><strong>(c) Raw data saved to the landing zone:</strong> CSV or JSON, exactly as the source system delivered it. The landing zone is never modified.</li><li><strong>(d) Hive-based data mart:</strong> ORC, the columnar format for Hive-centric pipelines.</li></ul><p><strong>Why:</strong> Row-based formats suit writing complete records as they arrive. Columnar formats suit analysis, where a query reads a few columns of many rows. Raw landing data keeps the format of its source.</p></div></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: Small Files Problem</div><p>A streaming Kafka consumer writes one Parquet file per event batch (100KB each). After 1 month there are 4.3 million files. (a) What problems does this cause in Spark? (b) Write a Spark compaction job that reads all files for the current month and writes them back as 128MB files. (c) How would Delta Lake's OPTIMIZE command solve this?</p><div class="hint">You have not written Spark code yet, so treat part (b) as a reading exercise. Start from Example 4: it reads one folder of Parquet files, works out how many output files it needs, and writes them back with <code>coalesce</code>. Work out the number of files first: total size divided by 128 MB. Write the result to a new folder.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+
+spark = SparkSession.builder.appName('Compaction').getOrCreate()
+
+source = 's3://curated/events/year=2024/month=1'
+target = 's3://curated/events_compacted/year=2024/month=1'
+
+df = spark.read.parquet(source)
+
+# 4.3 million files x 100 KB is about 410 GB.
+# 410 GB / 128 MB per file is about 3,280 files.
+total_kb = 4_300_000 * 100
+target_files = max(1, total_kb // (128 * 1024))
+
+df.coalesce(target_files) \
+  .write \
+  .mode('overwrite') \
+  .parquet(target)
+
+print(f'Compacted into {target_files} files')</pre></div><p><strong>Why:</strong> <strong>(a)</strong> Spark starts one task per file. With 4.3 million files, listing the files and scheduling the tasks takes far longer than reading the data, so planning is slow and the job spends its time on overhead. <strong>(b)</strong> <code>coalesce(n)</code> merges the data into <code>n</code> output files, and total size divided by 128 MB gives <code>n</code>. The script writes to a new folder, because Spark refuses to overwrite a folder it is still reading from. After checking the result you point readers at the new folder. <strong>(c)</strong> On a Delta table you run <code>OPTIMIZE delta_table_name</code>. Delta Lake merges the small files into large ones for you, with no hand-written coalesce logic.</p></div></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: Cross-Platform Partition Strategy</div><p>Design the storage strategy for a 2TB events table that will be queried in: (a) BigQuery (time-based analytics); (b) Snowflake (time-based analytics); (c) Amazon Athena over S3 (Spark-based analytics). For each, define the partition column, clustering/sort key, and file format. Explain the differences.</p><div class="hint">Use the three-platform table in the Theory section and the SQL in Example 3. BigQuery needs an explicit <code>PARTITION BY</code>. Snowflake partitions on its own, so decide only whether a 2 TB table deserves <code>CLUSTER BY</code>. For Athena over S3 there is no table engine, so the answer is a folder layout (<code>year=/month=/day=</code>) plus a file format and a target file size.</div></div>
 </div>
 <!-- ASSIGNMENTS -->
 <div class="tab-pane" id="assignments">
-<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — File Format Benchmark</div><p>Write a PySpark job that takes a 1GB CSV file and converts it to: (a) Parquet with Snappy compression; (b) Parquet with ZSTD compression; (c) Avro. Measure file sizes, write time, and read time for the same 3-column aggregation query. Record findings.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Partition Layout Pipeline</div><p>Build a Python pipeline that: (1) reads MegaMart sales CSV; (2) adds year/month/day columns; (3) writes Hive-partitioned Parquet to a local directory; (4) reads back data with a partition filter using PySpark; (5) counts files per partition; (6) runs a compaction step to ensure no partition has &gt;2 files. Output row counts before and after compaction.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Cross-Platform Storage Design Document</div><p>Write a data platform storage design document for a hypothetical company: (1) Define 3 tables (one high-volume fact, one medium dimension, one small lookup); (2) For each platform (BigQuery, Snowflake, Redshift, S3+Spark), define the exact DDL/config (partition, cluster/sort, file format, distribution); (3) Estimate monthly storage cost for 1TB of active data; (4) Recommend the best platform for this company's workload profile.</p></div></details>
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-16"><div class="card-title">🟢 Mini — File Format Benchmark</div><p>Write a PySpark job that takes a 1GB CSV file and converts it to: (a) Parquet with Snappy compression; (b) Parquet with ZSTD compression; (c) Avro. Measure file sizes, write time, and read time for the same 3-column aggregation query. Record findings.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Partition Layout Pipeline</div><p>Build a Python pipeline that: (1) reads MegaMart sales CSV; (2) adds year/month/day columns; (3) writes Hive-partitioned Parquet to a local directory; (4) reads back data with a partition filter using PySpark; (5) counts files per partition; (6) runs a compaction step to ensure no partition has &gt;2 files. Output row counts before and after compaction.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Cross-Platform Storage Design Document</div><p>Write a data platform storage design document for a hypothetical company: (1) Define 3 tables (one high-volume fact, one medium dimension, one small lookup); (2) For each platform (BigQuery, Snowflake, Redshift, S3+Spark), define the exact DDL/config (partition, cluster/sort, file format, distribution); (3) Estimate monthly storage cost for 1TB of active data; (4) Recommend the best platform for this company's workload profile.</p></div></details>
 </div>
 <!-- QUIZ -->
 <div class="tab-pane" id="quiz">
@@ -370,6 +401,8 @@ EXPLAIN QUERY PLAN SELECT SUM(revenue) FROM fact_sales WHERE region = 'North';</
 </div>
 <!-- INTERVIEW -->
 <div class="tab-pane" id="interview">
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
+
 <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
 <div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What file format do you use for data lake storage and why?</strong></p><p>Parquet with Snappy compression. Columnar: only reads columns needed by the query. Efficient compression: 5-10x smaller than CSV. Wide support: BigQuery, Redshift, Snowflake, Spark, Athena, Presto all support Parquet. Predicate pushdown: Parquet footer stores min/max per row group, enabling file-level filtering without full scan.</p></div>
 <div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>How do you design partition layout for a fact table loaded daily?</strong></p><p>Hive-style year/month/day directories. Partition granularity: day (hourly for high-volume streaming data). Coalesce files to 128-512MB each before writing — prevents small files problem. Run nightly compaction if streaming creates many small files. Always add partition filter in downstream queries. Partition expiration for data older than 5 years if required.</p></div>
@@ -465,8 +498,8 @@ All 3:     avoid functions on filter col!
   {q:'Target Parquet file size?', a:'128–512 MB. Small enough to parallelize; large enough to avoid S3 overhead. Use coalesce(N) where N = total_bytes // 128MB before writing.'},
   {q:'What defeats partition pruning across all platforms?', a:'Using functions on the filter column: WHERE MONTH(date)=1 can\'t prune. Use range predicates: WHERE date BETWEEN \'2024-01-01\' AND \'2024-01-31\''},
 ];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/sqlrunner.js?v=3"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-08';</script>
 </body>

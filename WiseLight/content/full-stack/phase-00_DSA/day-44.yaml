@@ -1,0 +1,304 @@
+day: 44
+title: Segment Trees
+subtitle: Answer questions about any range and still change values quickly.
+module: "Module 0.7 — Advanced Data Structures"
+hook: "A game shows the highest score between any two ranks while scores keep changing. Prefix sums break on every change, and scanning is too slow."
+bigidea: "Store answers for halves, quarters and so on, so that any range is a handful of stored pieces."
+recap: "Yesterday: you used tries for prefixes and XOR, finishing the trees module."
+before:
+  - text: "You know prefix sums and why changes spoil them (Day 10)"
+    href: "day-10.html"
+  - text: "You can write recursion that splits a range in half (Day 20)"
+    href: "day-20.html"
+  - text: "You can store a tree in an array (Day 41)"
+    href: "day-41.html"
+objectives:
+  - {icon: "🌲", title: "Build a segment tree", why: "Each node stores the answer for a range."}
+  - {icon: "🔎", title: "Query a range for sum or minimum", why: "Only a few nodes are needed."}
+  - {icon: "✏️", title: "Update one value", why: "Only one path changes."}
+  - {icon: "💤", title: "Explain lazy propagation", why: "It makes whole range updates fast."}
+sections:
+  - heading: "🌲 Ranges inside ranges"
+    body: |
+      A country keeps totals for states, states for districts, districts for towns. To total a region you add a few ready made figures.
+
+      A **segment tree** is a binary tree where each node covers a range of the array. The root covers everything. Its children cover the two halves, down to single items at the leaves. Each node stores a combined value such as a **sum**, **minimum** or **maximum**.
+
+      It is stored in an array: the root is node 1, and the children of node i are `2 * i` and `2 * i + 1`. An array of size `4 * n` is always enough.
+
+      Building visits each node once: `O(n)`.
+
+      TIP: The country totals show reuse of ready figures. Where it stops working: states have odd shapes, while segment ranges are always halves.
+  - heading: "🔎 Querying"
+    body: |
+      To measure a stretch of road, use whole signposted sections where they fit and only break one open at the ends.
+
+      Each node visited is in one of three situations:
+
+      | Node range | Action |
+      | Entirely outside the query | Return nothing useful (0 for sum, Infinity for min) |
+      | Entirely inside | Return the stored value |
+      | Partly inside | Ask both children and combine |
+
+      Only a few nodes per level are split, so a query costs `O(log n)`.
+  - heading: "✏️ Point updates"
+    body: |
+      When one town's figure changes, only its district, state and the country totals need redoing.
+
+      To change one item, walk from the root to its leaf, set the leaf and recombine each parent on the way back. This is `O(log n)`.
+
+      | Structure | Range sum | Change one value |
+      | Plain array | `O(n)` | `O(1)` |
+      | Prefix sums | `O(1)` | `O(n)` |
+      | Segment tree | `O(log n)` | `O(log n)` |
+
+      Any combining rule that does not care how you group the items works: sum, min, max, greatest common divisor.
+  - heading: "💤 Lazy propagation"
+    body: |
+      A manager announces a raise for a whole department but updates each payslip only when someone asks for it.
+
+      Adding a value to a **whole range** would touch many leaves. **Lazy propagation** records the pending change on a node that is fully inside the range and pushes it to the children only when they are visited.
+
+      Range updates and queries then both cost `O(log n)`.
+
+      Segment trees are used for live rankings, booking calendars and many interview problems about changing ranges.
+    deeper:
+      label: "Go deeper: the lazy rules (optional)"
+      body: |
+        For range add with range sum, a node of length len receiving v adds v × len to its total and v to its pending value. Before visiting children, apply the pending value to both and clear it.
+terms:
+  - [Segment, "A continuous range of positions."]
+  - [Segment tree, "A tree of answers for ranges."]
+  - [Point update, "Changing one item."]
+  - [Range query, "Asking about items l to r."]
+  - [Lazy propagation, "Delaying an update until it is needed."]
+  - [Pending value, "A change recorded but not yet pushed down."]
+  - [Combine, "Join two answers into one."]
+diagram:
+  title: "Ranges in a segment tree"
+  desc: "Each level halves the ranges."
+  caption: "Any query is a few of these pieces."
+  nodes:
+    - {label: "0 to 3", sub: "whole", kind: src}
+    - {label: "0-1, 2-3", sub: "halves", kind: proc}
+    - {label: "Single", sub: "leaves", kind: store}
+    - {label: "Answer", sub: "combine", kind: out}
+check:
+  q: "Why does updating one value cost only O(log n)?"
+  a: "Only the nodes on the path from the root to that leaf cover it, and there is one per level."
+examples:
+  - title: "Range sum with updates"
+    why: "The core structure in one class."
+    steps:
+      - "`build` fills nodes from the leaves up."
+      - "`query` handles the three situations."
+    code: |
+      class SumTree {
+        constructor(a) {
+          this.n = a.length;
+          this.t = new Array(4 * this.n).fill(0);
+          this.build(a, 1, 0, this.n - 1);
+        }
+        build(a, node, lo, hi) {
+          if (lo === hi) { this.t[node] = a[lo]; return; }
+          const mid = (lo + hi) >> 1;
+          this.build(a, 2 * node, lo, mid);
+          this.build(a, 2 * node + 1, mid + 1, hi);
+          this.t[node] = this.t[2 * node] + this.t[2 * node + 1];
+        }
+        update(i, v, node = 1, lo = 0, hi = this.n - 1) {
+          if (lo === hi) { this.t[node] = v; return; }
+          const mid = (lo + hi) >> 1;
+          if (i <= mid) this.update(i, v, 2 * node, lo, mid);
+          else this.update(i, v, 2 * node + 1, mid + 1, hi);
+          this.t[node] = this.t[2 * node] + this.t[2 * node + 1];
+        }
+        query(l, r, node = 1, lo = 0, hi = this.n - 1) {
+          if (r < lo || hi < l) return 0;
+          if (l <= lo && hi <= r) return this.t[node];
+          const mid = (lo + hi) >> 1;
+          return this.query(l, r, 2 * node, lo, mid) + this.query(l, r, 2 * node + 1, mid + 1, hi);
+        }
+      }
+
+      const s = new SumTree([2, 1, 5, 3, 4]);
+      console.log(s.query(1, 3), s.query(0, 4));
+      s.update(2, 10);
+      console.log(s.query(1, 3), s.query(0, 4));
+  - title: "Range minimum, bottom up"
+    why: "A short iterative form of the same idea."
+    steps:
+      - "Leaves sit at positions n to 2n − 1."
+      - "`>> 1` halves an index to reach the parent."
+    code: |
+      class MinTree {
+        constructor(a) {
+          this.n = a.length;
+          this.t = new Array(2 * this.n).fill(Infinity);
+          a.forEach((v, i) => this.update(i, v));
+        }
+        update(i, v) {
+          let p = i + this.n;
+          this.t[p] = v;
+          for (p >>= 1; p; p >>= 1) this.t[p] = Math.min(this.t[2 * p], this.t[2 * p + 1]);
+        }
+        query(l, r) {
+          let best = Infinity;
+          for (let lo = l + this.n, hi = r + this.n + 1; lo < hi; lo >>= 1, hi >>= 1) {
+            if (lo & 1) best = Math.min(best, this.t[lo++]);
+            if (hi & 1) best = Math.min(best, this.t[--hi]);
+          }
+          return best;
+        }
+      }
+
+      const m = new MinTree([7, 3, 9, 1, 6]);
+      console.log(m.query(0, 2), m.query(2, 4));
+      m.update(3, 8);
+      console.log(m.query(2, 4));
+  - title: "Range add with lazy values"
+    why: "A whole range changes without touching every item."
+    steps:
+      - "`apply` changes a node's total and remembers the rest."
+      - "`push` hands the pending value to the children."
+    code: |
+      const n = 8;
+      const sum = new Array(4 * n).fill(0), lazy = new Array(4 * n).fill(0);
+
+      function apply(node, len, v) { sum[node] += v * len; lazy[node] += v; }
+      function push(node, lo, mid, hi) {
+        apply(2 * node, mid - lo + 1, lazy[node]);
+        apply(2 * node + 1, hi - mid, lazy[node]);
+        lazy[node] = 0;
+      }
+      function add(l, r, v, node = 1, lo = 0, hi = n - 1) {
+        if (r < lo || hi < l) return;
+        if (l <= lo && hi <= r) return apply(node, hi - lo + 1, v);
+        const mid = (lo + hi) >> 1;
+        push(node, lo, mid, hi);
+        add(l, r, v, 2 * node, lo, mid);
+        add(l, r, v, 2 * node + 1, mid + 1, hi);
+        sum[node] = sum[2 * node] + sum[2 * node + 1];
+      }
+      function query(l, r, node = 1, lo = 0, hi = n - 1) {
+        if (r < lo || hi < l) return 0;
+        if (l <= lo && hi <= r) return sum[node];
+        const mid = (lo + hi) >> 1;
+        push(node, lo, mid, hi);
+        return query(l, r, 2 * node, lo, mid) + query(l, r, 2 * node + 1, mid + 1, hi);
+      }
+
+      add(0, 5, 10);
+      add(2, 7, 1);
+      console.log(query(0, 7), query(2, 3), query(6, 7));
+tryit:
+  title: "Watch which nodes a query uses"
+  intro: "It prints each stored piece that is used."
+  code: |
+    const a = [2, 1, 5, 3, 4, 6, 7, 8];
+    function query(l, r, lo, hi) {
+      if (r < lo || hi < l) return 0;
+      if (l <= lo && hi <= r) {
+        const total = a.slice(lo, hi + 1).reduce((s, x) => s + x, 0);
+        console.log("use range " + lo + "-" + hi + " = " + total);
+        return total;
+      }
+      const mid = (lo + hi) >> 1;
+      return query(l, r, lo, mid) + query(l, r, mid + 1, hi);
+    }
+    console.log("sum: " + query(1, 6, 0, 7));
+  next:
+    - do: "Query 0 to 7. The single whole range is used."
+      replace: [["query(1, 6, 0, 7)", "query(0, 7, 0, 7)"]]
+      expect: "use range 0-7 = 36\nsum: 36"
+    - do: "Query 0 to 3. One piece covers it."
+      replace: [["query(1, 6, 0, 7)", "query(0, 3, 0, 7)"]]
+      expect: "use range 0-3 = 11\nsum: 11"
+    - do: "Query only position 2."
+      replace: [["query(1, 6, 0, 7)", "query(2, 2, 0, 7)"]]
+      expect: "use range 2-2 = 5\nsum: 5"
+practice:
+  - title: "Range maximum"
+    task: |
+      Return the largest value between two positions of `[4,9,2,7,5]` using recursion over halves.
+    hint: "Outside returns -Infinity, and combine with Math.max."
+    solution: |
+      const a = [4, 9, 2, 7, 5];
+      function query(l, r, lo, hi) {
+        if (r < lo || hi < l) return -Infinity;
+        if (lo === hi) return a[lo];
+        const mid = (lo + hi) >> 1;
+        return Math.max(query(l, r, lo, mid), query(l, r, mid + 1, hi));
+      }
+      console.log(query(2, 4, 0, 4), query(0, 1, 0, 4));
+    why: "This version stores nothing, so it shows the splitting. A segment tree saves each node's answer to stop early."
+  - title: "Count the nodes"
+    task: |
+      Count how many nodes a segment tree over 8 items has.
+    hint: "Each internal node has two children."
+    solution: |
+      const count = (lo, hi) => lo === hi ? 1 : 1 + count(lo, (lo + hi) >> 1) + count(((lo + hi) >> 1) + 1, hi);
+      console.log(count(0, 7));
+    why: "A tree with 8 leaves has 7 internal nodes, 15 in total, which is about 2n."
+  - title: "Greatest common divisor tree"
+    task: |
+      Change SumTree so that it answers the GCD of a range.
+    hint: "Combine with the Euclid function from Day 7, and use 0 for outside."
+assignments:
+  - {tier: 1, title: "Draw a query", task: "Draw the tree for 8 items and shade the nodes used by the range 2 to 6."}
+  - {tier: 2, title: "Lazy minimum", task: "Adapt the lazy example to range add with range minimum."}
+quiz:
+  - q: "What does a segment tree node store?"
+    options: ["One item only", "An answer for a range", "A pointer to the array", "The array length"]
+    answer: 1
+    explain: "Leaves cover single items and parents combine them."
+  - q: "Cost of a range query?"
+    options: ["O(1)", "O(log n)", "O(n)", "O(n²)"]
+    answer: 1
+    explain: "Few nodes per level are split."
+  - q: "What is returned for a node outside a sum query?"
+    options: ["0", "-1", "Infinity", "The total"]
+    answer: 0
+    explain: "Adding 0 changes nothing."
+  - q: "What does lazy propagation delay?"
+    options: ["Building the tree", "Pushing an update to children", "Reading the input", "Sorting"]
+    answer: 1
+    explain: "Children are updated only when visited."
+  - q: "Children of node 3 in this array layout?"
+    options: ["4 and 5", "5 and 6", "6 and 7", "7 and 8"]
+    answer: 2
+    explain: "2 × 3 and 2 × 3 + 1."
+  - q: "When are prefix sums better than a segment tree?"
+    options: ["When values never change", "When values change often", "When finding a minimum with updates", "Never"]
+    answer: 0
+    explain: "Queries are then O(1) and simpler."
+interview:
+  - {level: Intermediate, q: "What problem does a segment tree solve?", a: "Range queries on an array whose values change, with both operations in O(log n)."}
+  - {level: Intermediate, q: "What can it combine?", a: "Any associative operation such as sum, minimum, maximum or greatest common divisor."}
+  - {level: Advanced, q: "Why use lazy propagation?", a: "To update whole ranges in O(log n) by postponing work on subtrees until they are needed."}
+mistakes:
+  - ["Array too small", "Use 4n for the recursive layout."]
+  - ["Wrong value for outside", "Use Infinity for min, -Infinity for max and 0 for sum."]
+  - ["Not recombining parents", "Old totals remain after an update."]
+  - ["Forgetting to push", "Lazy changes are then lost for children."]
+summary:
+  - "Nodes hold range answers."
+  - "Queries and updates are O(log n)."
+  - "Building is O(n)."
+  - "Lazy values speed range updates."
+cheatsheet:
+  - ["Children", "`2i`, `2i+1`", "Root is 1"]
+  - ["Size", "`4n`", "Safe"]
+  - ["Outside", "Identity value", "0 or Infinity"]
+  - ["Inside", "Return stored", "No recursion"]
+  - ["Partial", "Ask both", "Combine"]
+  - ["Lazy", "Store and push", "Range updates"]
+flashcards:
+  - ["Root index here?", "1."]
+  - ["Height of the tree?", "About log n."]
+  - ["Build time?", "O(n)."]
+  - ["Point update time?", "O(log n)."]
+  - ["Identity for minimum?", "Infinity."]
+  - ["What is pending?", "A change not yet given to children."]
+  - ["Can it find a range GCD?", "Yes."]
+  - ["Are prefix sums updatable quickly?", "No."]

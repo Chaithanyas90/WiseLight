@@ -5,8 +5,10 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
 <title>Phase 11 Day 2 — RDDs — Resilient Distributed Datasets | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-02.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -39,7 +41,7 @@
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When a single machine cannot hold your data, you need a way to split it across many machines and still process it as one collection — that is exactly what an RDD gives you.</p><p class="wl-bigidea"><strong>Big idea:</strong> An RDD is a distributed, fault-tolerant collection that Spark processes in parallel across a cluster.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When a single machine cannot hold your data, you need a way to split it across many machines and still process it as one collection — that is exactly what an RDD gives you.</p><p class="wl-bigidea"><strong>Big idea:</strong> An RDD is a distributed, fault-tolerant collection that Spark processes in parallel across a cluster.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Driver, executors and partitions.</strong> You know which part plans the work and which parts do it (<a href="day-01.html">Day 1</a>).</li><li><strong>Creating a SparkSession in local mode.</strong> You have run <code>SparkSession.builder...getOrCreate()</code> (<a href="day-01.html">Day 1</a>).</li><li><strong>Python lists, tuples and lambda functions.</strong> Today's code passes small lambdas to Spark (<a href="../phase-01_Python/day-06.html">Python, Day 6</a> and <a href="../phase-01_Python/day-12.html">Day 12</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">📦</span><div class="obj-text"><strong>Define the three core RDD properties</strong>Knowing what resilient, distributed, and immutable mean helps you reason about how Spark handles failures and parallelism.</div></div>
@@ -48,6 +50,8 @@
 <div class="obj-item"><span class="obj-icon">🛡️</span><div class="obj-text"><strong>Explain lineage-based fault tolerance</strong>Knowing how Spark recovers lost partitions tells you why RDDs need no data replication.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you met the driver, the executors and lazy evaluation. Today you work with the RDD, the basic data structure those executors process.</p>
+<div class="wl-later"><strong>You will meet these later.</strong> <strong>HDFS</strong> and <strong>S3</strong> appear again today as places where big files live. HDFS is a file system spread over many machines and S3 is Amazon's cloud file storage. In your own practice you use small Python lists and local files instead. The <strong>JVM</strong> is the Java program that Spark itself runs inside.</div>
 <div class="section-block">
 <div class="section-heading">📦 What an RDD Is</div><p>Imagine a huge spreadsheet that no single laptop can hold. You cut it into chunks and give each chunk to a different helper. That is roughly what an RDD is.</p><p>An RDD (Resilient Distributed Dataset) is Spark's lowest-level data abstraction. It is a distributed, immutable collection split into partitions across cluster machines. A data engineer cares because everything higher up sits on this layer.</p>
 <ul class="wl-points"><li><strong>Distributed</strong> — your data is cut into partitions that live on different machines. Each partition is handled by one CPU core.</li><li><strong>Immutable</strong> — you never edit an RDD in place. Each transformation hands you a new RDD and leaves the old one alone.</li><li><strong>Resilient</strong> — if a partition gets lost, Spark rebuilds it on its own. It replays a recorded history of steps called lineage.</li><li><strong>Foundation layer</strong> — DataFrames and Spark SQL are built on top of RDDs. Knowing RDDs helps when you debug a job or tune its performance.</li><li><strong>Historical context</strong> — RDDs were the only API in Spark 1.x (2010–2015). Today 95% of new work uses DataFrames.</li></ul>
@@ -87,7 +91,7 @@ my_rdd = sc.parallelize([1, 2, 3, 4, 5, 6, 7, 8], numSlices=4)
 doubled = original.map(lambda x: x * 2)    # New RDD: [2, 4, 6, 8, 10]
 filtered = doubled.filter(lambda x: x &gt; 4) # New RDD: [6, 8, 10]
 # 'original' still contains [1, 2, 3, 4, 5] — untouched!</pre>
-<div class="wl-table-wrap"><table>
+<div class="advanced" data-label="Go deeper: history, how Spark's API grew from RDD to DataFrame (optional)"><div class="wl-table-wrap"><table>
 <tr><th>Version</th><th>API</th><th>Type Safety</th><th>Optimization</th><th>Ease of Use</th></tr>
 <tr><td>Spark 1.0 (2014)</td><td>RDD</td><td>Yes (compile-time)</td><td>None (you optimize manually)</td><td>Low (verbose)</td></tr>
 <tr><td>Spark 1.3 (2015)</td><td>DataFrame</td><td>No (runtime only)</td><td>Catalyst optimizer</td><td>High (SQL-like)</td></tr>
@@ -95,8 +99,9 @@ filtered = doubled.filter(lambda x: x &gt; 4) # New RDD: [6, 8, 10]
 </table></div>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>Spark's API grew in stages. First came RDD (1.0, 2014). Then DataFrame with the Catalyst optimizer (1.3, 2015). Then the typed Dataset for Scala/Java (1.6, 2016). Use DataFrames for new work. RDDs stay useful for unstructured data and custom partitioning.</div></div>
 </div>
+</div>
 <div class="section-block">
-<div class="section-heading">🔄 Transformations, Actions, Lazy Execution</div><p>Think of writing a recipe versus actually cooking. Writing the steps costs almost nothing. Cooking is when the work happens.</p><p>Spark treats every RDD operation this way. It is either a lazy transformation that adds to the plan, or an eager action that makes the whole plan run.</p><ol class="wl-steps"><li>You call transformations like <code>filter</code> and <code>map</code>. Spark just notes them down in a DAG (Directed Acyclic Graph).</li><li>You call an action such as <code>count()</code>. The action triggers execution of the whole plan built so far.</li><li>Spark splits the DAG into stages. Steps that need no data movement stay together, and a shuffle starts a new stage.</li><li>Each stage runs as parallel tasks, one per partition, spread over executor cores.</li><li>The result comes back to the Driver or gets written to storage.</li></ol>
+<div class="section-heading">🔄 Transformations, Actions, Lazy Execution</div><p>Think of writing a recipe versus actually cooking. Writing the steps costs almost nothing. Cooking is when the work happens.</p><p>Spark treats every RDD operation this way. It is either a lazy transformation that adds to the plan, or an eager action that makes the whole plan run.</p><ol class="wl-steps"><li><strong>Lazy transformations:</strong> you call <code>filter</code>, <code>map</code>, <code>flatMap</code> or <code>reduceByKey</code>. Spark just notes them down in a DAG (Directed Acyclic Graph). Nothing executes yet.</li><li><strong>Eager actions:</strong> you call an action such as <code>collect()</code>, <code>count()</code> or <code>take(n)</code>. It kicks off the whole plan built so far.</li><li><strong>DAG stages:</strong> Spark splits the DAG into stages. Narrow dependencies move no data and stay in one stage. Wide dependencies need a shuffle and begin a new stage.</li><li><strong>Tasks:</strong> each stage runs as many small parallel tasks, one per partition, spread over executor cores.</li><li>The result comes back to the Driver or gets written to storage.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Transformations — lazy, return a new RDD immediately (no data moves)
 rdd2 = rdd.filter(predicate_func)       # keep matching elements
 rdd3 = rdd2.map(transform_func)         # apply func to each element
@@ -104,7 +109,7 @@ rdd4 = rdd3.reduceByKey(combine_func)   # aggregate per key
 
 # Action — triggers execution of the entire chain above
 result = rdd4.collect()                 # pulls all data to Driver</pre></div>
-<ul class="wl-points"><li><strong>Lazy transformations</strong> — <code>filter</code>, <code>map</code>, <code>flatMap</code> and <code>reduceByKey</code> only record what you intend to do. Nothing executes yet.</li><li><strong>Eager actions</strong> — <code>collect()</code>, <code>count()</code> and <code>take(n)</code> kick off the whole DAG. They return a result to the Driver or write to storage.</li><li><strong>DAG stages</strong> — narrow dependencies move no data and stay in one stage. Wide dependencies need a shuffle and begin a new stage.</li><li><strong>Tasks</strong> — a stage becomes many small tasks, one for each partition, running on executor cores.</li><li><strong>Optimization benefit</strong> — because Spark sees the whole plan first, it can reorder, combine and prune steps before running anything. That saves a lot of wasted work.</li></ul>
+<ul class="wl-points"><li><strong>Optimization benefit</strong> — because Spark sees the whole plan first, it can reorder, combine and prune steps before running anything. That saves a lot of wasted work.</li></ul>
 <pre>rdd = sc.parallelize([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
 evens = rdd.filter(lambda x: x % 2 == 0)    # Transformation
 doubled = evens.map(lambda x: x * 2)         # Transformation
@@ -179,7 +184,7 @@ Partition 3: rows 750,001–1,000,000 → processed by Core 2 on Machine B
         </pre>
 <pre>rdd = sc.parallelize(data, numSlices=8)  # Explicitly 8 partitions
 # If you omit numSlices, Spark uses spark.default.parallelism (usually = number of cores)</pre>
-<div class="wl-table-wrap"><table>
+<div class="advanced" data-label="Go deeper: too few or too many partitions, and data skew (optional)"><div class="wl-table-wrap"><table>
 <tr><th>Problem</th><th>Symptoms</th><th>Cause</th><th>Fix</th></tr>
 <tr><td>Too few partitions</td><td>Some cores idle, OOM errors, long task times</td><td>Each partition is huge (&gt;1GB), not enough parallelism</td><td><code>repartition(n)</code> to increase</td></tr>
 <tr><td>Too many partitions</td><td>High scheduling overhead, many tiny files on write, slow overall</td><td>Thousands of tiny partitions (&lt;1MB each)</td><td><code>coalesce(n)</code> to decrease</td></tr>
@@ -203,12 +208,13 @@ Partition 3 (Others):  200,000 rows  → takes 1 second
         </pre>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Data skew is when one partition holds 80% of the rows, for example all the 'USA' records. That one partition decides how long the whole job takes while the other cores sit idle. Fixing skew with partition tuning comes on Day 7.</div></div>
 </div>
+</div>
 <div class="section-block">
-<div class="section-heading">🛡️ Fault Tolerance via Lineage</div><p>If you lose one page of a long recipe, you don't throw away dinner. You just re-read the steps that made that page. Spark handles lost data in the same spirit.</p><p>It records every transformation step as lineage. When a machine fails, it replays only the lost partition, so there is no full job restart.</p><ol class="wl-steps"><li>Spark keeps a record of each transformation, from the source data to the current RDD.</li><li>A machine fails and one partition disappears.</li><li>Spark replays just the chain of steps that built that partition.</li><li>Because nothing was edited in place, the replay produces the same result as before.</li></ol>
+<div class="section-heading">🛡️ Fault Tolerance via Lineage</div><p>If you lose one page of a long recipe, you don't throw away dinner. You just re-read the steps that made that page. Spark handles lost data in the same spirit.</p><p>It records every transformation step as lineage. When a machine fails, it replays only the lost partition, so there is no full job restart.</p><ol class="wl-steps"><li><strong>Lineage graph:</strong> Spark keeps a record of each transformation, from the source data to the current RDD.</li><li>A machine fails and one partition disappears.</li><li>Spark replays just the chain of steps that built that partition.</li><li><strong>Immutability enables recovery:</strong> because no step changes data in place, the replay always gives the same deterministic answer as before.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Inspect the full lineage of any RDD
 print(rdd.toDebugString())
 # Output shows each transformation layer and its source</pre></div>
-<ul class="wl-points"><li><strong>Lineage graph</strong> — Spark remembers the chain from source to current RDD. Losing a partition means replaying only that chain.</li><li><strong>Immutability enables recovery</strong> — no step changes data in place, so replaying the steps always gives the same deterministic answer.</li><li><strong>Routine failures</strong> — in a 100-machine cluster with 4 drives each, a drive fails roughly every 3 days. Fault tolerance is essential, not optional.</li><li><strong>No data replication needed</strong> — HDFS copies each block 3×. Spark instead relies on lineage replay and does not store redundant copies of RDD data.</li><li><strong>toDebugString()</strong> — prints the full lineage tree. You can see every transformation layer and the parent RDD behind it.</li></ul>
+<ul class="wl-points"><li><strong>Routine failures</strong> — in a 100-machine cluster with 4 drives each, a drive fails roughly every 3 days. Fault tolerance is essential, not optional.</li><li><strong>No data replication needed</strong> — HDFS copies each block 3×. Spark instead relies on lineage replay and does not store redundant copies of RDD data.</li><li><strong>toDebugString()</strong> — prints the full lineage tree. You can see every transformation layer and the parent RDD behind it.</li></ul>
 <pre>
 Lineage for 'pairs' RDD:
   sc.textFile("logs.txt")         → RDD 0 (source: file on disk)
@@ -228,7 +234,8 @@ print(rdd.toDebugString())
 </div>
 <div class="section-block">
 <div class="section-heading">⚖️ When to Use RDDs vs DataFrames</div><p>You can build a table with hand tools or with a power tool. Both work, but you pick the one that fits the job.</p><p>Use RDDs for unstructured data, custom partitioning or legacy code. For everything else, use DataFrames. They are faster and much simpler to write.</p>
-<ul class="wl-points"><li><strong>Use RDDs</strong> — when you need fine-grained control over partitioning, handle unstructured data like raw log lines or binary records, or write a custom partitioner.</li><li><strong>Avoid RDDs for tabular data</strong> — DataFrame operations run inside the JVM and get optimised by Spark's Catalyst engine.</li><li><strong>Python performance gap</strong> — Python lambda functions in RDD operations run in a separate Python process. That can be 10–100× slower than the same job with DataFrame operations.</li><li><strong>Legacy code</strong> — codebases written before Spark 1.3 (2015) still contain RDDs. You need this layer to read them with confidence.</li><li><strong>95% rule</strong> — about 95% of new data-engineering work uses DataFrames, which we cover on Day 3. Study RDDs to understand the foundations and to debug performance.</li></ul>
+<div class="advanced" data-label="Go deeper: the reasons behind the RDD or DataFrame choice (optional)"><ul class="wl-points"><li><strong>Use RDDs</strong> — when you need fine-grained control over partitioning, handle unstructured data like raw log lines or binary records, or write a custom partitioner.</li><li><strong>Avoid RDDs for tabular data</strong> — DataFrame operations run inside the JVM and get optimised by Spark's Catalyst engine.</li><li><strong>Python performance gap</strong> — Python lambda functions in RDD operations run in a separate Python process. That can be 10–100× slower than the same job with DataFrame operations.</li><li><strong>Legacy code</strong> — codebases written before Spark 1.3 (2015) still contain RDDs. You need this layer to read them with confidence.</li><li><strong>95% rule</strong> — about 95% of new data-engineering work uses DataFrames, which we cover on Day 3. Study RDDs to understand the foundations and to debug performance.</li></ul>
+</div>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Situation</th><th>Use</th></tr><tr><td>Structured, tabular data</td><td><code>DataFrame</code> — Catalyst-optimized, simpler API</td></tr><tr><td>Unstructured data (log lines, binary)</td><td><code>RDD</code> — full control over element shape</td></tr><tr><td>Custom partitioner logic</td><td><code>RDD</code> — <code>partitionBy()</code> available</td></tr><tr><td>Legacy Spark 1.x codebase</td><td><code>RDD</code> — read and understand, then migrate</td></tr><tr><td>Iterative ML algorithms</td><td><code>RDD</code> with <code>persist()</code>, or use MLlib DataFrames</td></tr></table></div>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of RDDs as the assembly language of Spark. They are powerful and precise, but you rarely write them from scratch. DataFrames are the high-level language you use every day, and Spark turns them into optimised plans that run on RDDs underneath. The comparison is loose, but the layering is real.</div></div>
 </div>
@@ -316,7 +323,7 @@ print(sorted_totals.collect())
 # countByKey (action — returns dict to driver)
 counts = sales.countByKey()
 print(counts)  # {'Electronics': 3, 'Clothing': 3, 'Food': 2}</pre></div>
-<h3 class="mt-16">Example 3 — Fault Tolerance via Lineage</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how toDebugString() exposes the lineage chain, making fault tolerance concrete rather than abstract.</p><ol class="wl-steps"><li>sc.parallelize(range(100), 4) creates a source RDD with 4 partitions.</li><li>filter() and map() add two transformation steps to the lineage without running them.</li><li>toDebugString() prints the DAG as text, showing each RDD layer from bottom (source) to top (current).</li><li>If a partition of mapped is lost, Spark re-reads only that partition from the source and re-applies filter then map — no full restart needed.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre># RDD lineage (DAG) enables fault recovery without replication
+<details class="wl-more"><summary>More examples (optional) · 1 more</summary><h3 class="mt-16">Example 3 — Fault Tolerance via Lineage</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how toDebugString() exposes the lineage chain, making fault tolerance concrete rather than abstract.</p><ol class="wl-steps"><li>sc.parallelize(range(100), 4) creates a source RDD with 4 partitions.</li><li>filter() and map() add two transformation steps to the lineage without running them.</li><li>toDebugString() prints the DAG as text, showing each RDD layer from bottom (source) to top (current).</li><li>If a partition of mapped is lost, Spark re-reads only that partition from the source and re-applies filter then map — no full restart needed.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre># RDD lineage (DAG) enables fault recovery without replication
 # If a partition is lost, Spark replays the transformations from source
 
 data = sc.parallelize(range(100), 4)
@@ -331,7 +338,7 @@ print(mapped.toDebugString().decode())
 
 # If partition 2 of 'mapped' is lost, Spark re-reads partition 2 of
 # the source data and re-applies filter + map — no full recomputation</pre></div>
-<h3 class="mt-16">Try it in your browser — Simulate RDD Partitions and Lineage</h3><p>This simulation models how Spark splits data into partitions, applies lazy transformations, and replays lineage to recover a lost partition. Change NUM_PARTITIONS or drop a different partition number to see recovery in action.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: RDD partitioning and lineage-based fault recovery
+</details><h3 class="mt-16">Try it in your browser — Simulate RDD Partitions and Lineage</h3><p>This simulation models how Spark splits data into partitions, applies lazy transformations, and replays lineage to recover a lost partition. Change NUM_PARTITIONS or drop a different partition number to see recovery in action.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: RDD partitioning and lineage-based fault recovery
 # (PySpark cannot run in a browser; this models the core ideas in plain Python)
 import random
 from collections import defaultdict
@@ -391,12 +398,55 @@ final[LOST_PARTITION] = apply_lineage(partitions[LOST_PARTITION], transformation
 print(f"  Recovered Partition {LOST_PARTITION}: {final[LOST_PARTITION]}")
 print("  Recovery complete — only the lost partition was recomputed from its source via lineage.")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change NUM_PARTITIONS to 6 and observe how the 20 items redistribute across more partitions.</li><li>Add a third transformation like ('map', lambda x: x + 1) and watch the recovered partition reflect it.</li><li>Set LOST_PARTITION to 0 and verify the first partition recovers correctly using stored lineage.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
-<div class="card mb-12"><div class="card-title">Exercise 1: Word Count</div><p>Create an RDD from a list of sentences. Use <code>flatMap</code> to split into words, <code>map</code> to create (word, 1) pairs, and <code>reduceByKey</code> to count occurrences. Sort by count descending and show the top 10.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 2: Transformations vs Actions</div><p>Write a chain of 5 transformations (map, filter, flatMap, etc.) on an RDD. Add a <code>print("Running!")</code> inside each lambda. Observe that nothing prints until you call an action. This demonstrates lazy evaluation.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 3: reduceByKey vs groupByKey</div><p>Create 1M random key-value pairs with 100 unique keys. Time both <code>reduceByKey(add)</code> and <code>groupByKey().mapValues(sum)</code>. Compare execution time and check Spark UI for shuffle data size difference.</p></div>
-<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Partition Inspection</div><p>Create an RDD with 8 partitions. Use <code>glom().collect()</code> to see which elements land in which partition. Then use <code>repartition(2)</code> and <code>coalesce(2)</code> — compare their behavior in the Spark UI (shuffle vs no shuffle).</p></div></details>
+<p>Exercise 1 follows Examples 1 and 2 on the Code tab closely: create an RDD with <code>parallelize</code>, then use pair operations. Each exercise has a hint, and the first two have a full solution to compare with after you try.</p>
+<div class="card mb-12"><div class="card-title">Exercise 1: Word Count</div><p>Create an RDD from a list of sentences. Use <code>flatMap</code> to split into words, <code>map</code> to create (word, 1) pairs, and <code>reduceByKey</code> to count occurrences. Sort by count descending and show the top 10.</p><div class="hint">Build the chain one step at a time and call <code>take(5)</code> after each step to see the shape of the data. <code>sortByKey</code> sorts on the first item of each pair, so swap <code>(word, count)</code> to <code>(count, word)</code> with a <code>map</code> first. Then use <code>sortByKey(ascending=False)</code> and <code>take(10)</code>.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+
+spark = SparkSession.builder.appName("WordCount").master("local[4]").getOrCreate()
+sc = spark.sparkContext
+
+sentences = sc.parallelize([
+    "spark makes big data simple",
+    "big data needs many machines",
+    "spark splits data into partitions",
+])
+
+words = sentences.flatMap(lambda line: line.split(" "))   # one element per word
+pairs = words.map(lambda word: (word, 1))                 # (word, 1)
+counts = pairs.reduceByKey(lambda a, b: a + b)            # add the 1s per word
+
+# Swap to (count, word) so sortByKey can sort on the count
+top = counts.map(lambda pair: (pair[1], pair[0])).sortByKey(ascending=False)
+
+for count, word in top.take(10):
+    print(word, count)
+
+spark.stop()</pre></div><p><strong>Why:</strong> <code>flatMap</code> turns each sentence into many words, where <code>map</code> would give you one list per sentence. <code>reduceByKey</code> adds the 1s for each word. <code>take(10)</code> is the only action, so it is the only line that makes Spark do any work. The first line printed is <code>data 3</code>.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Transformations vs Actions</div><p>Write a chain of 5 transformations (map, filter, flatMap, etc.) on an RDD. Add a <code>print("Running!")</code> inside each lambda. Observe that nothing prints until you call an action. This demonstrates lazy evaluation.</p><div class="hint">A lambda holds one expression, so it cannot contain a separate <code>print</code> line. Write a small helper function that prints and then returns its value, and call it inside each lambda. Print a marker line after the last transformation and before the action, so you can see the order. This works in local mode. On a real cluster the prints would land in the executor logs, not on your screen.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+
+spark = SparkSession.builder.appName("LazyDemo").master("local[2]").getOrCreate()
+sc = spark.sparkContext
+
+def loud(label, value):
+    print(f"Running! {label}")
+    return value
+
+rdd = sc.parallelize([1, 2, 3, 4], 2)
+
+step1 = rdd.map(lambda x: loud("map 1", x * 2))
+step2 = step1.filter(lambda x: loud("filter", x &gt; 2))
+step3 = step2.flatMap(lambda x: loud("flatMap", [x, x]))
+step4 = step3.map(lambda x: loud("map 2", x + 1))
+step5 = step4.distinct()
+
+print("Five transformations defined. Nothing has printed yet.")
+
+print(step5.collect())   # the action: now every lambda runs
+
+spark.stop()</pre></div><p><strong>Why:</strong> the marker line prints first, and every "Running!" line comes after it. The five transformations only added steps to the DAG. <code>collect()</code> is the action that makes Spark run them. The final result is <code>[5, 7, 9]</code> (the order can differ).</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: reduceByKey vs groupByKey</div><p>Create 1M random key-value pairs with 100 unique keys. Time both <code>reduceByKey(add)</code> and <code>groupByKey().mapValues(sum)</code>. Compare execution time and check Spark UI for shuffle data size difference.</p><div class="hint">Build the pairs with <code>sc.parallelize(range(1_000_000)).map(lambda i: (i % 100, 1))</code>. Import <code>add</code> with <code>from operator import add</code>. Wrap each version in <code>time.time()</code> calls, and end each with an action such as <code>count()</code>, because nothing runs without one. In the Spark UI, open the Stages tab and compare the "Shuffle Write" column.</div></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Partition Inspection</div><p>Create an RDD with 8 partitions. Use <code>glom().collect()</code> to see which elements land in which partition. Then use <code>repartition(2)</code> and <code>coalesce(2)</code> — compare their behavior in the Spark UI (shuffle vs no shuffle).</p><div class="hint">Use <code>sc.parallelize(range(16), 8)</code>. <code>glom()</code> turns each partition into one list, so <code>glom().collect()</code> returns a list of 8 lists. Call the same thing after <code>repartition(2)</code> and after <code>coalesce(2)</code> and compare which numbers end up together.</div></div></details>
 </div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: Log File Analysis</div><p>Create an RDD from a simulated log file (list of strings like "ERROR 2024-01-15 Connection timeout"). Parse each line to extract (level, message). Count errors by level, find the most common error message, and calculate error rate.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Set Operations</div><p>Create two RDDs representing customer IDs from two different months. Use <code>union</code>, <code>intersection</code>, <code>subtract</code> to find: all customers, returning customers, and churned customers. Count each group.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Lineage Diagram</div><p>Write a 6-step RDD transformation chain. Draw the lineage graph showing narrow dependencies (map, filter) vs wide dependencies (reduceByKey, join). Explain which operations would cause a new stage.</p></div></details>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: Log File Analysis</div><p>Create an RDD from a simulated log file (list of strings like "ERROR 2024-01-15 Connection timeout"). Parse each line to extract (level, message). Count errors by level, find the most common error message, and calculate error rate.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Set Operations</div><p>Create two RDDs representing customer IDs from two different months. Use <code>union</code>, <code>intersection</code>, <code>subtract</code> to find: all customers, returning customers, and churned customers. Count each group.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Lineage Diagram</div><p>Write a 6-step RDD transformation chain. Draw the lineage graph showing narrow dependencies (map, filter) vs wide dependencies (reduceByKey, join). Explain which operations would cause a new stage.</p></div></details>
 </div></div>
 <div class="tab-pane" id="quiz">
 <div class="section-heading"><span class="icon">📊</span>Quiz</div>
@@ -416,6 +466,7 @@ print("  Recovery complete — only the lost partition was recomputed from its s
 <div class="answer-item"><div class="answer-q">Q5: Which action returns all elements to the driver?</div><div class="answer-correct">✅ C) collect</div><div class="answer-explain">Lineage is the recorded sequence of transformations that produced an RDD. If any partition is lost (node failure), Spark traces back the lineage and recomputes only that partition from the source data. This provides fault tolerance without expensive data replication across nodes.</div></div>
 </div>
 <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What does immutability mean for an RDD, and why does Spark enforce it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>An RDD is <strong>immutable</strong> — once created, its contents cannot be changed. Every transformation produces a <strong>new RDD</strong> rather than modifying the existing one. Spark enforces this for two reasons: it makes <strong>fault tolerance</strong> possible (Spark can replay the transformation chain to rebuild a lost partition) and it makes <strong>safe parallel reads</strong> possible (no machine can corrupt data another machine is reading).</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>Why is reduceByKey preferred over groupByKey for aggregations, and what happens differently at the network level?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><code>reduceByKey</code> performs a <strong>local pre-aggregation</strong> on each machine before the shuffle, so only partial sums (one value per key per partition) travel across the network. <code>groupByKey</code> shuffles <strong>every raw value</strong> to the machine responsible for that key before any aggregation, which can be 10–100× more network data. Use <code>groupByKey</code> only when you genuinely need the full list of values for each key, not just an aggregate.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Explain the difference between narrow and wide dependencies and how they affect Spark's execution plan.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A <strong>narrow dependency</strong> means each child partition depends on exactly one parent partition (e.g., <code>map</code>, <code>filter</code>). Spark can pipeline these steps within a single <strong>stage</strong> with no data movement. A <strong>wide dependency</strong> means each child partition may need data from <em>all</em> parent partitions (e.g., <code>reduceByKey</code>, <code>join</code>), requiring a <strong>shuffle</strong> — data moves across the network and a new stage begins. Wide dependencies are the main source of latency in Spark jobs, so minimising unnecessary shuffles is a key optimisation goal.</p></div></div></div>
@@ -453,8 +504,8 @@ print("  Recovery complete — only the lost partition was recomputed from its s
 <script>
 window.FLASHCARD_DATA = [{"q": "What are the 3 properties of an RDD?", "a": "Immutable, distributed (partitioned across nodes), and fault-tolerant (via lineage)"}, {"q": "What is a transformation?", "a": "A lazy operation that creates a new RDD without immediately computing it (e.g., map, filter)"}, {"q": "What is an action?", "a": "An operation that triggers computation and returns a result or writes output (e.g., collect, count)"}, {"q": "How do RDDs achieve fault tolerance?", "a": "Through lineage — recording the sequence of transformations so lost partitions can be recomputed"}, {"q": "What is a partition?", "a": "A chunk of data in an RDD processed by a single task on one core"}, {"q": "When should you use RDDs over DataFrames?", "a": "For unstructured data, fine-grained control, or when you need custom partitioning logic"}, {"q": "What does flatMap do?", "a": "Maps each element to zero or more output elements (flattens the result)"}, {"q": "What is reduceByKey?", "a": "Combines values for each key using a reduce function, with local aggregation before shuffle"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-11';</script>
 </body>

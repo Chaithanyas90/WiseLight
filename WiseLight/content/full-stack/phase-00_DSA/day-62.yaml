@@ -1,0 +1,304 @@
+day: 62
+title: "Dynamic Programming III: Grids and Sequences"
+subtitle: Fill tables over grids, and find the longest increasing subsequence in two ways.
+module: "Module 0.9 — Algorithm Design Paradigms"
+hook: "A robot in a warehouse may only go right or down. How many routes are there, and which one is cheapest?"
+bigidea: "A cell's answer comes from the few cells that can lead into it."
+recap: "Yesterday: you solved knapsack problems and saw why loop direction matters."
+before:
+  - text: "You can fill a one dimensional table (Day 60)"
+    href: "day-60.html"
+  - text: "You can walk a 2D grid (Day 14)"
+    href: "day-14.html"
+  - text: "You can find a lower bound by binary search (Day 16)"
+    href: "day-16.html"
+objectives:
+  - {icon: "▦", title: "Count paths and find cheapest paths in grids", why: "The model for all grid DP."}
+  - {icon: "◼️", title: "Find the largest square and needed health", why: "They choose unusual states or directions."}
+  - {icon: "📈", title: "Compute the longest increasing subsequence", why: "A famous problem with two solutions."}
+  - {icon: "✉️", title: "Extend it to envelopes and bitonic runs", why: "Variations reuse the same idea."}
+sections:
+  - heading: "▦ Paths in grids"
+    body: |
+      To know how many ways lead to your desk, add the ways to the two doors that open into it.
+
+      `dp[r][c]` describes the cell. You can arrive only from above or from the left.
+
+      | Problem | Transition |
+      | Unique paths | `up + left` |
+      | With obstacles | A blocked cell has 0 ways |
+      | Minimum path sum | `cell + min(up, left)` |
+      | Triangle | `value + min` of the two below, working upwards |
+
+      One row is often enough memory, updated in place.
+
+      TIP: The doors explain adding the ways. Where it stops working: rooms can have doors on any side, while these moves go only two ways, which is what keeps the order simple.
+  - heading: "◼️ Squares and health"
+    body: |
+      A square patio can be extended only if the tiles above, left and diagonally also form squares.
+
+      **Maximal square:** `dp` is the side of the largest all ones square ending at this cell: `1 + min(up, left, diagonal)`.
+
+      **Dungeon game:** you need the least starting health to survive to the corner. The future decides it, so fill **from the end backwards**: `need = max(1, min(down, right) - cell)`.
+
+      **Cherry pickup** sends two walkers at once and uses both positions as the state.
+  - heading: "📈 Longest increasing subsequence"
+    body: |
+      Sorting cards into piles, you place each card on the leftmost pile whose top is not smaller.
+
+      A **subsequence** keeps order but may skip items. **LIS** is the longest strictly increasing one.
+
+      **O(n²):** `dp[i]` is the longest ending at i: one more than the best earlier smaller item.
+
+      **O(n log n):** keep `tails[k]`, the smallest possible end of a run of length k + 1. For each number, binary search for the first tail not smaller and replace it, or append. This is **patience sorting**.
+
+      WARN: `tails` gives the correct length, but it is not necessarily an actual subsequence.
+  - heading: "✉️ Variations"
+    body: |
+      Nesting boxes, each must be strictly smaller both ways.
+
+      - **Russian doll envelopes:** sort by width ascending, and for equal widths by height **descending**, then take the LIS of heights.
+      - **Number of LIS:** store, with each length, how many ways reach it.
+      - **Longest bitonic subsequence:** rises then falls. Add the LIS ending at i to the decreasing run starting at i, minus 1.
+    deeper:
+      label: "Go deeper: why heights descend on ties (optional)"
+      body: |
+        Envelopes of equal width cannot nest. With heights descending inside one width, no increasing run of heights can pick two of them.
+terms:
+  - [Subsequence, "Items in order, with gaps allowed."]
+  - [LIS, "Longest increasing subsequence."]
+  - [Tails array, "Smallest end value for each length."]
+  - [Patience sorting, "Placing cards on piles by their tops."]
+  - [Bitonic, "Increasing then decreasing."]
+  - [Predecessor cell, "A cell that can lead into this one."]
+  - [Rolling row, "Keeping only one row of the table."]
+diagram:
+  title: "A grid cell"
+  desc: "The answer comes from the top and left."
+  caption: "Fill row by row so both are ready."
+  nodes:
+    - {label: "Above", sub: "ready", kind: store}
+    - {label: "Left", sub: "ready", kind: store}
+    - {label: "Cell", sub: "combine", kind: proc}
+    - {label: "Answer", sub: "last cell", kind: out}
+check:
+  q: "Why is the dungeon table filled from the bottom right?"
+  a: "The health you need at a cell depends on what lies ahead, so the later cells must be known first."
+examples:
+  - title: "Grid paths and sums"
+    why: "One row of memory is enough."
+    steps:
+      - "`row[c]` holds the value from above until it is updated."
+      - "Blocked cells are zeroed."
+    code: |
+      function paths(grid) {
+        const row = new Array(grid[0].length).fill(0);
+        row[0] = 1;
+        for (const line of grid) {
+          line.forEach((blocked, c) => {
+            if (blocked) row[c] = 0;
+            else if (c > 0) row[c] += row[c - 1];
+          });
+        }
+        return row[row.length - 1];
+      }
+
+      function minSum(g) {
+        const row = new Array(g[0].length).fill(Infinity);
+        row[0] = 0;
+        for (const line of g) line.forEach((v, c) => { row[c] = v + Math.min(row[c], c ? row[c - 1] : Infinity); });
+        return row[row.length - 1];
+      }
+
+      function triangle(t) {
+        const best = t[t.length - 1].slice();
+        for (let r = t.length - 2; r >= 0; r--) t[r].forEach((v, c) => { best[c] = v + Math.min(best[c], best[c + 1]); });
+        return best[0];
+      }
+
+      console.log(paths(Array.from({ length: 3 }, () => new Array(7).fill(0))));
+      console.log(paths([[0, 0, 0], [0, 1, 0], [0, 0, 0]]));
+      console.log(minSum([[1, 3, 1], [1, 5, 1], [4, 2, 1]]), triangle([[2], [3, 4], [6, 5, 7], [4, 1, 8, 3]]));
+  - title: "Square and dungeon"
+    why: "A clever state and a backward fill."
+    steps:
+      - "Side length grows from three neighbours."
+      - "Health is never below 1."
+    code: |
+      function maxSquare(m) {
+        const dp = m.map(r => [...r].map(Number));
+        let best = 0;
+        for (let r = 0; r < dp.length; r++) for (let c = 0; c < dp[0].length; c++) {
+          if (dp[r][c] && r && c) dp[r][c] = 1 + Math.min(dp[r - 1][c], dp[r][c - 1], dp[r - 1][c - 1]);
+          best = Math.max(best, dp[r][c]);
+        }
+        return best * best;
+      }
+
+      function dungeon(g) {
+        const rows = g.length, cols = g[0].length;
+        const need = Array.from({ length: rows + 1 }, () => new Array(cols + 1).fill(Infinity));
+        need[rows][cols - 1] = need[rows - 1][cols] = 1;
+        for (let r = rows - 1; r >= 0; r--) for (let c = cols - 1; c >= 0; c--) {
+          need[r][c] = Math.max(1, Math.min(need[r + 1][c], need[r][c + 1]) - g[r][c]);
+        }
+        return need[0][0];
+      }
+
+      console.log(maxSquare(["10100", "10111", "11111", "10010"]));
+      console.log(dungeon([[-2, -3, 3], [-5, -10, 1], [10, 30, -5]]));
+  - title: "LIS and its variations"
+    why: "One idea, several answers."
+    steps:
+      - "The fast version replaces tails by binary search."
+      - "Counting keeps ways beside lengths."
+    code: |
+      function lisFast(a) {
+        const tails = [];
+        for (const x of a) {
+          let lo = 0, hi = tails.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (tails[mid] < x) lo = mid + 1;
+            else hi = mid;
+          }
+          tails[lo] = x;
+        }
+        return tails.length;
+      }
+
+      const lisEnding = a => {
+        const dp = [];
+        a.forEach((x, i) => { dp[i] = 1 + Math.max(0, ...dp.filter((_, j) => a[j] < x)); });
+        return dp;
+      };
+
+      function countLis(a) {
+        const len = [], ways = [];
+        a.forEach((x, i) => {
+          len[i] = 1; ways[i] = 1;
+          for (let j = 0; j < i; j++) {
+            if (a[j] >= x) continue;
+            if (len[j] + 1 > len[i]) { len[i] = len[j] + 1; ways[i] = ways[j]; }
+            else if (len[j] + 1 === len[i]) ways[i] += ways[j];
+          }
+        });
+        const max = Math.max(...len);
+        return ways.filter((_, i) => len[i] === max).reduce((s, w) => s + w, 0);
+      }
+
+      const envelopes = e => lisFast(e.slice().sort((a, b) => a[0] - b[0] || b[1] - a[1]).map(x => x[1]));
+
+      const bitonic = a => {
+        const up = lisEnding(a), down = lisEnding(a.slice().reverse()).reverse();
+        return Math.max(...up.map((u, i) => u + down[i] - 1));
+      };
+
+      const a = [10, 9, 2, 5, 3, 7, 101, 18];
+      console.log(lisFast(a), Math.max(...lisEnding(a)));
+      console.log(countLis([1, 3, 5, 4, 7]));
+      console.log(envelopes([[5, 4], [6, 4], [6, 7], [2, 3]]), bitonic([1, 11, 2, 10, 4, 5, 2, 1]));
+tryit:
+  title: "Watch the tails"
+  intro: "It shows the tails array after each number."
+  code: |
+    const tails = [];
+    for (const x of [4, 10, 4, 3, 8, 9]) {
+      let i = tails.findIndex(t => t >= x);
+      if (i === -1) i = tails.length;
+      tails[i] = x;
+      console.log(x + " -> " + tails.join(" "));
+    }
+    console.log("length: " + tails.length);
+  next:
+    - do: "Use `[1, 2, 3]`. The tails grow each time."
+      replace: [["[4, 10, 4, 3, 8, 9]", "[1, 2, 3]"]]
+      expect: "length: 3"
+    - do: "Use `[3, 2, 1]`. There is always one tail."
+      replace: [["[4, 10, 4, 3, 8, 9]", "[3, 2, 1]"]]
+      expect: "1 -> 1\nlength: 1"
+    - do: "Add `1` at the end. It replaces the first tail but the length stays 3."
+      replace: [["3, 8, 9]", "3, 8, 9, 1]"]]
+      expect: "1 -> 1 8 9\nlength: 3"
+practice:
+  - title: "Paths in a square"
+    task: |
+      Count the paths across a 3×3 grid.
+    hint: "The first row and column are all 1."
+    solution: |
+      const row = [1, 1, 1];
+      for (let r = 1; r < 3; r++) for (let c = 1; c < 3; c++) row[c] += row[c - 1];
+      console.log(row[2]);
+    why: "Each cell adds the ways from above, already in the row, and from the left."
+  - title: "Maximum path sum"
+    task: |
+      Find the largest sum from the top left to the bottom right of `[[1,2],[5,1]]`, moving right or down.
+    hint: "Replace min with max."
+    solution: |
+      const g = [[1, 2], [5, 1]];
+      const row = [0, -Infinity];
+      for (const line of g) line.forEach((v, c) => { row[c] = v + Math.max(row[c], c ? row[c - 1] : -Infinity); });
+      console.log(row[1]);
+    why: "The route 1, 5, 1 gives the most."
+  - title: "Recover a path"
+    task: |
+      Print the cells of the minimum path in the first example grid.
+    hint: "Keep the full table and walk back to the smaller neighbour."
+assignments:
+  - {tier: 1, title: "Draw piles", task: "Deal the LIS example as cards into piles by hand."}
+  - {tier: 2, title: "Print an LIS", task: "Store predecessors and print one longest increasing subsequence."}
+quiz:
+  - q: "Paths into a cell, moving right or down, equal?"
+    options: ["up × left", "up + left", "max(up, left)", "up only"]
+    answer: 1
+    explain: "The two kinds of route are separate."
+  - q: "Maximal square uses the minimum of which neighbours?"
+    options: ["Up and left", "Up, left and diagonal", "All eight", "Diagonal only"]
+    answer: 1
+    explain: "All three must support the larger square."
+  - q: "What does tails[k] hold?"
+    options: ["The kth number", "The smallest end of a run of length k + 1", "The longest run", "A count"]
+    answer: 1
+    explain: "Small ends are easiest to extend."
+  - q: "Time of the binary search LIS?"
+    options: ["O(n)", "O(n log n)", "O(n²)", "O(2ⁿ)"]
+    answer: 1
+    explain: "One search per number."
+  - q: "For equal widths in envelopes, sort heights..."
+    options: ["Ascending", "Descending", "Randomly", "Not at all"]
+    answer: 1
+    explain: "So that two of them cannot both be chosen."
+  - q: "Which table is filled backwards here?"
+    options: ["Unique paths", "Dungeon game", "Minimum sum", "Maximal square"]
+    answer: 1
+    explain: "Need depends on what comes later."
+interview:
+  - {level: Intermediate, q: "How do you solve minimum path sum?", a: "Each cell is its value plus the smaller of the answers above and to the left, filled row by row."}
+  - {level: Advanced, q: "Explain the n log n LIS.", a: "Keep the smallest tail for every length and binary search where each number goes."}
+  - {level: Intermediate, q: "How can the memory of grid DP be reduced?", a: "Keep a single row, since each cell needs only the previous row and the cell to its left."}
+mistakes:
+  - ["Missing border cases", "The first row and column have one predecessor."]
+  - ["Treating tails as the answer", "Only its length is reliable."]
+  - ["Using <= for strict increase", "Equal values are then counted."]
+  - ["Forgetting the health minimum", "Health must stay at least 1."]
+summary:
+  - "Grid answers come from earlier neighbours."
+  - "Choose the fill direction from the dependencies."
+  - "LIS runs in O(n²) or O(n log n)."
+  - "Sorting can turn a 2D problem into LIS."
+cheatsheet:
+  - ["Paths", "`up + left`", "Count"]
+  - ["Min sum", "`v + min`", "Cost"]
+  - ["Square", "`1 + min of 3`", "Side"]
+  - ["LIS", "Tails plus binary search", "`O(n log n)`"]
+  - ["Envelopes", "Width up, height down", "Then LIS"]
+  - ["Bitonic", "`up + down - 1`", "Peak once"]
+flashcards:
+  - ["Cells in an r by c table?", "r × c."]
+  - ["Memory with a rolling row?", "O(c)."]
+  - ["Obstacle cell ways?", "0."]
+  - ["Square area from side s?", "s²."]
+  - ["Strictly increasing means?", "Each larger than the last."]
+  - ["O(n²) state for LIS?", "Longest ending at i."]
+  - ["Cherry pickup state uses?", "Two walkers' positions."]
+  - ["Triangle is filled from?", "The bottom."]

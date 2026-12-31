@@ -1,0 +1,287 @@
+day: 54
+title: Advanced Graphs
+subtitle: Weak points in networks, routes that use every edge, maximum flow and the hard problems.
+module: "Module 0.8 — Graphs"
+hook: "Cut one particular cable and two cities lose contact. A single depth first search can find every cable like that."
+bigidea: "Many advanced graph questions are a search with a little extra bookkeeping, and some are known to be truly hard."
+recap: "Yesterday: you found all pair distances, guided searches and built spanning trees."
+before:
+  - text: "You know DFS discovery times (Day 49)"
+    href: "day-49.html"
+  - text: "You can test a bipartite graph (Day 50)"
+    href: "day-50.html"
+  - text: "You know strong components (Day 51)"
+    href: "day-51.html"
+objectives:
+  - {icon: "🌉", title: "Find bridges and articulation points", why: "They are single points of failure."}
+  - {icon: "✏️", title: "Trace an Eulerian path", why: "It uses every edge exactly once."}
+  - {icon: "🚰", title: "Understand matching and maximum flow", why: "Assignment and capacity problems reduce to them."}
+  - {icon: "🧱", title: "Recognise hard problems", why: "Knowing when no fast method is known saves time."}
+sections:
+  - heading: "🌉 Bridges and articulation points"
+    body: |
+      On a mountain network, a single bridge with no other road is where traffic fails first.
+
+      A **bridge** is an edge whose removal disconnects the graph. An **articulation point** is such a vertex.
+
+      **Tarjan's low link:** record each vertex's discovery time `disc`, and `low`, the earliest time reachable from its DFS subtree using one back edge.
+
+      - Edge u to child v is a bridge if `low[v] > disc[u]`.
+      - u (not the root) is an articulation point if `low[v] >= disc[u]`.
+      - The root is one if it has two or more DFS children.
+
+      TIP: The mountain road shows the lack of another way. Where it stops working: a map shows detours at a glance, while the program has to compute them.
+  - heading: "✏️ Eulerian paths"
+    body: |
+      Draw a shape without lifting your pen or going over a line twice.
+
+      An **Eulerian path** uses every edge once. A **circuit** also ends where it began. For a connected undirected graph: a circuit needs every degree even, and a path needs exactly 0 or 2 odd degrees. For a directed graph, compare in and out degrees.
+
+      **Hierholzer:** walk unused edges until stuck, then add vertices to the answer while backing up. Reverse at the end.
+  - heading: "🚰 Matching and flow"
+    body: |
+      Pipes of different widths carry water from a reservoir to a town. How much can arrive?
+
+      **Maximum flow** pushes as much as possible from a source to a sink within edge capacities. **Ford-Fulkerson** repeatedly finds a path with spare capacity and pushes along it, allowing earlier flow to be undone through **residual** edges. **Edmonds-Karp** picks that path with BFS, giving `O(V × E²)`.
+
+      **Bipartite matching** pairs the two sides, such as workers and jobs, using augmenting paths. It is flow with every capacity 1.
+  - heading: "🧱 Colouring and hard problems"
+    body: |
+      Planning exams so that no student has two at once is colouring a graph.
+
+      | Problem | What is known |
+      | Greedy colouring | At most (largest degree + 1) colours, not always the fewest |
+      | Fewest colours | NP-hard |
+      | Hamiltonian path (every vertex once) | NP-complete |
+      | Travelling salesman | NP-hard |
+      | 2-SAT | Linear time, using strong components |
+
+      **NP-hard** problems have no known polynomial algorithm. Use backtracking or dynamic programming for small inputs and approximations for large ones.
+
+      Recognise the pattern: dependencies suggest topological sort, shortest suggests BFS or Dijkstra, connect cheaply suggests MST, and pairing suggests matching.
+    deeper:
+      label: "Go deeper: how 2-SAT uses components (optional)"
+      body: |
+        Each clause "a or b" gives edges not-a to b and not-b to a. The formula is satisfiable exactly when no variable lies in the same strong component as its negation.
+terms:
+  - [Bridge, "An edge whose removal disconnects the graph."]
+  - [Articulation point, "A vertex whose removal disconnects it."]
+  - [Eulerian path, "A route using each edge once."]
+  - [Augmenting path, "A path that can increase the flow or matching."]
+  - [Residual capacity, "The room still available, including undoing."]
+  - [Matching, "Edges sharing no vertex."]
+  - [NP-hard, "No polynomial method is known."]
+diagram:
+  title: "Spotting a bridge"
+  desc: "A child subtree with no back edge above its parent."
+  caption: "low greater than disc means no other way round."
+  nodes:
+    - {label: "u", sub: "disc 2", kind: src}
+    - {label: "v", sub: "low 3", kind: proc}
+    - {label: "Compare", sub: "low > disc", kind: proc}
+    - {label: "Bridge", sub: "u to v", kind: bad}
+check:
+  q: "Which undirected graphs have an Eulerian circuit?"
+  a: "Those where all edges are in one connected part and every vertex has even degree, so each arrival can be followed by a departure."
+examples:
+  - title: "Bridges and articulation points"
+    why: "One search finds both."
+    steps:
+      - "`low` is lowered by back edges and by children."
+      - "The root has its own rule."
+    code: |
+      function weakPoints(n, edges) {
+        const g = Array.from({ length: n }, () => []);
+        for (const [a, b] of edges) { g[a].push(b); g[b].push(a); }
+        const disc = new Array(n).fill(0), low = new Array(n).fill(0);
+        const bridges = [], points = new Set();
+        let time = 0;
+        const visit = (u, parent) => {
+          disc[u] = low[u] = ++time;
+          let children = 0;
+          for (const v of g[u]) {
+            if (!disc[v]) {
+              children++;
+              visit(v, u);
+              low[u] = Math.min(low[u], low[v]);
+              if (low[v] > disc[u]) bridges.push(u + "-" + v);
+              if (parent !== -1 && low[v] >= disc[u]) points.add(u);
+            } else if (v !== parent) low[u] = Math.min(low[u], disc[v]);
+          }
+          if (parent === -1 && children > 1) points.add(u);
+        };
+        for (let v = 0; v < n; v++) if (!disc[v]) visit(v, -1);
+        return "bridges " + bridges.join(" ") + " | points " + [...points].join(" ");
+      }
+
+      console.log(weakPoints(4, [[0, 1], [1, 2], [2, 0], [1, 3]]));
+  - title: "Reconstruct an itinerary"
+    why: "Hierholzer on directed tickets."
+    steps:
+      - "Destinations are sorted so the smallest is used first."
+      - "A city is added when it has no tickets left."
+    code: |
+      function itinerary(tickets) {
+        const g = new Map();
+        for (const [a, b] of tickets) {
+          if (!g.has(a)) g.set(a, []);
+          g.get(a).push(b);
+        }
+        for (const list of g.values()) list.sort().reverse();
+        const stack = ["JFK"], route = [];
+        while (stack.length) {
+          const next = g.get(stack[stack.length - 1]);
+          if (next && next.length) stack.push(next.pop());
+          else route.push(stack.pop());
+        }
+        return route.reverse().join(" ");
+      }
+
+      console.log(itinerary([["MUC", "LHR"], ["JFK", "MUC"], ["SFO", "SJC"], ["LHR", "SFO"]]));
+  - title: "Maximum flow and matching"
+    why: "Augmenting paths solve both."
+    steps:
+      - "Capacities are stored in a table that also holds residual amounts."
+      - "Matching lets a taken job's owner move elsewhere."
+    code: |
+      function maxFlow(cap, s, t) {
+        const c = cap.map(r => r.slice());
+        let flow = 0;
+        while (true) {
+          const parent = new Array(c.length).fill(-1);
+          parent[s] = s;
+          const queue = [s];
+          for (let h = 0; h < queue.length; h++) {
+            const u = queue[h];
+            c[u].forEach((left, v) => {
+              if (left > 0 && parent[v] === -1) { parent[v] = u; queue.push(v); }
+            });
+          }
+          if (parent[t] === -1) return flow;
+          let push = Infinity;
+          for (let v = t; v !== s; v = parent[v]) push = Math.min(push, c[parent[v]][v]);
+          for (let v = t; v !== s; v = parent[v]) { c[parent[v]][v] -= push; c[v][parent[v]] += push; }
+          flow += push;
+        }
+      }
+
+      function matching(wants) {
+        const owner = {};
+        const tryAssign = (w, seen) => wants[w].some(job => {
+          if (seen.has(job)) return false;
+          seen.add(job);
+          if (owner[job] === undefined || tryAssign(owner[job], seen)) { owner[job] = w; return true; }
+          return false;
+        });
+        return wants.filter((_, w) => tryAssign(w, new Set())).length;
+      }
+
+      console.log(maxFlow([[0, 10, 10, 0], [0, 0, 2, 8], [0, 0, 0, 9], [0, 0, 0, 0]], 0, 3));
+      console.log(matching([["a", "b"], ["a"], ["b", "c"]]));
+tryit:
+  title: "Greedy colouring"
+  intro: "Each vertex takes the smallest colour its neighbours do not use."
+  code: |
+    const g = { A: ["B", "C"], B: ["A", "C"], C: ["A", "B", "D"], D: ["C"] };
+    const colour = {};
+    for (const v in g) {
+      let c = 0;
+      while (g[v].some(w => colour[w] === c)) c++;
+      colour[v] = c;
+      console.log(v + " gets colour " + c);
+    }
+    console.log("colours used: " + (Math.max(...Object.values(colour)) + 1));
+  next:
+    - do: "Remove the edge between A and B from both lists. Two colours are enough."
+      replace: [["A: [\"B\", \"C\"], B: [\"A\", \"C\"]", "A: [\"C\"], B: [\"C\"]"]]
+      expect: "colours used: 2"
+    - do: "Join D to A as well, in both lists. D gets colour 1."
+      replace: [["A: [\"B\", \"C\"]", "A: [\"B\", \"C\", \"D\"]"], ["D: [\"C\"]", "D: [\"C\", \"A\"]"]]
+      expect: "D gets colour 1"
+    - do: "Use a single vertex with no neighbours, `{ A: [] }`. One colour."
+      replace: [["{ A: [\"B\", \"C\"], B: [\"A\", \"C\"], C: [\"A\", \"B\", \"D\"], D: [\"C\"] }", "{ A: [] }"]]
+      expect: "colours used: 1"
+practice:
+  - title: "Eulerian test"
+    task: |
+      For edges A-B, B-C, C-A, C-D, say whether there is an Eulerian circuit, a path or neither.
+    hint: "Count the vertices with odd degree."
+    solution: |
+      const degree = {};
+      for (const [a, b] of [["A", "B"], ["B", "C"], ["C", "A"], ["C", "D"]]) {
+        degree[a] = (degree[a] || 0) + 1;
+        degree[b] = (degree[b] || 0) + 1;
+      }
+      const odd = Object.values(degree).filter(d => d % 2).length;
+      console.log(odd === 0 ? "circuit" : odd === 2 ? "path" : "neither");
+    why: "C has degree 3 and D has degree 1, so exactly two are odd."
+  - title: "Which edges are bridges?"
+    task: |
+      For the chain 0-1-2-3, count the bridges.
+    hint: "Without any cycle, think about each edge."
+    solution: |
+      const edges = [[0, 1], [1, 2], [2, 3]];
+      console.log(edges.length);
+    why: "A tree has no alternative routes, so every one of its edges is a bridge."
+  - title: "Exam timetable"
+    task: |
+      Given which pairs of exams share students, find slots with greedy colouring.
+    hint: "Exams are vertices and shared students are edges."
+assignments:
+  - {tier: 1, title: "Pattern worksheet", task: "For ten problems you have solved, write which graph idea each used and why."}
+  - {tier: 2, title: "Finish V2 (due today)", task: "Add a speed slider, a random depth first maze generator, a side by side comparison showing visited cells and path length, and a README. Then present it."}
+quiz:
+  - q: "What is a bridge?"
+    options: ["Any edge in a cycle", "An edge whose removal disconnects the graph", "The heaviest edge", "An edge to a leaf only"]
+    answer: 1
+    explain: "There is no other route."
+  - q: "Condition for a bridge u to child v?"
+    options: ["low[v] > disc[u]", "low[v] < disc[u]", "disc[v] = 0", "low[u] = 0"]
+    answer: 0
+    explain: "Nothing below v reaches u or above."
+  - q: "An undirected Eulerian circuit needs..."
+    options: ["All degrees even", "All degrees odd", "No cycles", "Two odd degrees"]
+    answer: 0
+    explain: "Each visit uses two edges."
+  - q: "What do residual edges allow?"
+    options: ["Sorting", "Undoing earlier flow", "Removing vertices", "Negative capacities only"]
+    answer: 1
+    explain: "A later path can redirect it."
+  - q: "Which is solvable in linear time?"
+    options: ["Travelling salesman", "2-SAT", "Fewest colours", "Hamiltonian path"]
+    answer: 1
+    explain: "It uses strong components."
+  - q: "Greedy colouring guarantees at most..."
+    options: ["2 colours", "Largest degree + 1 colours", "V² colours", "The fewest possible"]
+    answer: 1
+    explain: "Some colour among these is always free."
+interview:
+  - {level: Advanced, q: "How do you find critical connections in a network?", a: "Tarjan's algorithm: compute discovery and low values in one DFS and report edges where the child cannot reach above."}
+  - {level: Advanced, q: "What problems reduce to maximum flow?", a: "Bipartite matching, assignment with capacities, disjoint paths and minimum cuts."}
+  - {level: Intermediate, q: "What do you do with an NP-hard problem?", a: "Say so, then use exact search for small input, or a heuristic or approximation for large input."}
+mistakes:
+  - ["Updating low from the parent", "Bridges are then missed."]
+  - ["Forgetting the root rule", "Articulation points come out wrong."]
+  - ["No reverse edges in flow", "A poor early path cannot be undone."]
+  - ["Claiming greedy colouring is optimal", "It depends on the order."]
+summary:
+  - "Low links find weak points."
+  - "Degrees decide Eulerian routes."
+  - "Augmenting paths give flow and matching."
+  - "Some problems are NP-hard."
+cheatsheet:
+  - ["Bridge", "`low[v] > disc[u]`", "Edge"]
+  - ["Cut vertex", "`low[v] >= disc[u]`", "Non root"]
+  - ["Euler", "0 or 2 odd degrees", "Path"]
+  - ["Hierholzer", "Walk, then add on backing up", "Route"]
+  - ["Edmonds-Karp", "BFS augmenting paths", "Max flow"]
+  - ["2-SAT", "Implication graph + SCC", "Linear"]
+flashcards:
+  - ["What is disc?", "The time a vertex is discovered."]
+  - ["What is low?", "The earliest time reachable from the subtree."]
+  - ["Root articulation rule?", "Two or more DFS children."]
+  - ["Euler path odd degree count?", "0 or 2."]
+  - ["Hamiltonian visits each what once?", "Vertex."]
+  - ["Eulerian visits each what once?", "Edge."]
+  - ["Flow out of the source equals?", "Flow into the sink."]
+  - ["Matching is flow with capacity?", "1."]

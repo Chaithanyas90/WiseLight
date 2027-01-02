@@ -4,9 +4,11 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Phase 13 Day 7 — Lakeflow Jobs &amp; Orchestration | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<title>Phase 14 Day 7 — Lakeflow Jobs &amp; Orchestration | CDE</title>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-07.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -39,7 +41,8 @@
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 7 min</span></div><p class="wl-hook-text">A data pipeline that runs once manually is useful for testing, but a production pipeline needs to run on a schedule, recover from failures automatically, and alert your team when something goes wrong. Lakeflow Jobs give you all of that in one place.</p><p class="wl-bigidea"><strong>Big idea:</strong> Lakeflow Jobs turn isolated notebooks and scripts into reliable, scheduled, multi-step workflows.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 7 min</span></div><p class="wl-hook-text">A data pipeline that runs once manually is useful for testing, but a production pipeline needs to run on a schedule, recover from failures automatically, and alert your team when something goes wrong. Lakeflow Jobs give you all of that in one place.</p><p class="wl-bigidea"><strong>Big idea:</strong> Lakeflow Jobs turn isolated notebooks and scripts into reliable, scheduled, multi-step workflows.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div>
+<div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Notebooks, widgets and <code>dbutils.notebook.exit()</code>.</strong> A job task is usually a notebook (<a href="day-03.html">Day 3</a>).</li><li><strong>Job clusters.</strong> You know they start for one run and stop afterwards (<a href="day-02.html">Day 2</a>).</li><li><strong>Cron schedules.</strong> You have written Linux cron lines with five fields (<a href="../phase-03_Linux/day-07.html">Linux, Day 7</a>). Databricks adds a seconds field at the front.</li><li><strong>DAGs.</strong> You saw models run in dependency order (<a href="../phase-10_dbt/day-01.html">dbt, Day 1</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🔗</span><div class="obj-text"><strong>Build multi-task workflows with DAG dependencies</strong>Defining which tasks must finish before others start prevents data from being transformed before it is ingested.</div></div>
@@ -48,13 +51,15 @@
 <div class="obj-item"><span class="obj-icon">📨</span><div class="obj-text"><strong>Pass parameters between tasks using task values</strong>Sharing row counts, file paths, and status flags between tasks lets downstream steps make decisions based on upstream results.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you organised tables into catalogs and schemas and controlled access with Unity Catalog. Today you make your notebooks run by themselves, on a schedule and in the right order, with Lakeflow Jobs.</p>
+<div class="wl-later"><strong>You will meet this later.</strong> A <strong>Declarative Pipeline</strong> (the Pipeline task type) is a pipeline where you describe the tables and Databricks works out how to build them. Day 8 teaches it. Two other task types are named only so that you recognise them: a <strong>JAR</strong> task runs a packaged Java or Scala program, and a <strong>Spark Submit</strong> task starts a program with the <code>spark-submit</code> command.</div>
 <div class="section-block">
 <div class="section-heading">🏗️ What a Lakeflow Job Is</div><p>Picture a restaurant kitchen at opening time. Someone has to decide which dishes start first, who works on what, and when it all happens. A Lakeflow Job plays that role for your code.</p><p>Technically, it is a container that runs one or more pieces of code, either on a schedule or when a trigger fires. A data engineer cares because it turns scripts you run by hand into pipelines that run on their own.</p>
 <ul class="wl-points"><li><strong>Task</strong> is one unit of work inside the job. It can be a notebook, a Python script, a SQL query, a JAR, a dbt project, or a Declarative Pipeline.</li><li><strong>DAG</strong> stands for directed acyclic graph. It is the map a multi-task job draws, with arrows showing which task comes before which, and no arrow ever leads back to an earlier step.</li><li><strong>Single-task jobs</strong> are the simplest form: one job, one task. When you need a real pipeline, you add more tasks and say which depends on which.</li><li><strong>Parallel execution</strong> happens when two tasks don't depend on each other. Databricks runs them at the same time instead of waiting in line.</li></ul>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of a job as a recipe card pinned in the kitchen. It says what to cook, in what order, and what to do if a step goes wrong. The analogy stops at one point: a single cook can only do one thing at a time, while a Lakeflow Job can run several independent steps simultaneously.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🔀 Multi-Task Jobs and DAG Dependencies</div><p>Imagine making a pizza. You can't bake until the dough is ready, but you can chop toppings while the dough rests. A multi-task job works the same way.</p><p>You tell each task which ones must finish before it can start. Databricks reads those rules and works out the order for you.</p><ol class="wl-steps"><li>Start with <code>task_a</code>. It has no dependency, so it begins immediately.</li><li><code>task_b</code> and <code>task_c</code> both wait for <code>task_a</code> to succeed.</li><li>Once <code>task_a</code> is done, <code>task_b</code> and <code>task_c</code> start together, because neither depends on the other.</li><li><code>task_d</code> waits for both <code>task_b</code> and <code>task_c</code>, then runs last.</li></ol>
+<div class="section-heading">🔀 Multi-Task Jobs and DAG Dependencies</div><p>Imagine making a pizza. You can't bake until the dough is ready, but you can chop toppings while the dough rests. A multi-task job works the same way.</p><p>You tell each task which ones must finish before it can start. Databricks reads those rules and works out the order for you.</p><p>Read the example below from top to bottom. <code>task_b</code> and <code>task_c</code> start together once <code>task_a</code> is done, because neither depends on the other. <code>task_d</code> runs last.</p>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">text · syntax</span><button class="code-copy">📋 Copy</button></div><pre>task_a  (no depends_on → starts immediately)
 task_b  depends_on: task_a   # waits for task_a to succeed
 task_c  depends_on: task_a   # also waits for task_a; runs in parallel with task_b
@@ -83,7 +88,7 @@ second  minute  hour  day-of-month  month  day-of-week
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Set a <code>timeout_seconds</code> on every task, even fast ones. Without it, a hung task can keep a cluster running for hours and run up a surprise bill.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">📨 Passing Data Between Tasks</div><p>Imagine two coworkers on different floors who can't see each other's desks. If one wants to share something, she has to pass a small note. Tasks in a job are like that: each runs in its own notebook session.</p><p>The task values API is that note. You use it to hand over small things like a row count, a file path, or a status flag.</p><ol class="wl-steps"><li>In the upstream task, store a value under a named key with <code>dbutils.jobs.taskValues.set(key="rows", value=row_count)</code>.</li><li>In the downstream task, read it by naming the upstream task and the key, as in <code>dbutils.jobs.taskValues.get(taskKey="ingest", key="rows")</code>.</li><li>Use the value in your logic. For example, if <code>rows</code> is 0, <code>dbutils.notebook.exit("skipped")</code> stops the rest of that notebook early. The task still counts as succeeded, so later tasks in the job still start unless you gate them, for example with an If/Else task that checks the value.</li></ol>
+<div class="section-heading">📨 Passing Data Between Tasks</div><p>Imagine two coworkers on different floors who can't see each other's desks. If one wants to share something, she has to pass a small note. Tasks in a job are like that: each runs in its own notebook session.</p><p>The task values API is that note. You use it to hand over small things like a row count, a file path, or a status flag.</p><p>The code below shows both sides. One detail is easy to miss: if <code>rows</code> is 0, <code>dbutils.notebook.exit("skipped")</code> stops the rest of that notebook early. The task still counts as succeeded, so later tasks in the job still start unless you gate them, for example with an If/Else task that checks the value.</p>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Upstream task — store a value under a named key
 dbutils.jobs.taskValues.set(key="rows", value=row_count)
 
@@ -272,12 +277,18 @@ for name, fn, retries in [("Ingest", task_ingest, INGEST_MAX_RETRIES),
 print(f"\n[RESULT] Job {status}. Task values: {task_values}")
 </pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Set <code>INGEST_FAIL_RUNS</code> to 3: Ingest fails all 3 attempts (1 try + 2 retries), the job stops at Ingest and Transform never runs.</li><li>Change <code>TRANSFORM_MAX_RETRIES</code> to 0: Transform's one transient failure is no longer retried, so the job fails at Transform.</li><li>Set <code>ROWS_INGESTED</code> to 0: Transform sets a <code>skipped</code> task value, Validate reads it and skips too, and the job still succeeds. Try 900 to see Validate fail its threshold.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<p>Exercise 1 is the smallest possible job: one task that runs one notebook. It follows the first section of the Theory tab. You need a workspace where you may create jobs. If you have none today, read the hints and solutions and run the DAG simulation on the Code tab.</p>
 <div class="card"><div class="card-title">Exercise 1: Create a Simple Job</div>
 <p>1. Navigate to Jobs &amp; Pipelines → Create → Job</p>
 <p>2. Add a single notebook task pointing to a test notebook</p>
 <p>3. Configure a new Job Cluster (smallest size)</p>
 <p>4. Run the job manually and monitor the run progress</p>
 <p>5. Check the run output, logs, and duration</p>
+<div class="hint">First make the test notebook, for example with one cell that prints a line. In the job, choose Notebook as the task type and browse to that notebook. Start the run with the Run now button. Each run has its own page, where you find the output of every cell and the duration.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre># The test notebook has one cell
+print("Job ran")
+
+# On the run page, the output of the task shows:
+# Job ran</pre></div><p><strong>Why:</strong> the job has one task, so there is nothing to order and it starts at once. With a job cluster, most of the run time is the cluster starting up. Your one line of Python takes well under a second. The cluster is terminated when the run ends, so billing stops with it.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 2: Multi-Task DAG</div>
 <p>1. Add 3 tasks to your job: ingest → transform → validate</p>
@@ -285,6 +296,20 @@ print(f"\n[RESULT] Job {status}. Task values: {task_values}")
 <p>3. In the ingest task, set a task value: <code>dbutils.jobs.taskValues.set("count", 100)</code></p>
 <p>4. In transform, read the task value and use it</p>
 <p>5. Run the workflow and observe the DAG visualization</p>
+<div class="hint">Give the three tasks the keys <code>ingest</code>, <code>transform</code> and <code>validate</code>, each pointing at its own notebook. Set the <code>depends_on</code> field of <code>transform</code> to <code>ingest</code>, and of <code>validate</code> to <code>transform</code>. When you read a task value you must name the task that set it, so the task key has to match exactly.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre># Notebook for task "ingest"
+dbutils.jobs.taskValues.set(key="count", value=100)
+
+# Notebook for task "transform" (depends_on: ingest)
+count = dbutils.jobs.taskValues.get(taskKey="ingest", key="count")
+print(f"Transforming {count} rows")
+if count == 0:
+    dbutils.notebook.exit("SKIP: no new data")
+
+# Notebook for task "validate" (depends_on: transform)
+print("Validation finished")
+
+# Output of the transform task:
+# Transforming 100 rows</pre></div><p><strong>Why:</strong> the run page draws three boxes in a line, because each task waits for the one before it. Each task runs in its own notebook session, so the Python variable <code>count</code> from one notebook does not exist in the next. The task value is the only thing that crosses over, which is why <code>transform</code> has to fetch it with <code>get()</code>.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 3: Scheduling and Alerts</div>
 <p>1. Add a cron schedule to run every day at 8:00 AM UTC</p>
@@ -292,8 +317,9 @@ print(f"\n[RESULT] Job {status}. Task values: {task_values}")
 <p>3. Set retry policy: 2 retries with 5 min delay on the transform task</p>
 <p>4. Set a timeout of 30 minutes on the entire job</p>
 <p>5. Intentionally fail a task and verify the alert fires</p>
+<div class="hint">Quartz cron for every day at 08:00 UTC is <code>0 0 8 * * ?</code>, with the time zone set to UTC. Two retries with a five minute gap is <code>max_retries: 2</code> and <code>min_retry_interval_millis: 300000</code>. Thirty minutes is <code>timeout_seconds: 1800</code>. To fail a task on purpose, add a cell with <code>raise Exception("test failure")</code>. The alert only fires after the retries are used up.</div>
 </div></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Assignment 1: Trigger Types Comparison (Mini)</div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><div class="card-title">Assignment 1: Trigger Types Comparison (Mini)</div>
 <p>Document all job trigger types (scheduled, file arrival, continuous, manual, API) with use cases. Include a cron expression cheat sheet with 5 common patterns (hourly, daily, weekdays only, first of month, every 15 min).</p>
 </div><div class="card"><div class="card-title">Assignment 2: End-to-End ETL Job (Medium)</div>
 <p>Build a 4-task workflow: (1) ingest CSV from Volume, (2) clean/transform, (3) write to gold table, (4) run validation checks. Use task values to pass metrics between tasks. Schedule daily.</p>
@@ -323,9 +349,9 @@ print(f"\n[RESULT] Job {status}. Task values: {task_values}")
 <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you design a Lakeflow Job so that a validation task only runs after both an ingestion task and a transformation task have succeeded, and how would you pass the row count from ingestion to validation?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>You model this as a <strong>DAG</strong>: set the transform task's <code>depends_on</code> to the ingest task key, and set the validate task's <code>depends_on</code> to the transform task key. This ensures the linear chain <em>ingest → transform → validate</em>. To pass the row count, the ingest task calls <code>dbutils.jobs.taskValues.set(key="rows", value=row_count)</code>, and the validate task retrieves it with <code>dbutils.jobs.taskValues.get(taskKey="ingest", key="rows")</code>. <strong>Task values</strong> are the correct mechanism because tasks run in separate sessions and cannot share Python variables directly.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A production job fails intermittently on the transform task due to transient network timeouts when reading from an external API. What combination of Lakeflow Job settings would you apply, and what are the trade-offs?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Apply a <strong>retry policy</strong> on the transform task: set <code>max_retries</code> to 2 or 3 and <code>min_retry_interval_millis</code> to at least 300,000 (5 minutes) to give the external API time to recover before the next attempt. Also set a <strong>timeout_seconds</strong> on the task so a hung connection does not hold the cluster indefinitely. The trade-off is that retries increase total job duration and cluster cost; setting the interval too short may retry before the API recovers, wasting attempts. Configure <strong>email or webhook alerts</strong> on failure so the team is notified if all retries are exhausted, enabling manual intervention before the SLA is breached.</p></div></div></div>
 <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
-<div class="card mb-12"><div class="card-title">🚫 Common Mistake 1</div><p>Avoid this frequent error when working with this concept.</p></div>
-<div class="card mb-12"><div class="card-title">🚫 Common Mistake 2</div><p>Another pitfall to watch out for.</p></div>
-<div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>A third common error and how to avoid it.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Leaving tasks without a timeout</div><p>A hung task keeps its cluster running, and the cluster keeps billing, until someone notices. Set <code>timeout_seconds</code> on every task, even the fast ones, so a stuck run is stopped and marked failed.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Pushing data through task values</div><p>Task values are for small things such as a row count, a path or a status flag. For real data, write a Delta table or files to cloud storage in the upstream task and pass only the path or table name as the task value.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Assuming <code>dbutils.notebook.exit()</code> skips the rest of the job</div><p>It only ends the current notebook, and the task still counts as succeeded. Downstream tasks start as usual. If later tasks must not run, set a task value and check it in an If/Else task.</p></div>
 </div>
 <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
 <li class="obj-item">Lakeflow Jobs orchestrate multi-task workflows with DAG dependencies (sequential, parallel, conditional)</li>
@@ -354,8 +380,8 @@ print(f"\n[RESULT] Job {status}. Task values: {task_values}")
 <script>
 window.FLASHCARD_DATA = [{"q": "What is a Lakeflow Job?", "a": "Orchestration unit that runs tasks (notebooks, scripts, pipelines) on schedule or trigger"}, {"q": "What task types are available?", "a": "Notebook, Python script, SQL, Pipeline, dbt, JAR, If/else condition, For-each loop"}, {"q": "3 trigger types?", "a": "Cron (time-based), Continuous (immediate restart), File Arrival (new files detected)"}, {"q": "How to pass values between tasks?", "a": "dbutils.jobs.taskValues.set('key','value') in upstream; get('task_name','key') in downstream"}, {"q": "What are job clusters?", "a": "Ephemeral clusters created per job run — cheaper than all-purpose, auto-terminate"}, {"q": "How do retries work?", "a": "max_retries + min_retry_interval_millis — retries on failure up to N times with backoff"}, {"q": "What job alerts can you set?", "a": "Notifications on: job start, success, failure — via email, Slack, or webhook"}, {"q": "DAG in jobs context?", "a": "Directed Acyclic Graph — tasks with defined dependencies; parallel where possible"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-13';</script>
 </body>

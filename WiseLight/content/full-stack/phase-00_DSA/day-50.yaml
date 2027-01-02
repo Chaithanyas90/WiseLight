@@ -1,0 +1,311 @@
+day: 50
+title: Cycle Detection and Bipartite Graphs
+subtitle: Find loops in both kinds of graph, and split vertices into two sides when possible.
+module: "Module 0.8 — Graphs"
+hook: "Course A needs B, B needs C and C needs A. Nobody can ever start. Software has to notice such loops."
+bigidea: "Remember how you reached each vertex, and a second way in gives a cycle or a colour conflict away."
+recap: "Yesterday: you searched depth first to explore regions and paths."
+before:
+  - text: "You can run BFS and DFS (Days 48 and 49)"
+    href: "day-49.html"
+  - text: "You can use Disjoint Set Union (Day 46)"
+    href: "day-46.html"
+objectives:
+  - {icon: "🔁", title: "Detect cycles in undirected graphs three ways", why: "The parent must not be mistaken for a loop."}
+  - {icon: "🚦", title: "Detect cycles in directed graphs with colours", why: "A visited mark alone is not enough."}
+  - {icon: "🎨", title: "Test whether a graph is bipartite", why: "It answers two group problems."}
+  - {icon: "🌳", title: "Decide whether a graph is a tree", why: "Two simple conditions settle it."}
+sections:
+  - heading: "🔁 Cycles without direction"
+    body: |
+      Walking through corridors, if you reach a room you have already seen by a different door, the corridors form a loop.
+
+      | Method | Signal of a cycle |
+      | DFS | A visited neighbour that is not the parent |
+      | BFS | The same, while processing the queue |
+      | DSU | An edge whose two ends already share a root |
+
+      The **parent** is the vertex you came from. In an undirected graph the edge back to it is not a loop. All three are close to linear.
+
+      TIP: Doors show a second way in. Where it stops working: you remember which door you used, and the program must store the parent to know it.
+  - heading: "🚦 Cycles with direction"
+    body: |
+      A task list has a loop only if following the arrows brings you back. Two arrows meeting at one place do not.
+
+      Give each vertex one of three states:
+
+      | Colour | Meaning |
+      | White | Not yet visited |
+      | Grey | On the current path |
+      | Black | Finished |
+
+      An edge to a **grey** vertex is a back edge, so there is a cycle. An edge to a black vertex is harmless. A plain visited set would wrongly report a diamond shape as a cycle.
+  - heading: "🎨 Bipartite graphs"
+    body: |
+      Seat guests on two sides of a table so that no rivals sit on the same side.
+
+      A graph is **bipartite** when its vertices split into two groups with every edge going **between** groups. Colour a start vertex, give each neighbour the other colour and continue. A neighbour with the **same** colour means it cannot be done.
+
+      A graph is bipartite exactly when it has no cycle of **odd** length. Check every component, not only the first.
+
+      **Possible bipartition** (dislike pairs) is this same test.
+  - heading: "🌳 Is it a tree?"
+    body: |
+      A family tree has everyone linked and no one reachable by two routes.
+
+      An undirected graph with n vertices is a **tree** when it has exactly `n - 1` edges **and** is connected. Either condition alone is not enough. With DSU: there must be `n - 1` edges and every union must succeed.
+
+      WARN: A graph with the right number of edges may still be a loop plus a lonely vertex.
+    deeper:
+      label: "Go deeper: finding the cycle itself (optional)"
+      body: |
+        Keep the current path in a stack during the directed search. When an edge reaches a grey vertex, the part of the stack from that vertex to the top is the cycle.
+terms:
+  - [Cycle, "A route that returns to its start."]
+  - [Parent, "The vertex a search came from."]
+  - [Three colour method, "Unvisited, on path and finished."]
+  - [Back edge, "An edge to a vertex on the current path."]
+  - [Bipartite, "Splittable into two groups with edges only between them."]
+  - [Odd cycle, "A loop with an odd number of edges."]
+  - [Tree, "A connected graph without cycles."]
+diagram:
+  title: "Colours in a directed search"
+  desc: "Vertices move from white to grey to black."
+  caption: "Meeting a grey vertex means a loop."
+  nodes:
+    - {label: "White", sub: "not seen", kind: src}
+    - {label: "Grey", sub: "on path", kind: proc}
+    - {label: "Black", sub: "finished", kind: store}
+    - {label: "Grey again", sub: "cycle", kind: bad}
+check:
+  q: "Why is a triangle not bipartite?"
+  a: "Two of its corners get different colours, and the third touches both, so no colour is left for it."
+examples:
+  - title: "Undirected cycle, two ways"
+    why: "DFS with a parent, and union find."
+    steps:
+      - "The parent edge is ignored."
+      - "A failed union means a cycle."
+    code: |
+      function build(n, edges) {
+        const g = Array.from({ length: n }, () => []);
+        for (const [a, b] of edges) { g[a].push(b); g[b].push(a); }
+        return g;
+      }
+
+      function hasCycleDFS(n, edges) {
+        const g = build(n, edges), seen = new Set();
+        const visit = (v, parent) => {
+          seen.add(v);
+          return g[v].some(w => !seen.has(w) ? visit(w, v) : w !== parent);
+        };
+        return Array.from({ length: n }, (_, v) => v).some(v => !seen.has(v) && visit(v, -1));
+      }
+
+      function hasCycleDSU(n, edges) {
+        const p = Array.from({ length: n }, (_, i) => i);
+        const find = x => p[x] === x ? x : (p[x] = find(p[x]));
+        return edges.some(([a, b]) => {
+          const x = find(a), y = find(b);
+          p[x] = y;
+          return x === y;
+        });
+      }
+
+      const path = [[0, 1], [1, 2], [2, 3]];
+      const loop = [[0, 1], [1, 2], [2, 0]];
+      console.log(hasCycleDFS(4, path), hasCycleDFS(4, loop));
+      console.log(hasCycleDSU(4, path), hasCycleDSU(4, loop));
+  - title: "Directed cycle with colours"
+    why: "A diamond is not a loop."
+    steps:
+      - "1 marks a grey vertex and 2 a black one."
+      - "`some` stops at the first cycle."
+    code: |
+      function hasCycle(graph) {
+        const state = new Array(graph.length).fill(0);
+        const visit = v => {
+          if (state[v] === 1) return true;
+          if (state[v] === 2) return false;
+          state[v] = 1;
+          if (graph[v].some(visit)) return true;
+          state[v] = 2;
+          return false;
+        };
+        return graph.some((_, v) => visit(v));
+      }
+
+      console.log(hasCycle([[1, 2], [3], [3], []]));
+      console.log(hasCycle([[1], [2], [0]]));
+  - title: "Bipartite and tree tests"
+    why: "Colouring and edge counting."
+    steps:
+      - "Colours are 1 and -1."
+      - "Every unvisited vertex starts a new search."
+    code: |
+      function isBipartite(g) {
+        const colour = new Array(g.length).fill(0);
+        for (let s = 0; s < g.length; s++) {
+          if (colour[s]) continue;
+          colour[s] = 1;
+          const queue = [s];
+          for (let h = 0; h < queue.length; h++) {
+            const v = queue[h];
+            for (const w of g[v]) {
+              if (colour[w] === colour[v]) return false;
+              if (!colour[w]) { colour[w] = -colour[v]; queue.push(w); }
+            }
+          }
+        }
+        return true;
+      }
+
+      function isTree(n, edges) {
+        if (edges.length !== n - 1) return false;
+        const p = Array.from({ length: n }, (_, i) => i);
+        const find = x => p[x] === x ? x : (p[x] = find(p[x]));
+        return edges.every(([a, b]) => {
+          const x = find(a), y = find(b);
+          p[x] = y;
+          return x !== y;
+        });
+      }
+
+      console.log(isBipartite([[1, 3], [0, 2], [1, 3], [0, 2]]), isBipartite([[1, 2], [0, 2], [0, 1]]));
+      console.log(isTree(4, [[0, 1], [0, 2], [2, 3]]), isTree(4, [[0, 1], [1, 2], [2, 0]]));
+tryit:
+  title: "Colour a graph"
+  intro: "It tries to colour a ring of vertices with two colours."
+  code: |
+    const n = 4;
+    const colour = [];
+    let ok = true;
+    for (let v = 0; v < n; v++) {
+      colour[v] = v % 2 === 0 ? "red" : "blue";
+      console.log("vertex " + v + " is " + colour[v]);
+    }
+    for (let v = 0; v < n; v++) {
+      const w = (v + 1) % n;
+      if (colour[v] === colour[w]) { ok = false; console.log("clash between " + v + " and " + w); }
+    }
+    console.log("bipartite: " + ok);
+  next:
+    - do: "Change `n` to 5. An odd ring cannot be coloured, and vertices 4 and 0 clash."
+      replace: [["const n = 4;", "const n = 5;"]]
+      expect: "clash between 4 and 0\nbipartite: false"
+    - do: "Change `n` to 6. An even ring works."
+      replace: [["const n = 4;", "const n = 6;"]]
+      expect: "vertex 5 is blue\nbipartite: true"
+    - do: "Change `n` to 3, a triangle. It fails too."
+      replace: [["const n = 4;", "const n = 3;"]]
+      expect: "clash between 2 and 0"
+practice:
+  - title: "Can all courses be finished?"
+    task: |
+      With 2 courses, check `[[1,0]]` and `[[1,0],[0,1]]`, where `[a,b]` means b comes before a.
+    hint: "It is a directed cycle test."
+    solution: |
+      function canFinish(n, pre) {
+        const g = Array.from({ length: n }, () => []);
+        for (const [a, b] of pre) g[b].push(a);
+        const state = new Array(n).fill(0);
+        const bad = v => {
+          if (state[v]) return state[v] === 1;
+          state[v] = 1;
+          if (g[v].some(bad)) return true;
+          state[v] = 2;
+          return false;
+        };
+        return !g.some((_, v) => bad(v));
+      }
+      console.log(canFinish(2, [[1, 0]]), canFinish(2, [[1, 0], [0, 1]]));
+    why: "Courses can be finished exactly when there is no directed cycle."
+  - title: "Dislike groups"
+    task: |
+      Can 4 people with dislikes 1-2, 1-3 and 2-4 be split into two groups?
+    hint: "Colour the dislike graph."
+    solution: |
+      const g = Array.from({ length: 5 }, () => []);
+      for (const [a, b] of [[1, 2], [1, 3], [2, 4]]) { g[a].push(b); g[b].push(a); }
+      const colour = [];
+      let ok = true;
+      const paint = (v, c) => {
+        colour[v] = c;
+        for (const w of g[v]) {
+          if (colour[w] === c) ok = false;
+          else if (colour[w] === undefined) paint(w, 1 - c);
+        }
+      };
+      for (let v = 1; v <= 4; v++) if (colour[v] === undefined) paint(v, 0);
+      console.log(ok);
+    why: "The graph has no cycle, so two colours are always enough."
+  - title: "Why a visited Set fails"
+    task: |
+      Show a directed graph with no cycle that a single visited Set would report as cyclic.
+    hint: "Two routes to the same vertex."
+assignments:
+  - {tier: 1, title: "BFS cycle test", task: "Write the undirected cycle test with BFS, storing parents."}
+  - {tier: 2, title: "Print the loop", task: "Return the vertices of a directed cycle when one exists."}
+quiz:
+  - q: "In undirected DFS, which visited neighbour is not a cycle?"
+    options: ["The parent", "Any leaf", "The start", "The largest"]
+    answer: 0
+    explain: "It is the edge you just used."
+  - q: "In the three colour method, what shows a cycle?"
+    options: ["An edge to a black vertex", "An edge to a grey vertex", "An edge to a white vertex", "No edges"]
+    answer: 1
+    explain: "Grey vertices are on the current path."
+  - q: "A graph is bipartite exactly when it has no..."
+    options: ["Cycle", "Odd length cycle", "Even length cycle", "Leaf"]
+    answer: 1
+    explain: "Even cycles can be coloured alternately."
+  - q: "When is an undirected graph on n vertices a tree?"
+    options: ["It has n edges", "It has n - 1 edges and is connected", "It is connected only", "It has no leaf"]
+    answer: 1
+    explain: "Both conditions are needed."
+  - q: "With DSU, when does an edge close a cycle?"
+    options: ["Its ends share a root", "Its ends differ", "It is the first", "It is the last"]
+    answer: 0
+    explain: "They were already connected."
+  - q: "Why check every component for bipartiteness?"
+    options: ["For speed", "A clash may be in another part", "To count edges", "It is not needed"]
+    answer: 1
+    explain: "Each part is coloured separately."
+  - q: "Revision, Day 48: BFS finds what?"
+    options: ["Shortest paths without weights", "Longest paths", "Sorted order", "Minimum weights"]
+    answer: 0
+    explain: "It explores by distance."
+  - q: "Revision, Day 46: does DSU split groups?"
+    options: ["No", "Yes", "Only small ones", "Only with sizes"]
+    answer: 0
+    explain: "It only merges."
+interview:
+  - {level: Intermediate, q: "How do cycle checks differ for directed graphs?", a: "A visited mark is not enough. I need to know whether the vertex is on the current path."}
+  - {level: Intermediate, q: "How do you test bipartiteness?", a: "Colour each component alternately with a search and report a clash of equal colours on an edge."}
+  - {level: Intermediate, q: "Where do cycle checks matter in practice?", a: "Dependency resolution, build systems, deadlock detection and prerequisite planning."}
+mistakes:
+  - ["Counting the parent edge", "Every edge looks like a cycle."]
+  - ["Two states for directed graphs", "Diamonds are reported as loops."]
+  - ["Only searching from vertex 0", "Other components are missed."]
+  - ["Trusting the edge count alone", "A loop plus a lone vertex passes."]
+summary:
+  - "Undirected: ignore the parent."
+  - "Directed: three states."
+  - "Bipartite: two colours, no odd cycle."
+  - "Tree: connected with n − 1 edges."
+cheatsheet:
+  - ["Undirected", "seen and not parent", "Cycle"]
+  - ["DSU", "Same root", "Cycle"]
+  - ["Directed", "Edge to grey", "Cycle"]
+  - ["Colouring", "Neighbour gets other", "Bipartite"]
+  - ["Tree", "`E = V - 1`", "Plus connected"]
+  - ["Prerequisites", "No directed cycle", "Possible"]
+flashcards:
+  - ["Three colours?", "White, grey, black."]
+  - ["Grey means?", "On the current path."]
+  - ["Is every tree bipartite?", "Yes."]
+  - ["Odd ring bipartite?", "No."]
+  - ["Even ring bipartite?", "Yes."]
+  - ["Tree edge count?", "n − 1."]
+  - ["DSU suits which graphs for cycles?", "Undirected."]
+  - ["Deadlock detection looks for?", "A cycle."]

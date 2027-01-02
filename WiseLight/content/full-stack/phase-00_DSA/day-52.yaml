@@ -1,0 +1,328 @@
+day: 52
+title: Shortest Paths I
+subtitle: Dijkstra for non negative costs, a deque for costs of 0 and 1, and Bellman-Ford when costs can be negative.
+module: "Module 0.8 — Graphs"
+hook: "The route with the fewest roads is rarely the quickest. Once roads have different lengths, counting steps is not enough."
+bigidea: "Settle the closest unsettled place first, and nothing later can make it closer, as long as no cost is negative."
+recap: "Yesterday: you ordered vertices and found strong components."
+before:
+  - text: "You can find shortest paths without weights (Day 48)"
+    href: "day-48.html"
+  - text: "You can use a priority queue built on a heap (Day 41)"
+    href: "day-41.html"
+objectives:
+  - {icon: "📏", title: "Relax an edge", why: "Every shortest path algorithm is built from this."}
+  - {icon: "🥇", title: "Implement Dijkstra with a heap", why: "The standard method for non negative weights."}
+  - {icon: "0️⃣", title: "Use 0-1 BFS and limit the number of stops", why: "Special cases have faster or different methods."}
+  - {icon: "➖", title: "Handle negative edges with Bellman-Ford", why: "Dijkstra gives wrong answers there."}
+sections:
+  - heading: "📏 Relaxing edges"
+    body: |
+      A better route through a town you already reached lowers your estimate of everything beyond it.
+
+      Keep a best known distance to every vertex, starting at `Infinity` except the source at 0. To **relax** an edge u to v with weight w:
+
+      ```javascript
+      if (dist[u] + w < dist[v]) {
+        dist[v] = dist[u] + w;
+        parent[v] = u;
+      }
+      ```
+
+      The parents let you rebuild the route.
+  - heading: "🥇 Dijkstra"
+    body: |
+      Water flowing through pipes reaches places in order of distance.
+
+      1. Put the source in a **min heap** keyed by distance.
+      2. Pop the closest entry. If it is out of date, skip it.
+      3. Relax its edges and push any improvement.
+
+      With an adjacency list and a heap it costs `O((V + E) log V)`.
+
+      **Network delay time** is the largest of the distances. **Path with minimum effort** uses the same loop, but the cost of a path is its biggest single step.
+
+      WARN: A negative edge can shorten a vertex that was already settled, so Dijkstra may return a wrong answer.
+
+      TIP: Water shows nearest first. Where it stops working: water takes all routes at once, while the program handles one vertex at a time.
+  - heading: "0️⃣ 0-1 BFS and limited stops"
+    body: |
+      If some corridors are free and others cost one coin, take free ones immediately.
+
+      With weights only **0 or 1**, use a deque: add a vertex reached by 0 to the **front** and by 1 to the **back**. This is `O(V + E)`.
+
+      For **cheapest flights within K stops**, the cheapest route may use too many flights. Run Bellman-Ford style rounds, `K + 1` of them, each reading a **copy** of the previous round's distances.
+  - heading: "➖ Bellman-Ford"
+    body: |
+      Checking every road again and again eventually spreads every discount.
+
+      Relax **every edge**, `V - 1` times. A shortest path has at most `V - 1` edges, so that is enough. If any edge can still be relaxed afterwards, there is a **negative cycle** and no shortest path exists.
+
+      | | Dijkstra | Bellman-Ford |
+      | Negative edges | No | Yes |
+      | Detects negative cycle | No | Yes |
+      | Time | `O((V+E) log V)` | `O(V × E)` |
+    deeper:
+      label: "Go deeper: stale heap entries (optional)"
+      body: |
+        A simple heap cannot lower a key already inside, so you push a new entry instead. When the old one is popped, its distance is larger than the recorded one and it is ignored.
+terms:
+  - [Weight, "The cost of an edge."]
+  - [Relax, "Improve a distance using one edge."]
+  - [Settled, "A vertex whose distance is final."]
+  - [Priority queue, "Returns the smallest key first."]
+  - [Stale entry, "An outdated item left in the heap."]
+  - [Negative cycle, "A loop with total cost below zero."]
+  - [Source, "Where distances are measured from."]
+diagram:
+  title: "Dijkstra's loop"
+  desc: "Take the closest, relax its edges and repeat."
+  caption: "Each settled vertex has its final distance."
+  nodes:
+    - {label: "Pop", sub: "closest", kind: src}
+    - {label: "Stale?", sub: "skip it", kind: bad}
+    - {label: "Relax", sub: "its edges", kind: proc}
+    - {label: "Push", sub: "better ones", kind: store}
+check:
+  q: "Why does Dijkstra fail with negative edges?"
+  a: "It assumes that once the closest vertex is taken, no later route can be shorter. A negative edge can break that assumption."
+examples:
+  - title: "Dijkstra with a heap and a path"
+    why: "The template you will reuse."
+    steps:
+      - "The heap holds pairs of distance and vertex."
+      - "Stale pairs are skipped."
+      - "Parents rebuild the route."
+    code: |
+      class Heap {
+        constructor() { this.a = []; }
+        push(v) {
+          let i = this.a.push(v) - 1;
+          while (i) {
+            const p = (i - 1) >> 1;
+            if (this.a[p][0] <= this.a[i][0]) break;
+            [this.a[p], this.a[i]] = [this.a[i], this.a[p]];
+            i = p;
+          }
+        }
+        pop() {
+          const a = this.a, top = a[0], last = a.pop();
+          if (!a.length) return top;
+          let i = 0;
+          a[0] = last;
+          while (2 * i + 1 < a.length) {
+            let c = 2 * i + 1;
+            if (c + 1 < a.length && a[c + 1][0] < a[c][0]) c++;
+            if (a[i][0] <= a[c][0]) break;
+            [a[i], a[c]] = [a[c], a[i]];
+            i = c;
+          }
+          return top;
+        }
+      }
+
+      function dijkstra(g, s) {
+        const dist = g.map(() => Infinity), parent = [], h = new Heap();
+        dist[s] = 0;
+        h.push([0, s]);
+        while (h.a.length) {
+          const [d, u] = h.pop();
+          if (d > dist[u]) continue;
+          for (const [v, w] of g[u]) {
+            if (d + w < dist[v]) {
+              dist[v] = d + w;
+              parent[v] = u;
+              h.push([dist[v], v]);
+            }
+          }
+        }
+        return { dist, parent };
+      }
+
+      const g = [[[1, 4], [2, 1]], [[3, 1]], [[1, 2], [3, 5]], []];
+      const { dist, parent } = dijkstra(g, 0);
+      console.log(dist.join(" "));
+      const path = [];
+      for (let v = 3; v !== undefined; v = parent[v]) path.unshift(v);
+      console.log(path.join(" -> "));
+  - title: "Bellman-Ford and limited stops"
+    why: "Both relax edges in rounds."
+    steps:
+      - "One extra pass detects a negative cycle."
+      - "The flight search copies distances before each round."
+    code: |
+      function bellmanFord(n, edges, s) {
+        const dist = new Array(n).fill(Infinity);
+        dist[s] = 0;
+        for (let i = 1; i < n; i++) {
+          for (const [u, v, w] of edges) dist[v] = Math.min(dist[v], dist[u] + w);
+        }
+        return edges.some(([u, v, w]) => dist[u] + w < dist[v]) ? "negative cycle" : dist.join(" ");
+      }
+
+      function cheapest(n, flights, src, dst, k) {
+        let best = new Array(n).fill(Infinity);
+        best[src] = 0;
+        for (let round = 0; round <= k; round++) {
+          const next = best.slice();
+          for (const [u, v, w] of flights) next[v] = Math.min(next[v], best[u] + w);
+          best = next;
+        }
+        return best[dst] === Infinity ? -1 : best[dst];
+      }
+
+      console.log(bellmanFord(4, [[0, 1, 4], [0, 2, 5], [2, 1, -3], [1, 3, 2]], 0));
+      console.log(bellmanFord(3, [[0, 1, 1], [1, 2, -2], [2, 0, -1]], 0));
+      const flights = [[0, 1, 100], [1, 2, 100], [2, 0, 100], [1, 3, 600], [2, 3, 200]];
+      console.log(cheapest(4, flights, 0, 3, 1), cheapest(4, flights, 0, 3, 2));
+  - title: "0-1 BFS"
+    why: "Free steps jump the queue."
+    steps:
+      - "The front of the array acts as the front of the deque."
+      - "Entering a wall costs 1."
+    code: |
+      function fewestWalls(grid) {
+        const rows = grid.length, cols = grid[0].length;
+        const dist = grid.map(row => [...row].map(() => Infinity));
+        const deque = [[0, 0]];
+        dist[0][0] = 0;
+        while (deque.length) {
+          const [r, c] = deque.shift();
+          for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nr = r + dr, nc = c + dc;
+            if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+            const w = grid[nr][nc] === "#" ? 1 : 0;
+            if (dist[r][c] + w < dist[nr][nc]) {
+              dist[nr][nc] = dist[r][c] + w;
+              if (w) deque.push([nr, nc]);
+              else deque.unshift([nr, nc]);
+            }
+          }
+        }
+        return dist[rows - 1][cols - 1];
+      }
+
+      console.log(fewestWalls([".##", "##.", "..."]));
+tryit:
+  title: "Watch distances improve"
+  intro: "It relaxes every edge and prints each improvement."
+  code: |
+    const edges = [["A", "B", 4], ["A", "C", 1], ["C", "B", 2], ["B", "D", 5], ["C", "D", 8]];
+    const dist = { A: 0, B: Infinity, C: Infinity, D: Infinity };
+    let changed = true, round = 0;
+    while (changed) {
+      changed = false;
+      round++;
+      for (const [u, v, w] of edges) {
+        if (dist[u] + w < dist[v]) {
+          dist[v] = dist[u] + w;
+          changed = true;
+          console.log("round " + round + ": " + v + " = " + dist[v]);
+        }
+      }
+    }
+    console.log("D is " + dist.D);
+  next:
+    - do: "Change the edge C to D to weight 2. D becomes 3."
+      replace: [["[\"C\", \"D\", 8]", "[\"C\", \"D\", 2]"]]
+      expect: "D is 3"
+    - do: "Remove the edge from C to B. B stays 4 and D is 9."
+      replace: [["[\"C\", \"B\", 2], ", ""]]
+      expect: "D is 9"
+    - do: "Make the edge C to B cost -1. B becomes 0 and D is 5."
+      replace: [["[\"C\", \"B\", 2]", "[\"C\", \"B\", -1]"]]
+      expect: "D is 5"
+practice:
+  - title: "Network delay"
+    task: |
+      Signals start at node 2 over edges 2→1 (1), 2→3 (1), 3→4 (1). When have all 4 nodes received it?
+    hint: "Take the largest shortest distance."
+    solution: |
+      const edges = [[2, 1, 1], [2, 3, 1], [3, 4, 1]];
+      const dist = [0, Infinity, 0, Infinity, Infinity];
+      for (let i = 1; i < 4; i++) for (const [u, v, w] of edges) dist[v] = Math.min(dist[v], dist[u] + w);
+      console.log(Math.max(...dist.slice(1)));
+    why: "Node 4 is the last, two units after the start. The unused slot 0 is ignored."
+  - title: "Minimum effort"
+    task: |
+      In `[[1,2,2],[3,8,2],[5,3,5]]`, find a path to the far corner that minimises the largest height difference between steps.
+    hint: "Run Dijkstra, where a path's cost is the maximum step. A sorted array can replace the heap for a small grid."
+    solution: |
+      const h = [[1, 2, 2], [3, 8, 2], [5, 3, 5]];
+      const best = h.map(r => r.map(() => Infinity));
+      const queue = [[0, 0, 0]];
+      best[0][0] = 0;
+      while (queue.length) {
+        queue.sort((a, b) => a[0] - b[0]);
+        const [d, r, c] = queue.shift();
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nr = r + dr, nc = c + dc;
+          if (h[nr]?.[nc] === undefined) continue;
+          const next = Math.max(d, Math.abs(h[nr][nc] - h[r][c]));
+          if (next < best[nr][nc]) { best[nr][nc] = next; queue.push([next, nr, nc]); }
+        }
+      }
+      console.log(best[2][2]);
+    why: "The route 1, 3, 5, 3, 5 never changes by more than 2."
+  - title: "Rebuild the route"
+    task: |
+      Add parents to the try-it and print the path to D.
+    hint: "Set parent[v] = u on every improvement."
+assignments:
+  - {tier: 1, title: "Show Dijkstra failing", task: "Find a small graph with a negative edge where Dijkstra that never revisits settled vertices is wrong."}
+  - {tier: 2, title: "Build V2, step 3", task: "Add weighted cells, Dijkstra, a priority queue panel and distance labels to your visualizer."}
+quiz:
+  - q: "What does relaxing an edge do?"
+    options: ["Deletes it", "Lowers a distance if the route through it is shorter", "Sorts it", "Adds weight"]
+    answer: 1
+    explain: "It improves the best known value."
+  - q: "Which algorithm needs non negative weights?"
+    options: ["Bellman-Ford", "Dijkstra", "Both", "Neither"]
+    answer: 1
+    explain: "It never revisits a settled vertex."
+  - q: "How many rounds does Bellman-Ford need?"
+    options: ["1", "E", "V - 1", "log V"]
+    answer: 2
+    explain: "No shortest path has more edges."
+  - q: "In 0-1 BFS, where does a 0 weight move go?"
+    options: ["Back", "Front", "Middle", "It is skipped"]
+    answer: 1
+    explain: "It has the same distance as the current vertex."
+  - q: "What does a further improvement after V - 1 rounds mean?"
+    options: ["A negative cycle", "A wrong source", "A disconnected graph", "Nothing"]
+    answer: 0
+    explain: "The cost can be lowered for ever."
+  - q: "For at most K stops, how many rounds?"
+    options: ["K", "K + 1", "V", "2K"]
+    answer: 1
+    explain: "K stops allow K + 1 flights."
+interview:
+  - {level: Intermediate, q: "Explain Dijkstra.", a: "Repeatedly take the closest unsettled vertex from a priority queue and relax its edges."}
+  - {level: Intermediate, q: "When do you use Bellman-Ford?", a: "With negative edges, to detect negative cycles, or when limiting the number of edges."}
+  - {level: Intermediate, q: "Why skip stale entries?", a: "A vertex can be pushed several times, and only the smallest is still valid."}
+mistakes:
+  - ["Dijkstra with negative edges", "Answers can be wrong."]
+  - ["Updating in place for K stops", "A round then uses more than one flight."]
+  - ["Forgetting unreachable vertices", "Their distance stays Infinity."]
+  - ["Using a plain queue for weights", "Order by distance is lost."]
+summary:
+  - "Relaxation improves estimates."
+  - "Dijkstra uses a min heap."
+  - "0-1 BFS uses a deque."
+  - "Bellman-Ford handles negatives."
+cheatsheet:
+  - ["Init", "`dist[s] = 0`, rest Infinity", "Start"]
+  - ["Relax", "`dist[u] + w < dist[v]`", "Improve"]
+  - ["Stale", "`if (d > dist[u]) continue`", "Skip"]
+  - ["0-1", "front for 0, back for 1", "Deque"]
+  - ["BF", "V − 1 rounds", "All edges"]
+  - ["Cycle", "One more pass", "Negative"]
+flashcards:
+  - ["Dijkstra time?", "O((V + E) log V)."]
+  - ["Bellman-Ford time?", "O(V × E)."]
+  - ["Initial distance?", "Infinity."]
+  - ["Network delay equals?", "The largest shortest distance."]
+  - ["0-1 BFS time?", "O(V + E)."]
+  - ["Negative cycle shortest path?", "None exists."]
+  - ["What rebuilds a path?", "Parents."]
+  - ["Effort of a path here?", "Its largest single step."]

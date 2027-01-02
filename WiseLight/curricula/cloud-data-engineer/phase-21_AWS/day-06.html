@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 
 <html data-theme="light" lang="en">
-<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 21 Day 6 — Lambda &amp; Step Functions | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 21 Day 6 — Lambda &amp; Step Functions | CDE</title><link href="../../../assets/css/main.css?v=13" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-06.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -27,7 +29,7 @@
 <button class="tab-btn" data-tab="summary">📋 Summary</button>
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every time a file lands in S3, you want code to run automatically — no server to start, no job to schedule manually. This lesson shows you how Lambda handles that trigger and how Step Functions keeps a multi-step pipeline from falling apart when one step fails.</p><p class="wl-bigidea"><strong>Big idea:</strong> Event-driven compute lets your pipeline react to data as it arrives, not on a fixed clock.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every time a file lands in S3, you want code to run automatically — no server to start, no job to schedule manually. This lesson shows you how Lambda handles that trigger and how Step Functions keeps a multi-step pipeline from falling apart when one step fails.</p><p class="wl-bigidea"><strong>Big idea:</strong> Event-driven compute lets your pipeline react to data as it arrives, not on a fixed clock.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>S3 events.</strong> You know that S3 can announce a new file with an <code>s3:ObjectCreated</code> event (<a href="day-02.html">Day 2</a>).</li><li><strong>IAM roles.</strong> Every Lambda function runs with a role (<a href="day-01.html">Day 1</a>).</li><li><strong>pandas and Parquet.</strong> The worked example reads a CSV and writes Parquet (<a href="../phase-06_Python_Libraries/day-02.html">Python Libraries, Day 2</a> and <a href="../phase-06_Python_Libraries/day-07.html">Day 7</a>).</li><li><strong>Glue jobs.</strong> The last section compares Lambda with Glue (<a href="day-03.html">Day 3</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">⚡</span><div class="obj-text"><strong>Build Lambda functions for data processing</strong>Writing a handler that reads, transforms, and writes data is the foundation of serverless pipelines.</div></div>
@@ -36,6 +38,7 @@
 <div class="obj-item"><span class="obj-icon">🔀</span><div class="obj-text"><strong>Orchestrate pipelines with Step Functions</strong>Step Functions adds retries, error routing, and parallel execution that a single Lambda cannot provide.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you loaded data into Redshift and chose distribution and sort keys. Today you go back to the pipeline itself. Lambda runs small pieces of code when something happens, and Step Functions runs the steps in order.</p>
 <div class="section-block">
 <div class="section-heading">⚡ What AWS Lambda Is</div><p>Imagine a vending machine in a hallway. It sits quietly, costs you nothing while nobody is using it, and does its one job the moment someone presses a button. That is the feel of AWS Lambda.</p><p>Lambda is a serverless compute service. You hand AWS your code, and AWS takes care of every server behind the scenes. A data engineer cares because small, event-driven tasks no longer need a machine that you build, patch and pay for around the clock.</p>
 <ul class="wl-points"><li><strong>Serverless</strong> means AWS sets up the server, runs your code on it, and tears it down again. You never touch the machine.</li><li><strong>Billing</strong> counts only the time your code actually runs, in 1-millisecond steps. If the function sits idle, you pay nothing.</li><li><strong>Maximum runtime</strong> is 15 minutes for each invocation. If a task needs longer, you have to reach for a different service.</li><li><strong>Memory limit</strong> goes up to 10 GB of RAM for each invocation. That is plenty for small jobs.</li><li><strong>Temporary disk</strong> lives at <code>/tmp</code>. It starts at 512 MB, can be raised to 10 GB, and is wiped once the invocation ends, so never treat it as storage you keep.</li><li><strong>Best fit</strong> is a short, focused task. Don't try to chew through terabytes of data in a single run.</li></ul>
@@ -44,12 +47,14 @@
 <div class="section-block">
 <div class="section-heading">🔔 Triggers: How Lambda Starts</div><p>Think of a doorbell. The house does nothing until someone presses it. Lambda works the same way: it never wakes up on its own.</p><p>A trigger is the event source that tells Lambda to run your function. Knowing the common triggers lets you decide how your pipeline starts, whether on a new file, a clock, a web request or a message. The table that follows lists them side by side.</p>
 <ul class="wl-points"><li><strong>S3 events</strong> fire when a file is created or deleted in a bucket. This is the most common trigger in data pipelines.</li><li><strong>EventBridge / CloudWatch Events</strong> start Lambda on a schedule, just like a cron job that rings an alarm at set times.</li><li><strong>API Gateway</strong> starts Lambda when an HTTP request reaches a defined endpoint, like a customer walking up to a service counter.</li><li><strong>Kinesis or SQS</strong> start Lambda when a message shows up in a stream or a queue.</li><li><strong>Typical pipeline pattern</strong>: a CSV lands in <code>raw/</code>, S3 fires an event, Lambda processes the file and writes the result to <code>processed/</code>. The whole trip takes seconds.</li></ul>
+<div class="wl-later"><strong>You will meet this later.</strong> Kinesis is the AWS streaming service, and you learn it on Day 8. SQS is a message queue. SNS, which appears in the code, sends notifications such as emails. You only need to recognise the names today.</div>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Trigger source</th><th>When it fires</th><th>Common data use</th></tr><tr><td><code>S3</code></td><td>File created or deleted in a bucket</td><td>Process new CSV on arrival</td></tr><tr><td><code>EventBridge</code></td><td>Scheduled time (cron expression)</td><td>Nightly data quality check</td></tr><tr><td><code>API Gateway</code></td><td>Incoming HTTP request</td><td>Lightweight data API</td></tr><tr><td><code>Kinesis / SQS</code></td><td>New message in stream or queue</td><td>Real-time event enrichment</td></tr></table></div>
 </div>
 <div class="section-block">
 <div class="section-heading">🗂️ Lambda Layers and Deployment Packages</div><p>Packing for a trip, you wouldn't carry a full toolbox in every bag. You'd keep one shared toolbox and borrow from it. A Lambda Layer is that shared toolbox.</p><p>A layer is a separate, versioned archive of shared libraries. You attach it to one or many functions, so each function's own zip stays small. Small packages deploy faster and start faster, which matters a lot to a data engineer.</p>
-<ul class="wl-points"><li><strong>Third-party libraries</strong> such as <code>pandas</code> or <code>pyarrow</code> can't be installed while the function runs. You have to bundle them before you deploy.</li><li><strong>Naive zipping</strong> means stuffing every dependency into one zip. That easily makes packages over 50 MB, which slows deployments and runs into size limits.</li><li><strong>Layers</strong> are loaded once and shared across functions. You avoid copying the same libraries everywhere, and each package shrinks.</li><li><strong>Cold start</strong> is the extra 1-5 seconds Lambda needs to prepare a fresh execution environment after a period of inactivity. Smaller packages help reduce it.</li><li><strong>Container images</strong> are another route for complicated dependency stacks. They support up to 10 GB and sidestep layer size limits.</li></ul>
-<div class="callout info"><span class="callout-icon">ℹ️</span><div>If your dependencies are really tangled, ship the function as a container image instead of a zip. Images support up to 10 GB, so layer size limits stop being a concern.</div></div>
+<ul class="wl-points"><li><strong>Third-party libraries</strong> such as <code>pandas</code> or <code>pyarrow</code> can't be installed while the function runs. You have to bundle them before you deploy.</li><li><strong>Naive zipping</strong> means stuffing every dependency into one zip. That easily makes packages over 50 MB, which slows deployments and runs into size limits.</li><li><strong>Layers</strong> are loaded once and shared across functions. You avoid copying the same libraries everywhere, and each package shrinks.</li><li><strong>Cold start</strong> is the extra 1-5 seconds Lambda needs to prepare a fresh execution environment after a period of inactivity. Smaller packages help reduce it.</li></ul>
+<div class="advanced" data-label="Go deeper: container images for very large dependencies (optional)"><ul class="wl-points"><li><strong>Container images</strong> are another route for complicated dependency stacks. They support up to 10 GB and sidestep layer size limits.</li></ul><div class="callout info"><span class="callout-icon">ℹ️</span><div>If your dependencies are really tangled, ship the function as a container image instead of a zip. Images support up to 10 GB, so layer size limits stop being a concern.</div></div></div>
+
 </div>
 <div class="section-block">
 <div class="section-heading">🔀 Step Functions: Orchestrating Pipelines</div><p>Think of a restaurant kitchen with a head chef calling out orders: chop this, then fry that, and if something burns, start over. Step Functions is that head chef for your pipeline.</p><p>AWS Step Functions is a visual workflow orchestrator. You describe a state machine in JSON, with named states and rules for moving from one to the next. The code skeleton and the state-type table below show how it looks in practice.</p>
@@ -239,11 +244,60 @@ print(f"\n=== Summary ===")
 print(f"Files processed successfully : {successes}")
 print(f"Files routed to failure state: {failures}")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change FAILURE_RATE to 0.9 and observe how many files reach the failure state instead of succeeding.</li><li>Increase MAX_ATTEMPTS to 5 and watch the retry counter climb before a final failure is raised.</li><li>Set FAILURE_RATE to 0.0 and confirm every file completes all three steps without a single retry.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
-<div class="card mb-12"><div class="card-title">Exercise 1: First Lambda</div><p>Create a Lambda that processes S3 CSV uploads: reads file, validates schema, writes Parquet. Configure S3 trigger on raw/ prefix. Upload a test file and verify output.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 2: Lambda Layers</div><p>Package pandas+pyarrow into a Lambda Layer. Attach to your function. Verify dependencies work. Compare cold-start times with and without layers.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 3: Step Functions Workflow</div><p>Create a state machine that chains: validate → transform → load. Add Catch (error routing) and Retry (transient failures). Test with both valid and invalid inputs.</p></div>
+<p>Exercise 1 follows the first worked example on the Learn tab, the S3 event handler. Lambda and Step Functions are not simulated here, so you need a real account, where a few test runs fit inside the free tier. The browser simulation on the Learn tab shows Retry and Catch without an account.</p>
+<div class="card mb-12"><div class="card-title">Exercise 1: First Lambda</div><p>Create a Lambda that processes S3 CSV uploads: reads file, validates schema, writes Parquet. Configure S3 trigger on raw/ prefix. Upload a test file and verify output.</p>
+<div class="hint">Start from the handler in the worked example and add one check: after you tidy the column names, compare them with the set of columns you require. In the Lambda console, choose Add trigger, then S3, your bucket, the event type "All object create events" and the prefix <code>raw/</code>. You can also test without uploading anything: paste a small event into the Test tab.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>import json, boto3, pandas as pd
+from io import BytesIO
+
+s3 = boto3.client('s3')
+REQUIRED = {'order_id', 'customer_id', 'amount'}
+
+def lambda_handler(event, context):
+    """Validate each new CSV under raw/ and write it as Parquet under processed/."""
+    processed = 0
+    for record in event['Records']:
+        bucket = record['s3']['bucket']['name']
+        key = record['s3']['object']['key']
+
+        obj = s3.get_object(Bucket=bucket, Key=key)
+        df = pd.read_csv(BytesIO(obj['Body'].read()))
+        df.columns = [c.lower().replace(' ', '_') for c in df.columns]
+
+        # Schema check: stop if a required column is missing
+        missing = REQUIRED - set(df.columns)
+        if missing:
+            raise ValueError(f"{key}: missing columns {sorted(missing)}")
+
+        out_key = key.replace('raw/', 'processed/').replace('.csv', '.parquet')
+        buffer = BytesIO()
+        df.to_parquet(buffer, index=False)
+        s3.put_object(Bucket=bucket, Key=out_key, Body=buffer.getvalue())
+        processed += 1
+
+    return {'statusCode': 200, 'processed': processed}</pre></div><div class="code-block"><div class="code-header"><span class="code-label">solution · json</span><button class="code-copy">📋 Copy</button></div><pre>{
+  "Records": [
+    {"s3": {"bucket": {"name": "my-data-lake"},
+            "object": {"key": "raw/orders/orders.csv"}}}
+  ]
+}</pre></div><p><strong>Why:</strong> The handler reads the bucket and key from the event, so one function serves every file. Raising an error on a bad schema makes the run fail visibly. Nothing is written to <code>processed/</code> for that file. The trigger prefix <code>raw/</code> matters: the function writes into the same bucket, and without the prefix its own output would trigger it again. The second block is the test event for the Test tab. The function needs pandas and pyarrow, which is Exercise 2.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Lambda Layers</div><p>Package pandas+pyarrow into a Lambda Layer. Attach to your function. Verify dependencies work. Compare cold-start times with and without layers.</p>
+<div class="hint">A layer is a zip file whose top folder is called <code>python</code>. Install the libraries into that folder with <code>pip install … -t</code>, zip it, publish it as a layer and attach the layer to your function. If the zip turns out too large to upload, the console also offers a ready-made AWS layer that contains pandas. To compare cold starts, read "Init Duration" in the log of the first run after a change.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · bash</span><button class="code-copy">📋 Copy</button></div><pre># Run on Linux (AWS CloudShell works) so the packages match Lambda's Linux runtime.
+mkdir -p layer/python
+pip install pandas pyarrow -t layer/python
+cd layer
+zip -r ../pandas-layer.zip python
+cd ..
+
+aws lambda publish-layer-version --layer-name pandas-pyarrow --zip-file fileb://pandas-layer.zip --compatible-runtimes python3.11
+
+# Use the LayerVersionArn printed by the command above
+aws lambda update-function-configuration --function-name process-upload --layers LAYER_VERSION_ARN</pre></div><p><strong>Why:</strong> Lambda unpacks every layer under <code>/opt</code> and adds <code>/opt/python</code> to the import path, which is why the folder name matters. The libraries now live in one place, so your own function zip holds only your code and deploys in seconds. <code>process-upload</code> is the function name from Exercise 1. Replace <code>LAYER_VERSION_ARN</code> with the ARN from the publish command.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Step Functions Workflow</div><p>Create a state machine that chains: validate → transform → load. Add Catch (error routing) and Retry (transient failures). Test with both valid and invalid inputs.</p>
+<div class="hint">Start from the state machine in the second worked example. You need three <code>Task</code> states in a row, each pointing to the next with <code>Next</code>, and the last one with <code>"End": true</code>. Put a <code>Retry</code> on each Task and a <code>Catch</code> that jumps to a failure state, exactly as the syntax block in the lesson shows. Check your JSON before you paste it: <code>python3 -m json.tool machine.json</code>.</div></div>
 <details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Map State Parallelism</div><p>Use Map state to process 10 files in parallel (each runs a Lambda). Set MaxConcurrency=5. Observe execution in the console. Measure total vs sequential time.</p></div></details></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Serverless ETL Pipeline</div><p>Build end-to-end: S3 event → Lambda validates → Step Functions orchestrates → Lambda transforms → Lambda loads to Redshift → SNS notifies. Add DLQ for failures.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Lambda vs Glue Decision Guide</div><p>Build the same ETL in both Lambda and Glue. Compare: time limits, cost, cold starts, dev experience. Write a decision framework for when to use each.</p></div></details>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-12"><div class="card-title">Assignment 1: Serverless ETL Pipeline</div><p>Build end-to-end: S3 event → Lambda validates → Step Functions orchestrates → Lambda transforms → Lambda loads to Redshift → SNS notifies. Add DLQ for failures.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Lambda vs Glue Decision Guide</div><p>Build the same ETL in both Lambda and Glue. Compare: time limits, cost, cold starts, dev experience. Write a decision framework for when to use each.</p></div></details>
 </div></div>
 <div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
 <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Lambda maximum runtime is:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) 1 minute</div><div class="quiz-opt" data-correct="true">B) 15 minutes</div><div class="quiz-opt" data-correct="false">C) 1 hour</div><div class="quiz-opt" data-correct="false">D) Unlimited</div></div></div>
@@ -276,8 +330,8 @@ print(f"Files routed to failure state: {failures}")</pre></div><p class="mt-8"><
 </div>
 </main>
 <script>window.FLASHCARD_DATA = [{"q": "Lambda limits?", "a": "15 min max, 10GB RAM, 250MB deployment, 6MB sync payload"}, {"q": "Step Functions?", "a": "Visual workflow orchestrator — state machines with retry, catch, parallel, and choice states"}, {"q": "Lambda triggers for DE?", "a": "S3 events (file landing), CloudWatch cron, SQS messages, Kinesis records"}, {"q": "Lambda vs Glue?", "a": "Lambda: lightweight <15min. Glue: heavy Spark ETL, hours-long, bookmarks"}, {"q": "Lambda layers?", "a": "Shared dependency packages — attach to multiple functions without duplication"}, {"q": "Step Functions pricing?", "a": "Per state transition — $0.025 per 1000 transitions (Standard) or per request (Express)"}, {"q": "Error handling in Step?", "a": "Catch/Retry blocks per state — configurable intervals, backoff, max attempts"}, {"q": "Express vs Standard workflow?", "a": "Standard: long-running, exactly-once. Express: high-volume, at-least-once, <5min"}];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-21';</script>
 </body></html>

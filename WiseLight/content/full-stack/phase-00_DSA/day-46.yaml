@@ -1,0 +1,282 @@
+day: 46
+title: Disjoint Set Union
+subtitle: Keep track of which items belong to the same group as groups keep merging.
+module: "Module 0.7 — Advanced Data Structures"
+hook: "Friends of friends form circles. As new friendships appear, you want to know instantly whether two people are now connected."
+bigidea: "Give every group a representative, and merging groups is just pointing one representative at another."
+recap: "Yesterday: you used Fenwick trees, sparse tables and B+ trees."
+before:
+  - text: "You can use arrays as parent links (Day 41)"
+    href: "day-41.html"
+  - text: "You can write recursion (Day 5)"
+    href: "day-05.html"
+  - text: "You can group with a Map (Day 24)"
+    href: "day-24.html"
+objectives:
+  - {icon: "👑", title: "Implement make set, find and union", why: "These three make up the structure."}
+  - {icon: "🗜️", title: "Speed it with path compression and union by size", why: "They make operations almost constant."}
+  - {icon: "🏝️", title: "Count groups and find a redundant link", why: "Two classic uses."}
+  - {icon: "📧", title: "Merge accounts and grid regions", why: "Real data needs the same idea."}
+sections:
+  - heading: "👑 Representatives"
+    body: |
+      Each club has one captain. To learn whether two people share a club, ask both who their captain is.
+
+      A **disjoint set union** (DSU, or Union-Find) keeps items in non overlapping groups. Each item has a **parent**. A **root** is its own parent and represents the group.
+
+      - **Make set:** every item starts as its own parent.
+      - **Find:** follow parents up to the root.
+      - **Union:** make one root the parent of the other. If both roots are equal, they were already joined.
+
+      TIP: Captains explain representatives. Where it stops working: a club member knows the captain directly, while here you may pass through several parents.
+  - heading: "🗜️ Two improvements"
+    body: |
+      Once you have found the head office, write its address on your own card for next time.
+
+      **Path compression:** during find, point each visited item closer to the root. The simple form is `parent[x] = find(parent[x])`.
+
+      **Union by size** (or by rank): attach the smaller tree under the larger root, so trees stay short.
+
+      With both, a long series of operations costs almost `O(1)` each. Precisely, `O(α(n))` amortized, where α is the **inverse Ackermann** function, which stays below 5 for any realistic n.
+
+      Plain DSU cannot **split** groups. It only merges.
+  - heading: "🏝️ Counting and cycles"
+    body: |
+      Start with every village separate. Each road that joins two separate areas reduces the number of areas by one.
+
+      **Number of provinces:** begin with n groups and subtract one for every successful union.
+
+      **Redundant connection:** add edges one by one. The first edge whose ends already share a root closes a loop, so it is the extra one. A **edge** is simply a link between two items.
+  - heading: "📧 Accounts and grids"
+    body: |
+      Two forms with the same phone number belong to the same person, even if the names differ slightly.
+
+      **Accounts merge:** union all the email addresses listed in one account. Then group addresses by their root.
+
+      **Grid components:** number cell (r, c) as `r * cols + c` and union neighbouring land cells.
+
+      WARN: Always compare **roots**, never the raw parent values.
+    deeper:
+      label: "Go deeper: when edges are removed (optional)"
+      body: |
+        DSU cannot delete. A common trick is to process the removals backwards, so that each one becomes an addition.
+terms:
+  - [Disjoint, "Having no members in common."]
+  - [Parent, "The item an item points to."]
+  - [Root, "The representative of a group."]
+  - [Union, "Merging two groups."]
+  - [Path compression, "Shortening paths while finding."]
+  - [Union by size, "Hanging the smaller group under the larger."]
+  - [Component, "A set of items connected to each other."]
+diagram:
+  title: "Union of two groups"
+  desc: "Find both roots and link one to the other."
+  caption: "One link merges everything below."
+  nodes:
+    - {label: "find a", sub: "root A", kind: src}
+    - {label: "find b", sub: "root B", kind: src}
+    - {label: "Link", sub: "small under big", kind: proc}
+    - {label: "One group", sub: "one root", kind: out}
+check:
+  q: "Why does union by size help?"
+  a: "A node gets deeper only when its group joins a larger one, so its group at least doubles each time. That can happen only about log n times."
+examples:
+  - title: "The DSU class and provinces"
+    why: "Used unchanged in later graph days."
+    steps:
+      - "`find` compresses as it returns."
+      - "`union` returns false if already joined."
+    code: |
+      class DSU {
+        constructor(n) {
+          this.parent = Array.from({ length: n }, (_, i) => i);
+          this.size = new Array(n).fill(1);
+          this.count = n;
+        }
+        find(x) {
+          if (this.parent[x] !== x) this.parent[x] = this.find(this.parent[x]);
+          return this.parent[x];
+        }
+        union(a, b) {
+          let x = this.find(a), y = this.find(b);
+          if (x === y) return false;
+          if (this.size[x] < this.size[y]) [x, y] = [y, x];
+          this.parent[y] = x;
+          this.size[x] += this.size[y];
+          this.count--;
+          return true;
+        }
+      }
+
+      const m = [[1, 1, 0], [1, 1, 0], [0, 0, 1]];
+      const d = new DSU(3);
+      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) if (m[i][j]) d.union(i, j);
+      console.log("provinces:", d.count);
+  - title: "Redundant connection and islands"
+    why: "Cycles and regions fall out of union."
+    steps:
+      - "A failed union marks the extra edge."
+      - "Grid cells are numbered row by row."
+    code: |
+      const parent = [];
+      const find = x => parent[x] === x ? x : (parent[x] = find(parent[x]));
+      const union = (a, b) => {
+        const x = find(a), y = find(b);
+        if (x === y) return false;
+        parent[x] = y;
+        return true;
+      };
+
+      for (let i = 0; i <= 3; i++) parent[i] = i;
+      for (const [a, b] of [[1, 2], [1, 3], [2, 3]]) if (!union(a, b)) console.log("extra edge:", a + "-" + b);
+
+      const grid = ["110", "010", "001"];
+      parent.length = 0;
+      let islands = 0;
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+        const id = r * 3 + c;
+        parent[id] = id;
+        if (grid[r][c] !== "1") continue;
+        islands++;
+        if (r > 0 && grid[r - 1][c] === "1" && union(id, id - 3)) islands--;
+        if (c > 0 && grid[r][c - 1] === "1" && union(id, id - 1)) islands--;
+      }
+      console.log("islands:", islands);
+  - title: "Merge accounts"
+    why: "Shared emails link accounts."
+    steps:
+      - "Each email is its own item at first."
+      - "Emails of one account are unioned."
+    code: |
+      const parent = new Map(), owner = new Map();
+      const find = x => parent.get(x) === x ? x : (parent.set(x, find(parent.get(x))), parent.get(x));
+      const accounts = [
+        ["Ana", "a@x.com", "ana@y.com"],
+        ["Ben", "ben@x.com"],
+        ["Ana", "ana@y.com", "work@z.com"],
+      ];
+      for (const [name, ...emails] of accounts) {
+        for (const e of emails) {
+          if (!parent.has(e)) parent.set(e, e);
+          owner.set(e, name);
+          parent.set(find(e), find(emails[0]));
+        }
+      }
+      const groups = new Map();
+      for (const e of parent.keys()) {
+        const root = find(e);
+        if (!groups.has(root)) groups.set(root, []);
+        groups.get(root).push(e);
+      }
+      for (const [root, emails] of groups) console.log(owner.get(root) + ": " + emails.sort().join(", "));
+tryit:
+  title: "Watch parents change"
+  intro: "It prints the parent array after each union."
+  code: |
+    const parent = [0, 1, 2, 3, 4];
+    const find = x => parent[x] === x ? x : (parent[x] = find(parent[x]));
+    for (const [a, b] of [[0, 1], [2, 3], [1, 3]]) {
+      parent[find(a)] = find(b);
+      console.log("union " + a + "," + b + ": " + parent.join(" "));
+    }
+    console.log("0 and 2 joined: " + (find(0) === find(2)));
+    console.log("0 and 4 joined: " + (find(0) === find(4)));
+  next:
+    - do: "Add the pair `[3, 4]`. Now 0 and 4 are joined."
+      replace: [["[1, 3]]", "[1, 3], [3, 4]]"]]
+      expect: "0 and 4 joined: true"
+    - do: "Remove the pair `[1, 3]`. Then 0 and 2 are not joined."
+      replace: [[", [1, 3]]", "]"]]
+      expect: "0 and 2 joined: false"
+    - do: "Union only `[[0, 4]]`. The first element of the array becomes 4."
+      replace: [["[[0, 1], [2, 3], [1, 3]]", "[[0, 4]]"]]
+      expect: "union 0,4: 4 1 2 3 4"
+practice:
+  - title: "Count components"
+    task: |
+      With 6 items and links 0-1, 1-2 and 3-4, how many groups are there?
+    hint: "Start at 6 and subtract for each successful union."
+    solution: |
+      const parent = [0, 1, 2, 3, 4, 5];
+      const find = x => parent[x] === x ? x : (parent[x] = find(parent[x]));
+      let count = 6;
+      for (const [a, b] of [[0, 1], [1, 2], [3, 4]]) {
+        const x = find(a), y = find(b);
+        if (x !== y) { parent[x] = y; count--; }
+      }
+      console.log(count);
+    why: "The groups are 0-1-2, 3-4 and 5 alone."
+  - title: "Largest group"
+    task: |
+      For the same links, print the size of the largest group.
+    hint: "Count how many items share each root."
+    solution: |
+      const parent = [0, 1, 2, 3, 4, 5];
+      const find = x => parent[x] === x ? x : (parent[x] = find(parent[x]));
+      for (const [a, b] of [[0, 1], [1, 2], [3, 4]]) parent[find(a)] = find(b);
+      const size = {};
+      for (let i = 0; i < 6; i++) size[find(i)] = (size[find(i)] || 0) + 1;
+      console.log(Math.max(...Object.values(size)));
+    why: "Each item is counted under its root."
+  - title: "Friend circles over time"
+    task: |
+      Given friendships in order, find the first moment at which everyone is in one group.
+    hint: "Watch the group count reach 1."
+assignments:
+  - {tier: 1, title: "Without compression", task: "Build a chain of 1000 unions and count parent steps with and without path compression."}
+  - {tier: 2, title: "Equations", task: "Given a==b and b!=c style rules, decide whether they can all hold."}
+quiz:
+  - q: "What does find return?"
+    options: ["The size", "The root of the item's group", "The parent only", "A list of members"]
+    answer: 1
+    explain: "The root represents the group."
+  - q: "How do you know a and b are connected?"
+    options: ["a equals b", "find(a) equals find(b)", "parent a equals b", "Both are roots"]
+    answer: 1
+    explain: "They share a representative."
+  - q: "What does path compression do?"
+    options: ["Deletes items", "Shortens the routes to the root", "Sorts groups", "Splits groups"]
+    answer: 1
+    explain: "Later finds are faster."
+  - q: "Which operation is not supported by plain DSU?"
+    options: ["Union", "Find", "Split", "Counting groups"]
+    answer: 2
+    explain: "Groups can only merge."
+  - q: "In redundant connection, the extra edge is one whose ends..."
+    options: ["Are both roots", "Already share a root", "Are not connected", "Have no parent"]
+    answer: 1
+    explain: "Adding it would make a loop."
+  - q: "Amortized cost with both improvements?"
+    options: ["O(n)", "Nearly constant", "O(n²)", "O(√n)"]
+    answer: 1
+    explain: "It is the inverse Ackermann bound."
+interview:
+  - {level: Basic, q: "What is Union-Find used for?", a: "Tracking connected groups that merge, such as networks, regions and cycle detection."}
+  - {level: Intermediate, q: "Which optimisations matter?", a: "Path compression and union by size or rank, which together give nearly constant time."}
+  - {level: Intermediate, q: "DSU or graph search for connectivity?", a: "DSU when edges arrive over time. A search when the graph is fixed and I also need paths."}
+mistakes:
+  - ["Comparing parents", "Compare the results of find."]
+  - ["Linking the items, not the roots", "Part of a group is left behind."]
+  - ["Not checking equal roots", "A node can be made its own child in size counts."]
+  - ["Expecting it to give paths", "DSU knows membership, not routes."]
+summary:
+  - "Groups are trees of parent links."
+  - "Find gets the root, union links roots."
+  - "Compression and size keep trees flat."
+  - "A failed union reveals a cycle."
+cheatsheet:
+  - ["Make set", "`parent[i] = i`", "Alone"]
+  - ["Find", "`parent[x] = find(parent[x])`", "Compress"]
+  - ["Union", "Link roots", "Small under big"]
+  - ["Connected", "`find(a) === find(b)`", "Same group"]
+  - ["Groups", "n − successful unions", "Count"]
+  - ["Grid id", "`r * cols + c`", "Cells"]
+flashcards:
+  - ["What is a root?", "An item that is its own parent."]
+  - ["Initial number of groups?", "n."]
+  - ["When does union fail?", "When both already share a root."]
+  - ["Does DSU split groups?", "No."]
+  - ["Union by size attaches which?", "The smaller under the larger."]
+  - ["Grid cell numbering?", "row × columns + column."]
+  - ["α(n) in practice?", "A very small number."]
+  - ["Cycle detection works on which graphs?", "Undirected ones."]

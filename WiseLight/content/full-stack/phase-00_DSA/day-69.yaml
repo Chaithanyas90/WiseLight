@@ -1,0 +1,258 @@
+day: 69
+title: Probabilistic Structures and Real Systems
+subtitle: Answer huge questions with tiny memory, and see where each structure lives in software you use.
+module: "Module 0.10 — Specialised Topics, Design and Interview Readiness"
+hook: "How many different people visited a site today? Storing every id takes gigabytes. A few kilobytes can answer to within a couple of percent."
+bigidea: "Give up a little exactness to save enormous memory, and know which direction the error goes."
+recap: "Yesterday: you combined structures to design caches and limiters."
+before:
+  - text: "You know hashing and Bloom filters in outline (Day 25)"
+    href: "day-25.html"
+  - text: "You know skip lists, B+ trees and tries (Days 29, 45 and 43)"
+    href: "day-45.html"
+objectives:
+  - {icon: "🌸", title: "Build a Bloom filter", why: "It rules items out cheaply."}
+  - {icon: "📊", title: "Explain count-min sketch and HyperLogLog", why: "They count in small memory."}
+  - {icon: "🗺️", title: "Index places and words", why: "Maps and search engines need it."}
+  - {icon: "🏭", title: "Match structures to real systems", why: "It shows why this phase matters."}
+sections:
+  - heading: "🌸 Bloom filter"
+    body: |
+      A guest list that only shades squares can say for sure that a name was never added.
+
+      A **Bloom filter** is a bit array with several hash functions. **Add:** set each hashed bit. **Query:** if any bit is 0, the item is **definitely absent**. If all are 1, it is **probably present**.
+
+      False positives happen, false negatives do not. Plain Bloom filters cannot delete.
+
+      TIP: Shaded squares show shared marks. Where it stops working: a person can read the list, while the filter cannot tell you which items it holds.
+  - heading: "📊 Counting in small space"
+    body: |
+      Estimating a crowd, you need neither every face nor an exact number.
+
+      **Count-min sketch:** a few rows of counters, one hash per row. Adding increments one counter in each row. The estimate is the **smallest** of them. It may **overestimate**, never underestimate.
+
+      **HyperLogLog** estimates the number of **distinct** items. It remembers, per group of hashes, the longest run of leading zeros seen: rare long runs suggest many different items.
+
+      A **skip list** (Day 29) and **consistent hashing** (Day 25) also appear in large systems.
+  - heading: "🗺️ Places and words"
+    body: |
+      A postcode narrows a search from a country to a street.
+
+      - **Geohash:** turns a location into a text key. Nearby places often share a prefix, though not across every boundary.
+      - **Quadtree:** splits a square into four, again where it is crowded. **R-trees** group nearby shapes.
+      - **Inverted index:** maps each word to the documents containing it. A search intersects the lists and ranks them.
+  - heading: "🏭 Where structures live"
+    body: |
+      The tools in a workshop each have a usual job.
+
+      | Structure | Real system |
+      | B+ tree | Database indexes |
+      | Hash table | Caches, symbol tables |
+      | Heap | Schedulers and timers |
+      | Queue | Message brokers |
+      | DAG | Git history, build tools |
+      | Trie | Autocomplete, routing tables |
+      | Stack | Compilers, undo |
+      | Skip list | Redis sorted sets |
+      | Graph search | Route planning |
+
+      Caches often use LRU or an approximation of it.
+    deeper:
+      label: "Go deeper: sizing a Bloom filter (optional)"
+      body: |
+        With m bits, n items and k hash functions, the false positive rate is about (1 − e^(−kn/m))^k. The best k is about (m / n) × 0.69. Roughly 10 bits per item gives about 1% false positives.
+terms:
+  - [Bloom filter, "A bit array that can rule items out."]
+  - [False positive, "Reports present when absent."]
+  - [Sketch, "A small summary giving estimates."]
+  - [Cardinality, "The number of distinct items."]
+  - [Geohash, "A text code for a location."]
+  - [Quadtree, "A tree splitting space into four."]
+  - [Inverted index, "Word to documents."]
+diagram:
+  title: "Bloom filter query"
+  desc: "Check every hashed bit."
+  caption: "One zero is proof of absence."
+  nodes:
+    - {label: "Item", sub: "hash it", kind: src}
+    - {label: "Bits", sub: "k positions", kind: store}
+    - {label: "Any 0?", sub: "absent", kind: out}
+    - {label: "All 1", sub: "maybe", kind: bad}
+check:
+  q: "Why can a count-min sketch never report less than the true count?"
+  a: "Every occurrence increases all of the item's counters. Other items can only add to them, so the minimum is at least the true count."
+examples:
+  - title: "Bloom filter and count-min sketch"
+    why: "Both are a few lines."
+    steps:
+      - "Different seeds give different hash functions."
+      - "The sketch returns the smallest counter."
+    code: |
+      const hash = (text, seed, size) => [...text].reduce((h, c) => (h * seed + c.charCodeAt(0)) % size, 7);
+      const seeds = [31, 37, 41];
+
+      const bits = new Array(64).fill(0);
+      const add = w => seeds.forEach(s => { bits[hash(w, s, 64)] = 1; });
+      const maybe = w => seeds.every(s => bits[hash(w, s, 64)] === 1);
+      ["ant", "bee", "cat"].forEach(add);
+      console.log(maybe("ant"), maybe("cat"), maybe("yak"));
+
+      const rows = seeds.map(() => new Array(16).fill(0));
+      const count = w => rows.forEach((r, i) => r[hash(w, seeds[i], 16)]++);
+      const estimate = w => Math.min(...rows.map((r, i) => r[hash(w, seeds[i], 16)]));
+      "a b a c a b".split(" ").forEach(count);
+      console.log(estimate("a"), estimate("b"), estimate("c"));
+  - title: "Inverted index with ranking"
+    why: "The heart of search."
+    steps:
+      - "Each word maps to document counts."
+      - "Documents must contain every query word."
+    code: |
+      const docs = ["the cat sat", "the dog sat on the cat", "dogs and cats", "cat cat cat"];
+      const index = new Map();
+      docs.forEach((text, id) => {
+        for (const word of text.split(" ")) {
+          if (!index.has(word)) index.set(word, new Map());
+          index.get(word).set(id, (index.get(word).get(id) || 0) + 1);
+        }
+      });
+
+      function search(query) {
+        const lists = query.split(" ").map(w => index.get(w) || new Map());
+        return [...lists[0].keys()]
+          .filter(id => lists.every(l => l.has(id)))
+          .map(id => [id, lists.reduce((s, l) => s + l.get(id), 0)])
+          .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+          .map(([id, score]) => id + ":" + score)
+          .join(" ");
+      }
+
+      console.log(search("cat"));
+      console.log(search("cat sat"));
+  - title: "A small geohash"
+    why: "It shows how location becomes a prefix."
+    steps:
+      - "The ranges are halved in turn."
+      - "Every 5 bits become one character."
+    code: |
+      function geohash(lat, lon, length) {
+        const chars = "0123456789bcdefghjkmnpqrstuvwxyz";
+        const range = [[-180, 180], [-90, 90]], value = [lon, lat];
+        let out = "", bits = 0, n = 0;
+        for (let i = 0; out.length < length; i++) {
+          const d = i % 2, mid = (range[d][0] + range[d][1]) / 2;
+          const high = value[d] >= mid ? 1 : 0;
+          range[d][high ? 0 : 1] = mid;
+          n = n * 2 + high;
+          if (++bits === 5) { out += chars[n]; bits = 0; n = 0; }
+        }
+        return out;
+      }
+
+      console.log(geohash(12.9716, 77.5946, 6));
+      console.log(geohash(12.9720, 77.5950, 6));
+      console.log(geohash(28.6139, 77.2090, 6));
+tryit:
+  title: "Force a false positive"
+  intro: "A tiny filter fills up quickly."
+  code: |
+    const size = 8;
+    const bits = new Array(size).fill(0);
+    const h = (n, k) => (n * k) % size;
+    for (const n of [1, 2, 3]) { bits[h(n, 3)] = 1; bits[h(n, 5)] = 1; }
+    console.log("bits: " + bits.join(""));
+    for (const n of [4, 7, 9]) {
+      console.log(n + " present? " + (bits[h(n, 3)] === 1 && bits[h(n, 5)] === 1));
+    }
+  next:
+    - do: "Change `size` to 64. The filter is emptier and 9 is now reported absent."
+      replace: [["const size = 8;", "const size = 64;"]]
+      expect: "9 present? false"
+    - do: "Add nothing by using `[]`. Every query is false."
+      replace: [["[1, 2, 3]", "[]"]]
+      expect: "4 present? false\n7 present? false\n9 present? false"
+    - do: "Add 4 as well. It is then reported present."
+      replace: [["[1, 2, 3]", "[1, 2, 3, 4]"]]
+      expect: "4 present? true"
+practice:
+  - title: "Two word search"
+    task: |
+      For documents "a b", "b c" and "a c", list those containing both a and c.
+    hint: "Intersect the document lists."
+    solution: |
+      const docs = ["a b", "b c", "a c"];
+      const has = w => new Set(docs.map((d, i) => d.split(" ").includes(w) ? i : -1).filter(i => i >= 0));
+      const a = has("a"), c = has("c");
+      console.log([...a].filter(i => c.has(i)).join(" "));
+    why: "Only the third document has both."
+  - title: "Ring lookup"
+    task: |
+      Servers sit at 10, 40 and 80 on a ring of 100. Which serves keys 5, 45 and 90?
+    hint: "Take the first server at or after the key, wrapping round."
+    solution: |
+      const servers = [10, 40, 80];
+      const find = k => servers.find(s => s >= k) ?? servers[0];
+      console.log(find(5), find(45), find(90));
+    why: "Key 90 passes the last server and wraps to the first."
+  - title: "Map one system"
+    task: |
+      Draw an online shop and mark where five structures from this phase are used.
+    hint: "Think of search, cart, orders, recommendations and caching."
+assignments:
+  - {tier: 1, title: "One page map", task: "Write each structure of this phase beside one real system that uses it."}
+  - {tier: 2, title: "Measure false positives", task: "Add 1,000 words to Bloom filters of several sizes and measure the error rate."}
+quiz:
+  - q: "A Bloom filter says absent. Is it certain?"
+    options: ["Yes", "No", "Only when empty", "Only for numbers"]
+    answer: 0
+    explain: "A zero bit proves it was never added."
+  - q: "Count-min sketch errors are?"
+    options: ["Under counts", "Over counts", "Both equally", "None"]
+    answer: 1
+    explain: "Collisions only add."
+  - q: "What does HyperLogLog estimate?"
+    options: ["Frequency of one item", "Number of distinct items", "The maximum", "The median"]
+    answer: 1
+    explain: "This is called cardinality."
+  - q: "An inverted index maps?"
+    options: ["Documents to sizes", "Words to documents", "Numbers to words", "Users to passwords"]
+    answer: 1
+    explain: "It answers which documents hold a word."
+  - q: "Which structure underlies most database indexes?"
+    options: ["Trie", "B+ tree", "Stack", "Bloom filter only"]
+    answer: 1
+    explain: "It is wide and shallow."
+  - q: "Git history is shaped like a?"
+    options: ["Heap", "Directed acyclic graph", "Hash table only", "Queue"]
+    answer: 1
+    explain: "Commits point to their parents."
+interview:
+  - {level: Intermediate, q: "When would you use a Bloom filter?", a: "To skip expensive lookups for items that are certainly absent, accepting rare false positives."}
+  - {level: Intermediate, q: "How does a search engine find documents quickly?", a: "An inverted index from words to documents, intersected and ranked."}
+  - {level: Advanced, q: "How do you count unique visitors cheaply?", a: "HyperLogLog, which estimates cardinality with a small fixed memory and a known error."}
+mistakes:
+  - ["Treating maybe as yes", "Confirm in the real store."]
+  - ["Deleting from a plain Bloom filter", "It can erase other items."]
+  - ["Assuming near places share prefixes", "Boundaries break this."]
+  - ["Using a sketch for billing", "Estimates are not exact counts."]
+summary:
+  - "Bloom: certain no, probable yes."
+  - "Count-min over counts."
+  - "HyperLogLog counts distinct."
+  - "Real systems are built from these structures."
+cheatsheet:
+  - ["Bloom", "k bits per item", "Membership"]
+  - ["Count-min", "Minimum of rows", "Frequency"]
+  - ["HyperLogLog", "Leading zeros", "Distinct"]
+  - ["Geohash", "Prefix key", "Location"]
+  - ["Inverted index", "word → docs", "Search"]
+  - ["Ring", "Next server clockwise", "Sharding"]
+flashcards:
+  - ["Can a Bloom filter give false negatives?", "No."]
+  - ["About how many bits per item for 1% error?", "About 10."]
+  - ["Count-min estimate is the?", "Minimum counter."]
+  - ["Cardinality means?", "Number of distinct items."]
+  - ["Quadtree splits into?", "Four."]
+  - ["Schedulers often use?", "A heap."]
+  - ["Autocomplete often uses?", "A trie."]
+  - ["Redis sorted sets use?", "A skip list with a hash table."]

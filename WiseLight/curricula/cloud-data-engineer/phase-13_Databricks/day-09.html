@@ -4,10 +4,12 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Phase 13 Day 9 — Mini Project: Build a Lakehouse on Databricks | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<title>Phase 14 Day 9 — Mini Project: Build a Lakehouse on Databricks | CDE</title>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
 <link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<script src="day-09.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -19,7 +21,7 @@
 <div class="page">
 <div class="meta-bar">
 <div class="meta-item">📅 <span>Day 9 of 9</span></div>
-<div class="meta-item">⏱️ <span>~3 hours</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
 <div class="meta-item">🎯 <span>Intermediate</span></div>
 <div class="meta-item">📝 <span>Project Day</span></div>
 </div>
@@ -41,7 +43,8 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 <button class="tab-btn" data-tab="resources">📚 Resources</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 8 min</span></div><p class="wl-hook-text">Raw order files land in cloud storage every hour, but without a structured pipeline they pile up as unvalidated, ungoverned data that analysts cannot trust. This lesson shows you how to wire Auto Loader, a medallion pipeline, Unity Catalog, and a scheduled job into one production-ready Lakehouse.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect every Databricks skill into a single end-to-end retail analytics Lakehouse.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 8 min</span></div><p class="wl-hook-text">Raw order files land in cloud storage every hour, but without a structured pipeline they pile up as unvalidated, ungoverned data that analysts cannot trust. This lesson shows you how to wire Auto Loader, a medallion pipeline, Unity Catalog, and a scheduled job into one production-ready Lakehouse.</p><p class="wl-bigidea"><strong>Big idea:</strong> Connect every Databricks skill into a single end-to-end retail analytics Lakehouse.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div>
+<div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Declarative pipelines, expectations and Auto Loader.</strong> Today's pipeline is a larger version of yesterday's (<a href="day-08.html">Day 8</a>).</li><li><strong>Unity Catalog names and grants.</strong> You create a catalog, three schemas and a volume (<a href="day-06.html">Day 6</a>).</li><li><strong>Lakeflow Jobs.</strong> You schedule the pipeline with a cron trigger, retries and an alert (<a href="day-07.html">Day 7</a>).</li><li><strong>SQL Warehouses and dashboards.</strong> The gold table is served to a dashboard (<a href="day-04.html">Day 4</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a three-layer medallion Lakehouse architecture</strong>Separating raw, clean, and aggregated data makes each layer independently testable and reusable.</div></div>
@@ -50,15 +53,16 @@
 <div class="obj-item"><span class="obj-icon">📅</span><div class="obj-text"><strong>Schedule the pipeline with a Lakeflow Job</strong>A daily cron job with failure alerts turns a one-off notebook into a reliable operational process.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you wrote a declarative pipeline with streaming tables, materialized views and expectations. Today is the mini project. You put the whole phase together into one small retail lakehouse, so most of this page is revision in a new setting.</p>
 <div class="section-block">
-<div class="section-heading">🏛️ Medallion Architecture: Three Layers</div><p>Picture a kitchen. Groceries arrive in crates, get washed and chopped, and end up as plated dishes. The medallion architecture treats your data the same way, in three stages called bronze, silver, and gold.</p><p>Each layer has its own job and its own level of tidiness. A data engineer cares because this layout makes problems easy to find and easy to fix.</p><ol class="wl-steps"><li>Land the data as-is in bronze, like crates arriving at the back door.</li><li>Clean, validate, and type the records into silver, like washing and chopping.</li><li>Aggregate the clean rows into gold, like plating the dish people actually order.</li></ol>
+<div class="section-heading">🏛️ Medallion Architecture: Three Layers</div><p>Picture a kitchen. Groceries arrive in crates, get washed and chopped, and end up as plated dishes. The medallion architecture treats your data the same way, in three stages called bronze, silver, and gold.</p><p>Each layer has its own job and its own level of tidiness. A data engineer cares because this layout makes problems easy to find and easy to fix.</p>
 
 <ul class="wl-points"><li><strong>Bronze</strong> is the untouched copy. Whatever the source system sent is what you store, quirks and all.</li><li><strong>Silver</strong> is the tidy version. Rows are checked, columns get the right types, and analysts can trust it.</li><li><strong>Gold</strong> is the ready-to-serve layer. It holds numbers the business already asked for, such as daily revenue grouped by region.</li><li><strong>Keeping all three</strong> is your safety net. If your silver logic has a bug, the original bronze data is still sitting there, unharmed.</li><li><strong>Reprocessing</strong> becomes a calm, low-risk job. You fix the cleaning rules, then rebuild silver from bronze whenever you like.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Layer</th><th>Contents</th><th>Example table</th></tr><tr><td>Bronze</td><td>Raw, unmodified source files</td><td><code>raw_orders</code></td></tr><tr><td>Silver</td><td>Cleaned, typed, deduplicated rows</td><td><code>clean_orders</code></td></tr><tr><td>Gold</td><td>Pre-aggregated business metrics</td><td><code>daily_revenue</code></td></tr></table></div>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of a water treatment plant. River water (bronze) passes through filters (silver) and comes out as drinking water (gold). The analogy breaks down because real water is used up as it moves along, while you keep every layer permanently.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">📥 Ingesting Raw Files with Auto Loader</div><p>Imagine a mailbox that tells you about each new letter exactly once, so you never have to remember which ones you already opened. That is what Auto Loader does for files in cloud storage.</p><p>It watches a folder path and picks up each new file one time. A data engineer likes this because nobody has to keep a hand-written list of processed files.</p><ol class="wl-steps"><li>New files land in the landing zone Volume.</li><li>Auto Loader notices them and reads them with the <code>cloudFiles</code> format.</li><li>The checkpoint directory records each file as processed.</li><li>The rows are appended to the bronze Delta table.</li></ol>
+<div class="section-heading">📥 Ingesting Raw Files with Auto Loader</div><p>Imagine a mailbox that tells you about each new letter exactly once, so you never have to remember which ones you already opened. That is what Auto Loader does for files in cloud storage.</p><p>It watches a folder path and picks up each new file one time. A data engineer likes this because nobody has to keep a hand-written list of processed files.</p>
 
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>spark.readStream
     .format("cloudFiles")              # Auto Loader format
@@ -110,7 +114,7 @@ GRANT SELECT ON SCHEMA gold TO analysts;</pre></div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>A grant at the catalog level opens every schema inside that catalog. Grant at the schema or table level instead, so people get only the access they need. This is the principle of least privilege.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">⚙️ Scheduling and Operating with Lakeflow Jobs</div><p>A pipeline that only runs when you click a button is not much of a pipeline. A Lakeflow Job is like an alarm clock with a safety net. It runs your Spark Declarative Pipeline on a schedule, retries when something hiccups, and alerts you if it still fails.</p><p>That is how a project goes from notebook experiment to something you can rely on every morning.</p><ol class="wl-steps"><li>Open Jobs &amp; Pipelines and create a Lakeflow Job.</li><li>Add the Spark Declarative Pipeline as a task inside the job.</li><li>Set a cron trigger so the job runs daily.</li><li>Add a retry policy and a failure alert.</li><li>Switch the pipeline to Production mode before going live.</li></ol>
+<div class="section-heading">⚙️ Scheduling and Operating with Lakeflow Jobs</div><p>A pipeline that only runs when you click a button is not much of a pipeline. A Lakeflow Job is like an alarm clock with a safety net. It runs your Spark Declarative Pipeline on a schedule, retries when something hiccups, and alerts you if it still fails.</p><p>That is how a project goes from notebook experiment to something you can rely on every morning.</p>
 
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">yaml · syntax</span><button class="code-copy">📋 Copy</button></div><pre># Lakeflow Job schedule (cron syntax)
 schedule:
@@ -123,7 +127,7 @@ max_retries: 2
 alerts:
   - on_failure:
       email: on_call_engineer@example.com</pre></div>
-<ul class="wl-points"><li><strong>The Lakeflow Job</strong> is the wrapper. You build it in Jobs &amp; Pipelines and put the pipeline inside it as a task.</li><li><strong>The cron trigger</strong> <code>0 6 * * *</code> starts the run every day at 06:00 UTC.</li><li><strong>The retry policy</strong> gives a failed run another chance. A short cloud glitch then won't stop the pipeline for good.</li><li><strong>The failure alert</strong> tells the on-call engineer by email or webhook when any task fails.</li><li><strong>Production mode</strong> gives the pipeline its own dedicated cluster. Development workloads cannot get in its way.</li></ul>
+<ul class="wl-points"><li><strong>The Lakeflow Job</strong> is the wrapper. You build it in Jobs &amp; Pipelines and put the pipeline inside it as a task.</li><li><strong>The cron trigger</strong> <code>0 0 6 * * ?</code> starts the run every day at 06:00 UTC.</li><li><strong>The retry policy</strong> gives a failed run another chance. A short cloud glitch then won't stop the pipeline for good.</li><li><strong>The failure alert</strong> tells the on-call engineer by email or webhook when any task fails.</li><li><strong>Production mode</strong> gives the pipeline its own dedicated cluster. Development workloads cannot get in its way.</li></ul>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Put the pipeline in Production mode before you go live. Development mode shares a cluster, so run times can be slower and harder to predict.</div></div>
 </div>
 <div class="section-block">
@@ -164,7 +168,7 @@ alerts:
 └──────────────────────────────────────────────────────────────────────┘
 </pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why do you keep the bronze layer after the silver layer has been created?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Bronze holds the original, unmodified source data. If your silver cleaning logic contains a bug, you can fix the logic and reprocess silver from bronze without losing any raw records.</p></details></div></div>
 <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
-<h3 class="mt-16">Example 1 — Project Setup: Catalog, Schemas, Volume</h3><div class="wl-why"><p><strong>Why it matters:</strong> This SQL block creates the Unity Catalog namespace and a Volume so every subsequent table has a governed home and raw files have a landing path. Without this setup, tables would land in the default workspace catalog with no access controls.</p><ol class="wl-steps"><li>Create the top-level catalog &lt;code&gt;lakehouse_project&lt;/code&gt; and switch into it with &lt;code&gt;USE CATALOG&lt;/code&gt;.</li><li>Create three schemas — &lt;code&gt;bronze&lt;/code&gt;, &lt;code&gt;silver&lt;/code&gt;, and &lt;code&gt;gold&lt;/code&gt; — to separate the layers.</li><li>Create a Volume inside the bronze schema; this gives a file-system path (&lt;code&gt;/Volumes/...&lt;/code&gt;) that Unity Catalog governs.</li><li>Upload source CSV and JSON files to the Volume path so Auto Loader can find them.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql</span><button class="code-copy">📋 Copy</button></div>
+<h3 class="mt-16">Example 1 — Project Setup: Catalog, Schemas, Volume</h3><div class="wl-why"><p><strong>Why it matters:</strong> This SQL block creates the Unity Catalog namespace and a Volume so every subsequent table has a governed home and raw files have a landing path. Without this setup, tables would land in the default workspace catalog with no access controls.</p><ol class="wl-steps"><li>Create the top-level catalog <code>lakehouse_project</code> and switch into it with <code>USE CATALOG</code>.</li><li>Create three schemas — <code>bronze</code>, <code>silver</code>, and <code>gold</code> — to separate the layers.</li><li>Create a Volume inside the bronze schema; this gives a file-system path (<code>/Volumes/...</code>) that Unity Catalog governs.</li><li>Upload source CSV and JSON files to the Volume path so Auto Loader can find them.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql</span><button class="code-copy">📋 Copy</button></div>
 <pre>-- 1. Create project namespace
 CREATE CATALOG IF NOT EXISTS lakehouse_project;
 USE CATALOG lakehouse_project;
@@ -180,7 +184,7 @@ CREATE VOLUME IF NOT EXISTS bronze.landing_zone;
 -- Files: /Volumes/lakehouse_project/bronze/landing_zone/orders.csv
 --        /Volumes/lakehouse_project/bronze/landing_zone/customers.json
 </pre></div>
-<h3 class="mt-16">Example 2 — Bronze-Silver-Gold Pipeline Notebook</h3><div class="wl-why"><p><strong>Why it matters:</strong> This Python notebook defines the full bronze-to-gold pipeline using the &lt;code&gt;dlt&lt;/code&gt; decorator API. Each decorated function becomes a table in the pipeline, and the decorators handle dependencies, streaming, and quality checks automatically.</p><ol class="wl-steps"><li>The &lt;code&gt;@dlt.table&lt;/code&gt; decorator on &lt;code&gt;raw_orders&lt;/code&gt; creates a streaming bronze table; &lt;code&gt;cloudFiles&lt;/code&gt; format tells Auto Loader to watch the Volume path for new CSV files.</li><li>Two &lt;code&gt;@dlt.expect_or_drop&lt;/code&gt; decorators on &lt;code&gt;clean_orders&lt;/code&gt; silently remove rows with a null &lt;code&gt;order_id&lt;/code&gt; or a non-positive &lt;code&gt;amount&lt;/code&gt;; a third &lt;code&gt;@dlt.expect&lt;/code&gt; records but keeps rows with a null date.</li><li>The silver function also casts &lt;code&gt;amount&lt;/code&gt; to &lt;code&gt;decimal&lt;/code&gt;, parses &lt;code&gt;order_date&lt;/code&gt;, adds an &lt;code&gt;ingested_at&lt;/code&gt; timestamp, and deduplicates on &lt;code&gt;order_id&lt;/code&gt;.</li><li>The gold function reads the materialised silver table (not the stream) and groups by date and region to produce &lt;code&gt;total_revenue&lt;/code&gt; and &lt;code&gt;order_count&lt;/code&gt;.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
+<h3 class="mt-16">Example 2 — Bronze-Silver-Gold Pipeline Notebook</h3><div class="wl-why"><p><strong>Why it matters:</strong> This Python notebook defines the full bronze-to-gold pipeline using the <code>dlt</code> decorator API. Each decorated function becomes a table in the pipeline, and the decorators handle dependencies, streaming, and quality checks automatically.</p><ol class="wl-steps"><li>The <code>@dlt.table</code> decorator on <code>raw_orders</code> creates a streaming bronze table; <code>cloudFiles</code> format tells Auto Loader to watch the Volume path for new CSV files.</li><li>Two <code>@dlt.expect_or_drop</code> decorators on <code>clean_orders</code> silently remove rows with a null <code>order_id</code> or a non-positive <code>amount</code>; a third <code>@dlt.expect</code> records but keeps rows with a null date.</li><li>The silver function also casts <code>amount</code> to <code>decimal</code>, parses <code>order_date</code>, adds an <code>ingested_at</code> timestamp, and deduplicates on <code>order_id</code>.</li><li>The gold function reads the materialised silver table (not the stream) and groups by date and region to produce <code>total_revenue</code> and <code>order_count</code>.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
 <pre>import dlt
 from pyspark.sql.functions import col, current_timestamp, to_date, sum, count
 
@@ -213,7 +217,7 @@ def daily_revenue():
         .agg(sum("amount").alias("total_revenue"),
              count("order_id").alias("order_count")))
 </pre></div>
-<h3 class="mt-16">Example 3 — Gold Dashboard Query</h3><div class="wl-why"><p><strong>Why it matters:</strong> This SQL query powers the dashboard by reading the gold table and adding a cumulative revenue window function. It limits results to the last 30 days so the chart stays readable and performant.</p><ol class="wl-steps"><li>The &lt;code&gt;WHERE&lt;/code&gt; clause filters to the last 30 days using &lt;code&gt;DATEADD(DAY, -30, CURRENT_DATE)&lt;/code&gt;, keeping the result set small.</li><li>The &lt;code&gt;SUM(...) OVER (PARTITION BY region ORDER BY order_date)&lt;/code&gt; window function computes a running total per region without collapsing the rows.</li><li>Results are ordered by &lt;code&gt;order_date DESC&lt;/code&gt; so the most recent data appears first in the dashboard table.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql</span><button class="code-copy">📋 Copy</button></div>
+<h3 class="mt-16">Example 3 — Gold Dashboard Query</h3><div class="wl-why"><p><strong>Why it matters:</strong> This SQL query powers the dashboard by reading the gold table and adding a cumulative revenue window function. It limits results to the last 30 days so the chart stays readable and performant.</p><ol class="wl-steps"><li>The <code>WHERE</code> clause filters to the last 30 days using <code>DATEADD(DAY, -30, CURRENT_DATE)</code>, keeping the result set small.</li><li>The <code>SUM(...) OVER (PARTITION BY region ORDER BY order_date)</code> window function computes a running total per region without collapsing the rows.</li><li>Results are ordered by <code>order_date DESC</code> so the most recent data appears first in the dashboard table.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">sql</span><button class="code-copy">📋 Copy</button></div>
 <pre>-- Revenue trend for dashboard
 SELECT order_date, region, total_revenue, order_count,
        SUM(total_revenue) OVER (PARTITION BY region ORDER BY order_date) AS cumulative_revenue
@@ -280,11 +284,23 @@ SELECT order_date,
 FROM gold_daily_revenue
 ORDER BY order_date DESC, region;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add <code>INSERT INTO bronze_orders VALUES (8, '2025-01-15', 'Books', 50.00, 'EU'), (9, '2024-06-03', 'Books', -5.00, 'EU');</code> at the top: Bronze grows, but Silver still has 5 rows, because the future date and the negative amount are both filtered out.</li><li>Add <code>category</code> to the Gold view's SELECT and GROUP BY, and to the Step 5 query: a category column appears. There are still 5 rows, because each date and region has only one category in this data.</li><li>Add <code>ALTER TABLE bronze_orders ADD COLUMN source TEXT DEFAULT 'pos';</code> at the top: Step 1 shows a new <code>source</code> column filled with 'pos'. SQLite rejects a non-constant default such as CURRENT_TIMESTAMP.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<p>This is the mini project. The steps build on each other, so do them in order. Step 1 follows Example 1 on the Code tab closely, and Step 2 follows Example 2. Without a workspace, read the hints and solutions and build the same three layers in the SQL console on the Code tab.</p>
 <div class="card"><div class="card-title">Step 1: Environment Setup</div>
 <p>1. Create the catalog and 3 schemas (bronze, silver, gold)</p>
 <p>2. Create a Volume for landing raw files</p>
 <p>3. Upload sample CSV/JSON files (orders, customers) to the Volume</p>
 <p>4. Verify with <code>SELECT * FROM LIST('/Volumes/...')</code></p>
+<div class="hint">Run the statements from Example 1 in the SQL Editor or a <code>%sql</code> cell. Upload the files in Catalog Explorer: open the volume and use its upload button. Any small orders CSV works if it has the columns <code>order_id</code>, <code>order_date</code>, <code>amount</code> and <code>region</code>. If the check in step 4 is refused, list the folder from Python with <code>dbutils.fs.ls("/Volumes/lakehouse_project/bronze/landing_zone/")</code>.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>CREATE CATALOG IF NOT EXISTS lakehouse_project;
+USE CATALOG lakehouse_project;
+
+CREATE SCHEMA IF NOT EXISTS bronze;
+CREATE SCHEMA IF NOT EXISTS silver;
+CREATE SCHEMA IF NOT EXISTS gold;
+
+CREATE VOLUME IF NOT EXISTS bronze.landing_zone;
+
+-- after uploading orders.csv and customers.json:
+LIST '/Volumes/lakehouse_project/bronze/landing_zone/';</pre></div><p><strong>Why:</strong> after <code>USE CATALOG</code>, the short names <code>bronze</code>, <code>silver</code> and <code>gold</code> are created inside <code>lakehouse_project</code>. The volume gets the path <code>/Volumes/lakehouse_project/bronze/landing_zone/</code>, which is catalog, schema and volume name in that order. The listing should show your two uploaded files. That path is what Auto Loader watches in Step 2.</p></div>
 </div>
 <div class="card"><div class="card-title">Step 2: Build the Pipeline</div>
 <p>1. Write the SDP notebook (bronze → silver → gold)</p>
@@ -292,6 +308,34 @@ ORDER BY order_date DESC, region;</pre></div><p class="mt-8"><strong>Try next:</
 <p>3. Create a materialized gold view with business metrics</p>
 <p>4. Create the pipeline in Jobs &amp; Pipelines → Create → ETL pipeline</p>
 <p>5. Run in Development mode and fix any issues</p>
+<div class="hint">Start from Example 2 and change one thing at a time. It already has three expectations on silver, and its gold function uses <code>dlt.read()</code> with a <code>groupBy</code>, which makes a materialized view. When you create the pipeline, set its catalog to <code>lakehouse_project</code>. If the first update fails, read the error on the failed table in the pipeline graph. A wrong column name is the usual cause.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>import dlt
+from pyspark.sql.functions import col, current_timestamp, to_date, sum, count
+
+@dlt.table(name="raw_orders", comment="Raw orders from CSV landing zone")
+def raw_orders():
+    return (spark.readStream.format("cloudFiles")
+        .option("cloudFiles.format", "csv")
+        .option("header", "true")
+        .option("cloudFiles.inferColumnTypes", "true")
+        .load("/Volumes/lakehouse_project/bronze/landing_zone/orders*.csv"))
+
+@dlt.table(name="clean_orders", comment="Validated and typed orders")
+@dlt.expect_or_drop("valid_order_id", "order_id IS NOT NULL")
+@dlt.expect_or_drop("valid_amount", "amount &gt; 0")
+@dlt.expect("valid_date", "order_date IS NOT NULL")
+def clean_orders():
+    return (dlt.read_stream("raw_orders")
+        .withColumn("order_date", to_date(col("order_date")))
+        .withColumn("amount", col("amount").cast("decimal(12,2)"))
+        .withColumn("ingested_at", current_timestamp())
+        .dropDuplicates(["order_id"]))
+
+@dlt.table(name="daily_revenue", comment="Daily revenue by region")
+def daily_revenue():
+    return (dlt.read("clean_orders")
+        .groupBy("order_date", "region")
+        .agg(sum("amount").alias("total_revenue"),
+             count("order_id").alias("order_count")))</pre></div><p><strong>Why:</strong> this is Example 2, and it meets every point of the step. Bronze loads the files untouched. Silver carries the three expectations: two drop bad rows and one only counts them. Gold reads all of silver and groups it, so it is a materialized view holding the business metrics. The pipeline graph should show <code>raw_orders</code>, then <code>clean_orders</code>, then <code>daily_revenue</code>.</p></div>
 </div>
 <div class="card"><div class="card-title">Step 3: Schedule and Monitor</div>
 <p>1. Switch pipeline to Production mode with triggered schedule</p>
@@ -299,6 +343,7 @@ ORDER BY order_date DESC, region;</pre></div><p class="mt-8"><strong>Try next:</
 <p>3. Build a SQL Dashboard querying the gold tables</p>
 <p>4. Add 3 visualizations: trend line, bar chart, KPI counter</p>
 <p>5. Document the full architecture in a README notebook</p>
+<div class="hint">In the job, add one task of type Pipeline and pick your pipeline. For a daily run at 06:00 UTC the Quartz cron is <code>0 0 6 * * ?</code>. Add your email under the failure notifications. For the dashboard, start from the query in Example 3: the trend line uses <code>order_date</code> and <code>total_revenue</code>, the bar chart uses <code>region</code>, and the KPI counter shows one summed number.</div>
 </div>
 <details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card"><div class="card-title">Step 4: Governance and Testing</div>
 <p>1. Apply GRANT permissions for a "readers" group on gold schema</p>
@@ -307,7 +352,7 @@ ORDER BY order_date DESC, region;</pre></div><p class="mt-8"><strong>Try next:</
 <p>4. Simulate a data quality failure and verify expectations catch it</p>
 <p>5. Run OPTIMIZE and VACUUM on the silver table</p>
 </div></details></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Stretch Goal 1: Add a Second Source</div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><div class="card-title">Stretch Goal 1: Add a Second Source</div>
 <p>Extend the pipeline to ingest a second data source (e.g., customer profiles). Join it with orders in the silver layer to create an enriched dataset. Add the enriched table to the gold layer with customer-level metrics.</p>
 </div><div class="card"><div class="card-title">Stretch Goal 2: Implement CDC</div>
 <p>Use APPLY CHANGES INTO to handle updates and deletes from the source. Test with a file that contains INSERT, UPDATE, and DELETE operations. Verify that the silver table reflects the latest state correctly.</p>
@@ -326,7 +371,7 @@ ORDER BY order_date DESC, region;</pre></div><p class="mt-8"><strong>Try next:</
 <div class="quiz-result" id="quizResult"></div>
 </div>
 <div class="tab-pane" id="answers"><div class="section-heading"><span class="icon">✅</span>Answers</div>
-<div class="answer-item"><div class="answer-q">Q1: Which Databricks feature auto-discovers new files for ingestion?</div><div class="answer-correct">✅ B) Auto Loader (cloudFiles)</div><div class="answer-explain">Auto Loader uses the &lt;code&gt;cloudFiles&lt;/code&gt; source format to monitor a cloud storage path and process each new file exactly once, making it the correct answer. COPY INTO can also load files but requires you to call it manually each time — it does not continuously watch for new arrivals the way Auto Loader does.</div></div>
+<div class="answer-item"><div class="answer-q">Q1: Which Databricks feature auto-discovers new files for ingestion?</div><div class="answer-correct">✅ B) Auto Loader (cloudFiles)</div><div class="answer-explain">Auto Loader uses the <code>cloudFiles</code> source format to monitor a cloud storage path and process each new file exactly once, making it the correct answer. COPY INTO can also load files but requires you to call it manually each time — it does not continuously watch for new arrivals the way Auto Loader does.</div></div>
 <div class="answer-item"><div class="answer-q">Q2: Where should data quality expectations be enforced?</div><div class="answer-correct">✅ B) Silver layer transformations</div><div class="answer-explain">The silver layer is the right place for expectations because it sits between raw ingestion and business aggregation, so bad rows are caught before they corrupt downstream metrics. Enforcing rules only in the gold layer is too late — dirty data would already be mixed into aggregates.</div></div>
 <div class="answer-item"><div class="answer-q">Q3: How do you make gold tables accessible to analysts?</div><div class="answer-correct">✅ B) GRANT SELECT in Unity Catalog</div><div class="answer-explain">GRANT SELECT in Unity Catalog is the governed, auditable way to give analysts read access to gold tables. Sharing notebooks or copying data bypasses access controls entirely and creates ungoverned copies that are hard to revoke.</div></div>
 <div class="answer-item"><div class="answer-q">Q4: What schedules a pipeline to run daily?</div><div class="answer-correct">✅ A) Cron trigger in a Lakeflow Job</div><div class="answer-explain">A cron trigger inside a Lakeflow Job is the correct mechanism for scheduling a pipeline to run on a time-based cadence such as daily at 06:00 UTC. A cluster policy controls compute configuration, not execution timing.</div></div>
@@ -335,11 +380,11 @@ ORDER BY order_date DESC, region;</pre></div><p class="mt-8"><strong>Try next:</
 <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the purpose of each layer in the medallion architecture?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Bronze</strong> stores raw, unmodified source data so you always have a recovery point. <strong>Silver</strong> applies cleaning, type casting, deduplication, and data quality expectations. <strong>Gold</strong> contains pre-computed business aggregates — such as daily revenue by region — that are optimised for analyst queries.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How does Auto Loader guarantee that each file is processed exactly once, and what happens if the pipeline restarts mid-run?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Auto Loader writes a <strong>checkpoint</strong> to a cloud storage path after each micro-batch. The checkpoint records which files have already been ingested. If the pipeline restarts, it reads the checkpoint and resumes from where it stopped, skipping already-processed files. This makes ingestion <strong>idempotent</strong> — rerunning the pipeline does not create duplicate rows.</p></div></div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A silver expectation using &lt;code&gt;@dlt.expect_or_drop&lt;/code&gt; is silently removing 15% of rows in production. How would you investigate and fix this without losing the dropped data?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>First, check the <strong>pipeline event log</strong> and the pipeline monitoring UI — they record how many rows each expectation dropped and which rule triggered. To preserve dropped rows, replace <code>@dlt.expect_or_drop</code> with a <strong>quarantine pattern</strong>: use <code>@dlt.expect</code> to flag bad rows with a boolean column, then split the stream into a clean silver table and a separate <code>silver_quarantine</code> table using a <code>WHERE</code> filter. This way no data is lost and you can investigate root causes — for example a source system sending <code>amount = 0</code> for cancelled orders — before deciding whether to fix upstream or adjust the rule.</p></div></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A silver expectation using <code>@dlt.expect_or_drop</code> is silently removing 15% of rows in production. How would you investigate and fix this without losing the dropped data?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>First, check the <strong>pipeline event log</strong> and the pipeline monitoring UI — they record how many rows each expectation dropped and which rule triggered. To preserve dropped rows, replace <code>@dlt.expect_or_drop</code> with a <strong>quarantine pattern</strong>: use <code>@dlt.expect</code> to flag bad rows with a boolean column, then split the stream into a clean silver table and a separate <code>silver_quarantine</code> table using a <code>WHERE</code> filter. This way no data is lost and you can investigate root causes — for example a source system sending <code>amount = 0</code> for cancelled orders — before deciding whether to fix upstream or adjust the rule.</p></div></div></div>
 <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
-<div class="card mb-12"><div class="card-title">🚫 Common Mistake 1</div><p>Avoid this frequent error when working with this concept.</p></div>
-<div class="card mb-12"><div class="card-title">🚫 Common Mistake 2</div><p>Another pitfall to watch out for.</p></div>
-<div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>A third common error and how to avoid it.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Running Auto Loader without a checkpoint</div><p>The checkpoint is where Auto Loader records which files it has finished. Without one it forgets after a restart, reads old files again and fills bronze with duplicate rows. Set the checkpoint, and a <code>schemaLocation</code> if you use schema inference.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Granting access at the catalog level</div><p>A grant on the catalog opens every schema inside it, including bronze and silver. Analysts only need the finished numbers. Grant <code>SELECT</code> on the gold schema or on single gold tables.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Stopping once the pipeline runs by hand</div><p>A pipeline that needs someone to click a button is not finished. Wrap it in a Lakeflow Job with a daily cron trigger, a retry policy and a failure alert, so it runs every morning and somebody hears about it when it breaks.</p></div>
 </div>
 <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
 <li class="obj-item">A complete Lakehouse project integrates: Unity Catalog namespace, SDP pipelines, Jobs scheduling, and SQL dashboards</li>
@@ -399,8 +444,8 @@ ORDER BY order_date DESC, region;</pre></div><p class="mt-8"><strong>Try next:</
 <script>
 window.FLASHCARD_DATA = [{"q": "Complete Lakehouse stack on Databricks?", "a": "Auto Loader + SDP Pipeline + Delta Lake + Unity Catalog + Lakeflow Jobs + SQL Dashboards"}, {"q": "How to ingest streaming files?", "a": "Auto Loader (cloudFiles) in a streaming table — auto-discovers new files"}, {"q": "How to enforce quality?", "a": "Expectations in SDP: CONSTRAINT name EXPECT (condition) ON VIOLATION action"}, {"q": "How to govern data?", "a": "Unity Catalog: catalog.schema.table + GRANT/REVOKE permissions"}, {"q": "How to schedule pipelines?", "a": "Wrap in a Lakeflow Job with cron schedule or file-arrival trigger"}, {"q": "How to serve data to BI?", "a": "SQL Warehouse + SQL Editor/Dashboards querying Unity Catalog tables"}, {"q": "Bronze table characteristics?", "a": "Raw, append-only, schema-on-read, includes ingestion metadata (_ingest_time, _file_name)"}, {"q": "Gold table characteristics?", "a": "Aggregated, business-ready, optimized (ZORDER/Liquid Clustering), documented with comments/tags"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/sqlrunner.js?v=3"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-13';</script>
 </body>

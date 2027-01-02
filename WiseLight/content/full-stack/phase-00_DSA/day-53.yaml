@@ -1,0 +1,273 @@
+day: 53
+title: All Pairs, A* and Spanning Trees
+subtitle: Distances between every pair, a guided search, and the cheapest way to connect everything.
+module: "Module 0.8 — Graphs"
+hook: "A town wants every house on the water network using the least pipe. That is not a shortest path problem, though it looks like one."
+bigidea: "Choose by the question: one route, all routes, a guided route, or one cheap network joining everyone."
+recap: "Yesterday: you used Dijkstra, 0-1 BFS and Bellman-Ford."
+before:
+  - text: "You can run Dijkstra (Day 52)"
+    href: "day-52.html"
+  - text: "You can use Disjoint Set Union (Day 46)"
+    href: "day-46.html"
+objectives:
+  - {icon: "🌐", title: "Compute all pair distances with Floyd-Warshall", why: "Three short loops."}
+  - {icon: "🎯", title: "Understand A* and heuristics", why: "Maps and games search towards a goal."}
+  - {icon: "🌲", title: "Define a minimum spanning tree", why: "It is the cheapest connecting network."}
+  - {icon: "🔗", title: "Build one with Kruskal and with Prim", why: "Two greedy methods for the same result."}
+sections:
+  - heading: "🌐 Floyd-Warshall"
+    body: |
+      A travel agent asks, for each possible stopover city in turn, whether going through it shortens any trip.
+
+      Start with a table of direct distances. For every middle vertex `k`, for every pair `i`, `j`:
+
+      ```javascript
+      d[i][j] = Math.min(d[i][j], d[i][k] + d[k][j]);
+      ```
+
+      The `k` loop **must be outermost**. It costs `O(V³)` time and `O(V²)` memory, suits a few hundred vertices, allows negative edges, and shows a negative cycle as a negative value on the diagonal.
+  - heading: "🎯 A* search"
+    body: |
+      Looking for the station, you prefer streets that head towards it.
+
+      **A\*** is Dijkstra ordered by `g + h`, where g is the cost so far and h is a **heuristic**, an estimate of the cost still to go.
+
+      If h **never overestimates**, the answer is still optimal. On a grid with four moves of cost 1, the **Manhattan distance** `|dr| + |dc|` is such an estimate. With h = 0, A* is exactly Dijkstra.
+
+      TIP: Heading towards the station shows the guidance. Where it stops working: your sense of direction can mislead you into a wall, and the search then has to go round, though it still finds the best route.
+  - heading: "🌲 Spanning trees"
+    body: |
+      Connecting villages with cables, you never need a loop: one cable of the loop could be removed.
+
+      A **spanning tree** joins all V vertices with `V - 1` edges. The **minimum spanning tree** (MST) has the smallest total weight. It applies to connected, undirected, weighted graphs.
+
+      An MST does **not** give shortest paths between particular pairs.
+
+      The cheapest edge crossing between two parts of the graph is always safe to take. Both methods below use this.
+  - heading: "🔗 Kruskal and Prim"
+    body: |
+      One method buys the cheapest useful cable anywhere. The other grows one network outwards.
+
+      | | Kruskal | Prim |
+      | Idea | Sort all edges, add each that joins two groups | From a start, add the cheapest edge leaving the tree |
+      | Tool | Disjoint Set Union | Min heap |
+      | Time | `O(E log E)` | `O(E log V)` |
+      | Good for | Sparse edge lists | Dense or implicit graphs |
+
+      For **connecting points** on a plane, every pair is an edge, so a simple array version of Prim in `O(V²)` works well.
+    deeper:
+      label: "Go deeper: why the greedy choice is safe (optional)"
+      body: |
+        Take any cut splitting the vertices in two. Suppose an MST does not use the cheapest crossing edge. Adding it creates a cycle that must cross the cut again by a costlier edge, and swapping them does not increase the total. This exchange argument returns on Day 56.
+terms:
+  - [All pairs, "Distances between every two vertices."]
+  - [Heuristic, "An estimate used to guide a search."]
+  - [Admissible, "Never overestimating the true cost."]
+  - [Manhattan distance, "Row difference plus column difference."]
+  - [Spanning tree, "A tree touching every vertex."]
+  - [MST, "A spanning tree of least total weight."]
+  - [Cut, "A split of the vertices into two sides."]
+diagram:
+  title: "Kruskal's steps"
+  desc: "Sort edges and take those that join separate groups."
+  caption: "It stops after V − 1 edges."
+  nodes:
+    - {label: "Sort", sub: "by weight", kind: src}
+    - {label: "Next edge", sub: "cheapest", kind: proc}
+    - {label: "Same group?", sub: "skip", kind: bad}
+    - {label: "Add", sub: "union", kind: out}
+check:
+  q: "Does the path between two vertices inside a minimum spanning tree have to be their shortest path?"
+  a: "No. The tree minimises the total weight of all edges, not the distance between any particular pair."
+examples:
+  - title: "Floyd-Warshall"
+    why: "Every pair at once."
+    steps:
+      - "Infinity marks no direct edge."
+      - "The middle vertex loop is outside."
+    code: |
+      const INF = Infinity;
+      const d = [[0, 3, INF, 7], [8, 0, 2, INF], [5, INF, 0, 1], [2, INF, INF, 0]];
+      for (let k = 0; k < 4; k++) {
+        for (let i = 0; i < 4; i++) {
+          for (let j = 0; j < 4; j++) d[i][j] = Math.min(d[i][j], d[i][k] + d[k][j]);
+        }
+      }
+      for (const row of d) console.log(row.join(" "));
+  - title: "A* compared with Dijkstra on a grid"
+    why: "It shows fewer cells explored."
+    steps:
+      - "A sorted array stands in for a heap."
+      - "The same code with h = 0 is Dijkstra."
+    code: |
+      function search(grid, useHeuristic) {
+        const rows = grid.length, cols = grid[0].length, goal = [rows - 1, cols - 1];
+        const h = (r, c) => useHeuristic ? Math.abs(goal[0] - r) + Math.abs(goal[1] - c) : 0;
+        const best = { "0,0": 0 }, open = [[h(0, 0), 0, 0, 0]], done = new Set();
+        while (open.length) {
+          open.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+          const [, g, r, c] = open.shift();
+          if (done.has(r + "," + c)) continue;
+          done.add(r + "," + c);
+          if (r === goal[0] && c === goal[1]) return "length " + g + ", explored " + done.size;
+          for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nr = r + dr, nc = c + dc, key = nr + "," + nc;
+            if (grid[nr]?.[nc] !== "." || g + 1 >= (best[key] ?? Infinity)) continue;
+            best[key] = g + 1;
+            open.push([g + 1 + h(nr, nc), g + 1, nr, nc]);
+          }
+        }
+        return "no path";
+      }
+
+      const grid = [".....", ".....", ".....", ".....", "....."];
+      console.log(search(grid, false));
+      console.log(search(grid, true));
+  - title: "Kruskal and Prim"
+    why: "Both reach the same total."
+    steps:
+      - "Kruskal unions ends of accepted edges."
+      - "Prim tracks the cheapest way to each outside vertex."
+    code: |
+      const n = 4;
+      const edges = [[0, 1, 10], [0, 2, 6], [0, 3, 5], [1, 3, 15], [2, 3, 4]];
+
+      function kruskal() {
+        const p = Array.from({ length: n }, (_, i) => i);
+        const find = x => p[x] === x ? x : (p[x] = find(p[x]));
+        let total = 0;
+        const used = [];
+        for (const [a, b, w] of edges.slice().sort((x, y) => x[2] - y[2])) {
+          if (find(a) === find(b)) continue;
+          p[find(a)] = find(b);
+          total += w;
+          used.push(a + "-" + b);
+        }
+        return used.join(" ") + " total " + total;
+      }
+
+      function prim(count, weight) {
+        const cost = new Array(count).fill(Infinity), inTree = new Set();
+        cost[0] = 0;
+        let total = 0;
+        while (inTree.size < count) {
+          let u = -1;
+          for (let v = 0; v < count; v++) if (!inTree.has(v) && (u < 0 || cost[v] < cost[u])) u = v;
+          inTree.add(u);
+          total += cost[u];
+          for (let v = 0; v < count; v++) if (!inTree.has(v)) cost[v] = Math.min(cost[v], weight(u, v));
+        }
+        return total;
+      }
+
+      const matrixWeight = (u, v) => Math.min(Infinity, ...edges.filter(([a, b]) => (a === u && b === v) || (a === v && b === u)).map(e => e[2]));
+      console.log(kruskal());
+      console.log(prim(n, matrixWeight));
+      const pts = [[0, 0], [2, 2], [3, 10], [5, 2], [7, 0]];
+      console.log(prim(pts.length, (u, v) => Math.abs(pts[u][0] - pts[v][0]) + Math.abs(pts[u][1] - pts[v][1])));
+tryit:
+  title: "Watch Kruskal choose"
+  intro: "It prints each edge as taken or skipped."
+  code: |
+    const edges = [["A", "B", 4], ["B", "C", 2], ["A", "C", 3], ["C", "D", 5]];
+    const parent = { A: "A", B: "B", C: "C", D: "D" };
+    const find = x => parent[x] === x ? x : find(parent[x]);
+    let total = 0;
+    for (const [a, b, w] of edges.sort((x, y) => x[2] - y[2])) {
+      if (find(a) === find(b)) { console.log("skip " + a + b + " " + w); continue; }
+      parent[find(a)] = find(b);
+      total += w;
+      console.log("take " + a + b + " " + w);
+    }
+    console.log("total " + total);
+  next:
+    - do: "Make A to B cost 1. It is taken first and A to C is skipped."
+      replace: [["[\"A\", \"B\", 4]", "[\"A\", \"B\", 1]"]]
+      expect: "skip AC 3"
+    - do: "Make C to D cost 50. It must still be taken, because D has no other edge."
+      replace: [["[\"C\", \"D\", 5]", "[\"C\", \"D\", 50]"]]
+      expect: "take CD 50"
+    - do: "Add the edge `[\"B\", \"D\", 1]`. The total becomes 6."
+      replace: [["[\"C\", \"D\", 5]]", "[\"C\", \"D\", 5], [\"B\", \"D\", 1]]"]]
+      expect: "total 6"
+practice:
+  - title: "Through which city?"
+    task: |
+      With distances A→B 5, B→C 3 and A→C 10, use one Floyd-Warshall pass through B to update A→C.
+    hint: "Compare the direct value with the sum."
+    solution: |
+      const d = { AB: 5, BC: 3, AC: 10 };
+      d.AC = Math.min(d.AC, d.AB + d.BC);
+      console.log(d.AC);
+    why: "Going through B costs 8, which is better than 10."
+  - title: "Manhattan estimates"
+    task: |
+      Print the Manhattan distance from (0,0), (2,1) and (3,3) to the goal (3,3).
+    hint: "Add the absolute row and column differences."
+    solution: |
+      const h = (r, c) => Math.abs(3 - r) + Math.abs(3 - c);
+      console.log(h(0, 0), h(2, 1), h(3, 3));
+    why: "The estimate at the goal is 0, and it never exceeds the real number of steps."
+  - title: "Maximum spanning tree"
+    task: |
+      Change Kruskal to find the spanning tree with the largest total.
+    hint: "Sort the other way."
+assignments:
+  - {tier: 1, title: "Walls for A*", task: "Add walls to the grid in Example 2 and compare the explored counts."}
+  - {tier: 2, title: "Build V2, step 4", task: "Add A* with the Manhattan heuristic to your visualizer and compare explored cells with Dijkstra."}
+quiz:
+  - q: "Which loop is outermost in Floyd-Warshall?"
+    options: ["i", "j", "k, the middle vertex", "Any"]
+    answer: 2
+    explain: "Each stage allows one more middle vertex."
+  - q: "Time of Floyd-Warshall?"
+    options: ["O(V²)", "O(V³)", "O(E log V)", "O(V + E)"]
+    answer: 1
+    explain: "Three loops over the vertices."
+  - q: "A* with heuristic 0 is the same as?"
+    options: ["BFS always", "Dijkstra", "DFS", "Prim"]
+    answer: 1
+    explain: "Only the cost so far orders the queue."
+  - q: "How many edges in a spanning tree of 10 vertices?"
+    options: ["10", "9", "45", "11"]
+    answer: 1
+    explain: "V − 1."
+  - q: "Which structure does Kruskal use to avoid cycles?"
+    options: ["Stack", "Disjoint Set Union", "Trie", "Deque"]
+    answer: 1
+    explain: "An edge within one group would close a loop."
+  - q: "For an optimal answer, an A* heuristic must..."
+    options: ["Be large", "Never overestimate", "Be random", "Equal the true cost"]
+    answer: 1
+    explain: "Otherwise a better route may be ignored."
+interview:
+  - {level: Intermediate, q: "Kruskal or Prim?", a: "Kruskal for a sparse list of edges. Prim for dense graphs or when edges are computed on demand."}
+  - {level: Intermediate, q: "What makes A* faster than Dijkstra?", a: "The heuristic steers it towards the goal, so fewer vertices are settled while the result stays optimal."}
+  - {level: Intermediate, q: "When would you use Floyd-Warshall?", a: "For all pairs distances on a small graph, including negative edges without negative cycles."}
+mistakes:
+  - ["k loop inside", "Results are incomplete."]
+  - ["Overestimating heuristic", "The path may not be shortest."]
+  - ["Using MST for routing", "It does not minimise individual distances."]
+  - ["MST on a disconnected graph", "Only a forest is possible."]
+summary:
+  - "Floyd-Warshall: all pairs in O(V³)."
+  - "A* is Dijkstra plus an estimate."
+  - "An MST connects all vertices most cheaply."
+  - "Kruskal sorts edges, Prim grows a tree."
+cheatsheet:
+  - ["FW", "`d[i][k] + d[k][j]`", "k outer"]
+  - ["A* key", "`g + h`", "Priority"]
+  - ["Manhattan", "`|dr| + |dc|`", "Grid"]
+  - ["Kruskal", "Sort + DSU", "`O(E log E)`"]
+  - ["Prim", "Cheapest leaving edge", "Heap"]
+  - ["Edges", "`V - 1`", "Tree"]
+flashcards:
+  - ["Negative cycle sign in FW?", "A negative diagonal entry."]
+  - ["What is g in A*?", "Cost from the start."]
+  - ["What is h?", "Estimated cost to the goal."]
+  - ["MST needs which graph?", "Connected, undirected, weighted."]
+  - ["Is the MST unique with distinct weights?", "Yes."]
+  - ["Prim starts where?", "Any vertex."]
+  - ["Kruskal skips an edge when?", "Its ends are already joined."]
+  - ["Memory of FW?", "O(V²)."]

@@ -4,9 +4,11 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-<title>Day 1 — Lakehouse Architecture | Phase 9 | Cloud Data Engineer</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<title>Day 1 — Lakehouse Architecture | Phase 13 | Cloud Data Engineer</title>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-01.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -47,7 +49,13 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
 <!-- OBJECTIVES -->
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 5 min</span></div><p class="wl-hook-text">Your data lake holds petabytes of order events, but pipelines keep reading half-written files and no one trusts the numbers. This lesson explains why that happens and how the lakehouse architecture fixes it without forcing you into an expensive proprietary warehouse.</p><p class="wl-bigidea"><strong>Big idea:</strong> The lakehouse adds a transaction log on top of cheap open files, giving you warehouse reliability at data-lake cost.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 5 min</span></div><p class="wl-hook-text">Your data lake holds petabytes of order events, but pipelines keep reading half-written files and no one trusts the numbers. This lesson explains why that happens and how the lakehouse architecture fixes it without forcing you into an expensive proprietary warehouse.</p><p class="wl-bigidea"><strong>Big idea:</strong> The lakehouse adds a transaction log on top of cheap open files, giving you warehouse reliability at data-lake cost.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div>
+<div class="wl-before"><div class="wl-before-title">Before you start</div><ul>
+<li><strong>This phase builds on Data Warehousing, Apache Spark and PySpark.</strong> You should have finished those three phases.</li>
+<li><strong>What a data warehouse is.</strong> You have compared a warehouse, a data lake and a lakehouse at a high level (<a href="../phase-08_Data_Warehousing/day-01.html">Data Warehousing, Day 1</a>).</li>
+<li><strong>What a Parquet file is.</strong> You have written and read one (<a href="../phase-06_Python_Libraries/day-07.html">Python Libraries, Day 7</a>).</li>
+<li><strong>PySpark reads and writes.</strong> You have saved a DataFrame as Parquet and as a Delta table (<a href="../phase-12_PySpark/day-09.html">PySpark, Day 9</a>).</li>
+</ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Articulate the limits of lakes and warehouses</strong>Knowing the specific failure modes helps you explain to stakeholders why a migration is worth the effort.</div></div>
@@ -57,14 +65,20 @@
 </div></div>
 <!-- THEORY -->
 <div class="tab-pane" id="theory">
+<div class="wl-later"><strong>You will meet these later.</strong> A few names appear today that you have not used yet. <strong>Object storage</strong> is cheap cloud file storage; Amazon S3, Azure ADLS and Google GCS are the three big ones, and each cloud has its own phase later. <strong>Databricks</strong> is a company and a cloud platform built around Spark and Delta Lake; it is the next phase. <strong>Athena</strong>, <strong>Trino</strong> and <strong>DuckDB</strong> are SQL engines that can query files directly. <strong>AWS Glue</strong> and <strong>Unity Catalog</strong> are catalogs, which are services that keep the list of your tables. You only need these one-line descriptions today.</div>
 <div class="section-block">
 <div class="section-heading">💡 The Core Idea in Plain Words</div><p>Picture a huge shared storage room where anyone can drop boxes. It's cheap, but nobody checks what goes in or who rearranges things. Now picture a fancy vault with strict staff, where every item is tracked but you pay premium rent. A lakehouse tries to give you the best of both.</p><p>The idea is simple. You keep raw data as open Parquet files on cheap object storage. Then you add a lightweight transaction log on top that enforces the rules. As a data engineer, you care because this gives you trustworthy tables without being tied to one vendor.</p>
 <ul class="wl-points"><li><strong>Data lake</strong> is the storage room. Files are cheap to keep, but nothing stops two jobs from overwriting each other, and a reader can open a half-broken file.</li><li><strong>Data warehouse</strong> is the vault. It enforces rules and runs fast SQL, but it keeps your data in a proprietary format and charges premium prices to hold raw data.</li><li><strong>Lakehouse</strong> is the third path. You keep open formats and cheap storage, and a transaction log adds reliability without locking you in to one vendor.</li><li><strong>Transaction log</strong> is the logbook at the door. It writes down every change, settles disputes when several writers collide, and gives each reader a consistent snapshot every time.</li></ul>
+<div class="advanced" data-label="Go deeper: a second analogy, the shared Google Doc (optional)">
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of a shared Google Doc. The file sits on cheap cloud storage, which plays the lake. The revision history plays the transaction log: it records each change, lets you roll back, and stops silent overwrites. The analogy stops working at openness. Google Docs is proprietary, while a lakehouse uses open formats that any engine can read.</div></div>
+</div>
 </div>
 <div class="section-block">
 <div class="section-heading">💧 The Data Lake: Flexible but Fragile</div><p>Imagine dumping every receipt, photo and note into one giant garage, with no labels and no rules. That is roughly how the data lake started around 2010.</p><p>It stored raw, unstructured data cheaply on object storage and used schema-on-read. That means you wait until query time to decide what the structure is. It is flexible, but as you'll see, it is fragile.</p>
-<ul class="wl-points"><li><strong>No ACID transactions</strong> means two writers can trample each other's files at the same moment, and nothing detects the conflict.</li><li><strong>No schema enforcement</strong> means a sloppy ingestion job can quietly add wrong columns or change types. Every pipeline downstream then gets corrupted.</li><li><strong>No consistent reads</strong> means a reader can catch data mid-write, like opening a letter someone is still typing.</li><li><strong>No updates or deletes</strong> follows from immutable object storage. To fix one record, you rewrite the whole partition.</li><li><strong>Slow metadata operations</strong> show up when you have millions of small files in S3. Listing them all is painfully slow, and query planning suffers.</li><li><strong>Poor BI performance</strong> comes from table metadata being scattered around. Columnar scans end up slower than in a warehouse, even though raw throughput is good.</li></ul>
+<ul class="wl-points"><li><strong>No ACID transactions</strong> means two writers can trample each other's files at the same moment, and nothing detects the conflict.</li><li><strong>No schema enforcement</strong> means a sloppy ingestion job can quietly add wrong columns or change types. Every pipeline downstream then gets corrupted.</li><li><strong>No consistent reads</strong> means a reader can catch data mid-write, like opening a letter someone is still typing.</li><li><strong>No updates or deletes</strong> follows from immutable object storage. To fix one record, you rewrite the whole partition.</li></ul>
+<div class="advanced" data-label="Go deeper: two performance limits of a data lake (optional)">
+<ul class="wl-points"><li><strong>Slow metadata operations</strong> show up when you have millions of small files in S3. Listing them all is painfully slow, and query planning suffers.</li><li><strong>Poor BI performance</strong> comes from table metadata being scattered around. Columnar scans end up slower than in a warehouse, even though raw throughput is good.</li></ul>
+</div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>In many organisations, lakes turned into 'data swamps'. These were huge graveyards of data that nobody could find or trust, so nobody dared use it for real production decisions.</div></div>
 </div>
 <div class="section-block">
@@ -87,10 +101,10 @@
 <tr><td style="padding:8px;border:1px solid var(--border)">Time travel</td><td style="padding:8px;border:1px solid var(--border);text-align:center">⚠️ Vendor</td><td style="padding:8px;border:1px solid var(--border);text-align:center">❌</td><td style="padding:8px;border:1px solid var(--border);text-align:center">✅</td></tr>
 </tbody>
 </table></div>
-<div class="callout warn"><span class="callout-icon">⚠️</span><div>A lakehouse is not the answer to everything. For high-concurrency BI dashboards with sub-second SLAs, a dedicated warehouse often still performs better. In production, the two can happily live side by side.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>A lakehouse is not the answer to everything. For high-concurrency BI dashboards with sub-second SLAs, a dedicated warehouse often still performs better. Many production systems run a lakehouse for pipelines and ML, plus a warehouse layer for sub-second BI dashboards. The two complement each other, so you don't have to pick just one.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🔄 How a Lakehouse Write Works</div><p>When you save a document, you don't want a colleague to see it half-finished. Delta Lake has the same worry, so every write follows four ordered steps.</p><p>The order guarantees readers always see a complete, consistent snapshot. The code block below shows the same flow in compact form.</p><ol class="wl-steps"><li>New data is written as Parquet files into object storage. Readers cannot see them yet.</li><li>Delta checks the new columns and types against the registered schema. If they don't match, it raises an error and commits nothing.</li><li>Delta adds a new numbered JSON file to the log, listing which files were added or removed.</li><li>Queries that start after the commit read the new version. Queries already running keep reading the old snapshot.</li></ol>
+<div class="section-heading">🔄 How a Lakehouse Write Works</div><p>When you save a document, you don't want a colleague to see it half-finished. Delta Lake has the same worry, so every write follows four ordered steps.</p><p>The order guarantees readers always see a complete, consistent snapshot. The code block below shows the same flow in compact form.</p><ol class="wl-steps"><li><strong>Parquet files first.</strong> New data is written as Parquet files into object storage. Readers cannot see them until the commit finishes.</li><li><strong>Schema validation.</strong> Delta checks the new column names and types against the registered schema. If they don't match, it raises an error and commits nothing.</li><li><strong>JSON commit entry.</strong> Delta adds a new numbered JSON file to the log folder <code>_delta_log/</code>. It records exactly which files were added or removed.</li><li><strong>Snapshot isolation.</strong> Queries that start after the commit read the new version. Queries already running keep reading the old snapshot.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">text · syntax</span><button class="code-copy">📋 Copy</button></div><pre>Step 1: Write Parquet files
   → new data lands in object storage (s3://bucket/table/)
   → files are NOT yet visible to readers
@@ -106,14 +120,12 @@ Step 3: Append JSON commit entry
 Step 4: Readers see new version
   → queries started after commit read the new log entry
   → queries already in flight continue reading the previous snapshot</pre></div>
-<ul class="wl-points"><li><strong>Parquet files first</strong> means the data lands in storage but stays hidden from readers until the commit finishes.</li><li><strong>Schema validation</strong> means Delta compares column names and types with the registered schema before it lets a commit through.</li><li><strong>JSON commit entry</strong> is a new numbered file in <code>_delta_log/</code>. It records exactly which files were added or removed.</li><li><strong>Snapshot isolation</strong> means readers already mid-query carry on with the previous snapshot. Only new queries see the new version.</li><li><strong>Optimistic concurrency control</strong> means writers never lock the table. A conflict is only detected at commit time, and only if they touched the same files.</li></ul>
-<div class="callout info"><span class="callout-icon">ℹ️</span><div>Optimistic concurrency lets two writers work at the same time without waiting on each other. Delta raises a conflict error at commit time only when both writers changed the same files.</div></div>
+<div class="callout info"><span class="callout-icon">ℹ️</span><div><strong>Optimistic concurrency control</strong> means writers never lock the table, so two writers can work at the same time without waiting on each other. Delta raises a conflict error at commit time only when both writers changed the same files.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">🌐 When to Use Each — and Major Platforms</div><p>Choosing an architecture is like choosing a vehicle. A bike, a bus and a truck all work, but each fits a different trip.</p><p>Look at four things: how stable your schema is, how fast queries must be, how many people query at once, and whether lock-in is acceptable. The table below then maps the major platforms to their formats.</p>
 <ul class="wl-points"><li><strong>Use a data lake</strong> when you don't know the schema yet, the data is unstructured and the budget is very tight. It suits ad-hoc exploration with no production SLA.</li><li><strong>Use a data warehouse</strong> when the schema is fixed and hundreds of dashboard users need answers under 200 ms. You also need to be fine with lock-in.</li><li><strong>Use a lakehouse</strong> when you need upserts, or ML and BI on the same data. It also fits mixed structured and semi-structured data, or cases where cost and openness matter.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Platform</th><th>Transaction Format</th><th>Storage</th><th>Key Strength</th></tr><tr><td>Databricks Lakehouse</td><td><code>Delta Lake</code></td><td>ADLS / S3 / GCS + Unity Catalog</td><td>Popularised the term; deep Spark integration</td></tr><tr><td>Snowflake Iceberg Tables</td><td><code>Apache Iceberg</code></td><td>External object storage</td><td>Warehouse SQL over open-format files</td></tr><tr><td>BigQuery BigLake</td><td><code>BigLake</code></td><td>GCS</td><td>BigQuery SQL over open-format files in GCS</td></tr><tr><td>AWS Glue + Lake Formation</td><td><code>Apache Iceberg</code></td><td>S3</td><td>Managed AWS lakehouse stack</td></tr><tr><td>Apache Hudi on Spark</td><td><code>Hudi</code></td><td>S3 / HDFS</td><td>High-volume upserts; used at Uber and Amazon</td></tr></table></div>
-<div class="callout tip"><span class="callout-icon">💡</span><div>Many production systems run a lakehouse for pipelines and ML, plus a warehouse layer for sub-second BI dashboards. The two complement each other, so you don't have to pick just one.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">📖 Key terms</div>
@@ -317,6 +329,7 @@ customers.show()
 print("Delta read: always consistent, never sees partial writes")</code></pre></div>
 <div class="output-block"><strong>Output:</strong><br/>+---+-----+-------+<br/>| id| name|revenue|<br/>+---+-----+-------+<br/>|  1|Alice| 1200.0|<br/>|  2|  Bob|  850.0|<br/>|  3|Carol| 2100.0|<br/>+---+-----+-------+<br/>Delta read: always consistent, never sees partial writes</div>
 </div>
+<details class="wl-more"><summary>More examples (optional) · 2 more</summary>
 <div class="section-block">
 <div class="section-heading" style="font-size:.9rem">Example 3 — Architecture Decision: When to Use Each (Advanced)</div>
 <div class="wl-why"><p><strong>Why it matters:</strong> This example turns the architecture decision into executable logic, making the trade-offs concrete and testable. It matters because data engineers are regularly asked to justify architecture choices, and a clear decision framework prevents costly mistakes.</p><ol class="wl-steps"><li>A Python function accepts a dictionary of requirements such as ACID need, ML need, budget, and target query latency.</li><li>Three conditional branches map requirement combinations to Data Lake, Data Warehouse, or Lakehouse recommendations.</li><li>Test cases exercise each branch so you can see which inputs tip the decision in each direction.</li><li>The function is intentionally simple — real decisions involve more factors, but this captures the dominant signals.</li></ol></div><div class="code-block"><pre><code class="language-python"># Architecture decision framework as executable logic
@@ -375,7 +388,7 @@ platforms = {
         "notes": "Pay per second; auto-suspend saves money"
     },
     "Databricks Lakehouse (S3 + DBR)": {
-        "storage_tb_cost": 10 * 0.023,       # S3 at $0.023/GB/month = $23/TB
+        "storage_tb_cost": 10 * 23,          # S3 at $0.023/GB/month = $23/TB
         "compute_monthly": 500 * 0.5 * 0.15, # 500 queries * 0.5 DBU * $0.15/DBU (SQL serverless)
         "notes": "Storage: cheap S3; compute: pay per query"
     },
@@ -393,12 +406,14 @@ for name, costs in platforms.items():
     print(f"  Compute:  ${costs['compute_monthly']:&gt;8.2f}/month")
     print(f"  TOTAL:    ${total:&gt;8.2f}/month")
     print(f"  Note: {costs['notes']}")</code></pre></div>
-<div class="output-block"><strong>Output (approximate):</strong><br/>Redshift: ~$900/month | Snowflake: ~$680/month<br/>Databricks Lakehouse: ~$37/month | BigQuery: ~$2700/month<br/>(BigQuery cost collapses dramatically with good partitioning)</div>
+<div class="output-block"><strong>Output (approximate):</strong><br/>Redshift: ~$921/month | Snowflake: ~$2,822/month<br/>Databricks Lakehouse: ~$268/month | BigQuery: ~$450/month<br/>(The Databricks storage bill is the same S3 price as the others; its saving comes from paying for compute per query)</div>
 </div>
+</details>
 </div>
 <!-- PRACTICE -->
 <div class="tab-pane" id="practice">
 <div class="section-heading"><span class="icon">🏑</span>Practice Exercises</div>
+<p>These are thinking exercises, so you need no software today. Exercise 1 follows the "When to Use Each" section on the Learn tab. Example 3 in the code examples applies the same rules as code.</p>
 <div class="card"><div class="card-title">Exercise 1 — Architecture Classification</div>
 <p style="font-size:.88rem;color:var(--text-secondary)">For each scenario, decide: Data Lake, Data Warehouse, or Lakehouse?</p>
 <ol style="font-size:.88rem;color:var(--text-secondary);line-height:2">
@@ -407,6 +422,9 @@ for name, costs in platforms.items():
 <li>An e-commerce company ingests 100M order events/day, needs upserts (order status changes), ML feature store, and daily BI reports.</li>
 <li>A startup with 10 GB of structured CSV data, one analyst who only runs SQL, uses Postgres. What should they NOT do?</li>
 </ol>
+<div class="hint">For each scenario, check four things in this order: is the schema known, are updates or ACID needed, how fast must dashboards be, and how tight is the budget. Then match the answers to the three "Use a ..." bullets in the "When to Use Each" section.</div>
+<div class="solution"><ol style="font-size:.88rem;line-height:1.8"><li><strong>Data lake.</strong> The data is raw JSON with no fixed schema, the work is ad-hoc, the budget is tight and there are no dashboards. Nothing here needs ACID or updates.</li><li><strong>Data warehouse.</strong> The schema is fixed, dashboards must answer in under 200 ms, and the budget can pay for warehouse pricing.</li><li><strong>Lakehouse.</strong> Order status changes need upserts, and the same data must serve both ML and BI.</li><li><strong>They should not build a data lake or a lakehouse.</strong> 10 GB of structured data and one SQL analyst fit comfortably in the Postgres database they already have.</li></ol>
+<p><strong>Why:</strong> the choice follows the requirements, not fashion. Unknown schema and low budget point to a lake. Fixed schema and very fast dashboards point to a warehouse. Upserts, or ML and BI on the same data, point to a lakehouse. Small structured data needs none of them.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 2 — ACID Properties in Practice</div>
 <p style="font-size:.88rem;color:var(--text-secondary)">Map each ACID property to a real scenario:</p>
@@ -416,6 +434,9 @@ for name, costs in platforms.items():
 <li><strong>Isolation</strong>: Reader starts a query. Writer simultaneously commits new data. Should the reader see the new data mid-query?</li>
 <li><strong>Durability</strong>: Power cut after commit confirmation. Should the write survive?</li>
 </ol>
+<div class="hint">Reread the ACID entry in Key terms and the four steps in "How a Lakehouse Write Works". Each scenario maps to one step: files stay hidden until the commit, the schema check, snapshot isolation, and the commit file in <code>_delta_log/</code>.</div>
+<div class="solution"><ol style="font-size:.88rem;line-height:1.8"><li><strong>Atomicity.</strong> The table stays exactly as it was before the job. The 300 files exist in storage, but no commit lists them, so no reader ever sees them.</li><li><strong>Consistency.</strong> Delta raises a schema error and commits nothing.</li><li><strong>Isolation.</strong> No. The reader finishes on the snapshot it started with. Only queries that start after the commit see the new data.</li><li><strong>Durability.</strong> Yes. Once the commit file is written to the log in object storage, the write survives a crash or power cut.</li></ol>
+<p><strong>Why:</strong> all four answers come from one design choice. A change counts only when its commit file is added to the transaction log. Before that moment nothing has changed for readers, and after it the change is permanent.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 3 — Open Format Advantages</div>
 <p style="font-size:.88rem;color:var(--text-secondary)">Answer these questions in writing (or discuss with a study partner):</p>
@@ -424,11 +445,12 @@ for name, costs in platforms.items():
 <li>A competitor copies your data from S3 to their Redshift cluster without permission. Why does open format make this easier (for good and bad actors)?</li>
 <li>Your team wants to switch from Databricks to Snowflake Iceberg tables. What work is and is NOT required when your data is already in open Parquet + Delta format?</li>
 </ol>
+<div class="hint">Start from two facts in today's lesson. First, open formats such as Parquet can be read by any engine, including ML frameworks, without an export. Second, open format describes how files are stored, not who is allowed to read them; access control is a separate job. For question 3, think about what stays the same (the Parquet data files) and what differs between Delta and Iceberg (the transaction log and table metadata).</div>
 </div>
 </div>
 <!-- ASSIGNMENTS -->
 <div class="tab-pane" id="assignments">
-<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">🟢 Mini — Architecture Comparison Table</div>
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><div class="card-title">🟢 Mini — Architecture Comparison Table</div>
 <p style="font-size:.88rem;color:var(--text-secondary)">Create a 5-row comparison table (your own, without looking at the lesson) comparing Data Warehouse, Data Lake, and Lakehouse across: ACID support, schema strategy, storage format, ML support, and typical cost model. Write one sentence explaining each cell.</p>
 </div><div class="card"><div class="card-title">🟡 Medium — Company Architecture Audit</div>
 <p style="font-size:.88rem;color:var(--text-secondary)">Pick any real company (Netflix, Uber, Airbnb, LinkedIn) and research their public data infrastructure blog posts. Write a 200-word summary: What architecture do they use? Why did they choose it? What problems did they face before adopting it? Cite specific blog posts or conference talks where possible.</p>
@@ -480,6 +502,7 @@ for name, costs in platforms.items():
 </div>
 </div>
 <div class="tab-pane" id="interview">
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
 <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
 <div class="card"><div class="iq-badge">Basic</div><div class="card-title">What is a data lakehouse?</div><p style="font-size:.88rem;color:var(--text-secondary)">A lakehouse is a storage architecture that combines cheap object storage (like S3) with a transaction layer (Delta Lake, Iceberg, or Hudi) to add ACID transactions, schema enforcement, time travel, and fast SQL on top of open-format files. It aims to give you the reliability of a warehouse at the cost of a data lake.</p></div>
 <div class="card"><div class="iq-badge">Basic</div><div class="card-title">What are the main problems with a plain data lake?</div><p style="font-size:.88rem;color:var(--text-secondary)">No ACID transactions (concurrent writes can corrupt data), no schema enforcement (bad data can sneak in), no consistent reads (readers may see partial writes), no efficient update/delete (you must rewrite entire partitions), slow metadata operations on millions of small files, and poor BI query performance.</p></div>
@@ -587,8 +610,8 @@ window.FLASHCARD_DATA = [
   {q:'Name two lakehouse platforms in industry.', a:'Databricks Lakehouse Platform (Delta Lake), Snowflake Iceberg Tables, BigQuery Biglake, AWS Glue + Iceberg.'},
 ];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-09';</script>
 </body>

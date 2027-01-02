@@ -4,10 +4,12 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Phase 14 Day 7 — Mini Project: Build a Production Data Pipeline | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<title>Phase 16 Day 7 — Mini Project: Build a Production Data Pipeline | CDE</title>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
 <link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<script src="day-07.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -19,7 +21,7 @@
 <div class="page">
 <div class="meta-bar">
 <div class="meta-item">📅 <span>Day 7 of 7</span></div>
-<div class="meta-item">⏱️ <span>~3 hours</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
 <div class="meta-item">🎯 <span>Intermediate</span></div>
 <div class="meta-item">📝 <span>Project Day</span></div>
 </div>
@@ -41,7 +43,7 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 <button class="tab-btn" data-tab="resources">📚 Resources</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 7 min</span></div><p class="wl-hook-text">A data engineer must wire together API calls, transformations, database loads, and failure alerts into one reliable daily job — this lesson shows you how to do that in Airflow from start to finish.</p><p class="wl-bigidea"><strong>Big idea:</strong> Combine every Airflow concept into one production-ready pipeline.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 7 min</span></div><p class="wl-hook-text">A data engineer must wire together API calls, transformations, database loads, and failure alerts into one reliable daily job — this lesson shows you how to do that in Airflow from start to finish.</p><p class="wl-bigidea"><strong>Big idea:</strong> Combine every Airflow concept into one production-ready pipeline.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Operators and sensors.</strong> You can pick an operator for a step and make a sensor wait in <code>reschedule</code> mode (<a href="day-03.html">Day 3</a>).</li><li><strong>XComs and task order.</strong> You can pass a small value from one task to the next (<a href="day-04.html">Day 4</a>).</li><li><strong>Connections, Variables and hooks.</strong> You can reach a database through a <code>conn_id</code> (<a href="day-05.html">Day 5</a>).</li><li><strong>Tests, callbacks and idempotency.</strong> You can write a <code>DagBag</code> test, attach a failure callback and explain why a load must be safe to rerun (<a href="day-06.html">Day 6</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🏗️</span><div class="obj-text"><strong>Design a multi-task production Airflow DAG</strong>Knowing how to structure tasks in the right order prevents data from being loaded before it is ready.</div></div>
@@ -50,9 +52,10 @@
 <div class="obj-item"><span class="obj-icon">✅</span><div class="obj-text"><strong>Write pytest tests for DAG structure</strong>Automated tests catch missing SLAs or broken imports before the pipeline ever runs in production.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you learned to test a DAG, alert on failures and make tasks idempotent. Today you add nothing new. You put the six days together into one pipeline that could run in production.</p>
 <div class="section-block">
-<div class="section-heading">🗺️ Project Scenario and Pipeline Architecture</div><p>Picture a bakery that opens at dawn. Someone checks the delivery truck has arrived, someone unloads it, someone prepares the ingredients, someone bakes, and someone tells the shop floor the bread is ready. Our project works the same way, only with weather data.</p><p>Every morning it fetches weather data, validates it, loads it into PostgreSQL, and sends Slack alerts. A data engineer cares because a clear, ordered design like this is what makes a pipeline easy to run, debug and trust.</p><ol class="wl-steps"><li><code>check_api</code> waits until the weather API actually answers, so nothing starts against a closed door.</li><li><code>extract</code> calls the API and hands the raw JSON response onward.</li><li><code>transform</code> reads that JSON, checks the fields, and cleans up the values.</li><li><code>load</code> writes the cleaned rows into the target PostgreSQL table.</li><li><code>notify</code> sends the Slack alerts for the pipeline.</li></ol>
-<ul class="wl-points"><li><strong>Schedule</strong>: the DAG wakes up at 06:00 UTC every day, like an alarm clock that never forgets.</li><li><strong>Five tasks, fixed order</strong>: <code>check_api</code>, <code>extract</code>, <code>transform</code>, <code>load</code>, then <code>notify</code>. Each one starts only after the one before it.</li><li><strong>The gatekeeper</strong>: <code>check_api</code> uses an <code>HttpSensor</code>, which keeps checking until the API is reachable and only then lets the run continue.</li><li><strong>The fetcher</strong>: <code>extract</code> makes a GET request through an <code>HttpHook</code> and pushes the raw response via XCom, Airflow's way of passing small results between tasks.</li><li><strong>The cleaner</strong>: <code>transform</code> is a function decorated with <code>@task</code>. It parses the JSON, validates the fields, and cleans the values.</li><li><strong>The shelf-stocker</strong>: <code>load</code> uses a <code>PostgresOperator</code> to insert the cleaned rows into the target table.</li></ul>
+<div class="section-heading">🗺️ Project Scenario and Pipeline Architecture</div><p>Picture a bakery that opens at dawn. Someone checks the delivery truck has arrived, someone unloads it, someone prepares the ingredients, someone bakes, and someone tells the shop floor the bread is ready. Our project works the same way, only with weather data.</p><p>Every morning it fetches weather data, validates it, loads it into PostgreSQL, and sends Slack alerts. A data engineer cares because a clear, ordered design like this is what makes a pipeline easy to run, debug and trust.</p><ol class="wl-steps"><li><code>check_api</code> is the gatekeeper. It uses an <code>HttpSensor</code>, which keeps checking until the weather API actually answers, so nothing starts against a closed door.</li><li><code>extract</code> is the fetcher. It makes a GET request through an <code>HttpHook</code> and pushes the raw JSON response via XCom, Airflow's way of passing small results between tasks.</li><li><code>transform</code> is the cleaner, a function decorated with <code>@task</code>. It parses that JSON, validates the fields, and cleans the values.</li><li><code>load</code> is the shelf-stocker. It uses a <code>PostgresOperator</code> to insert the cleaned rows into the target PostgreSQL table.</li><li><code>notify</code> sends the Slack alerts for the pipeline.</li></ol>
+<ul class="wl-points"><li><strong>Schedule</strong>: the DAG wakes up at 06:00 UTC every day, like an alarm clock that never forgets.</li><li><strong>Five tasks, fixed order</strong>: each one starts only after the one before it has succeeded.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Task</th><th>Operator / Tool</th><th>Job</th></tr><tr><td><code>check_api</code></td><td><code>HttpSensor</code></td><td>Wait until API responds</td></tr><tr><td><code>extract</code></td><td><code>HttpHook</code></td><td>GET raw JSON, push to XCom</td></tr><tr><td><code>transform</code></td><td><code>@task</code> function</td><td>Parse, validate, clean</td></tr><tr><td><code>load</code></td><td><code>PostgresOperator</code></td><td>Insert rows into PostgreSQL</td></tr><tr><td><code>notify</code></td><td>Slack callbacks</td><td>Post success or failure message</td></tr></table></div>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of a factory assembly line: each station does one job and passes the part forward. The picture stops working at one point. Airflow tasks can run on different machines, so they can't hand over a physical object. They pass a reference (XCom) instead.</div></div>
 </div>
@@ -154,7 +157,8 @@ def test_no_catchup():
 └──────────────────────────────────────────────────────────────────────┘
 </pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why must the load task use MERGE or INSERT ON CONFLICT instead of a plain INSERT?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Because Airflow retries failed tasks automatically. A plain INSERT would add duplicate rows on each retry, while MERGE or INSERT ON CONFLICT updates existing rows and only inserts new ones, keeping the result identical no matter how many times the task runs.</p></details></div></div>
 <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code</div>
-<h3 class="mt-16">Example 1 — Full Production Pipeline DAG</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows a complete, production-ready DAG that wires together a sensor, extract, transform, load, and notification tasks with retries, SLAs, and failure callbacks. It demonstrates how every concept from the phase fits into one file.</p><ol class="wl-steps"><li>A &lt;code&gt;failure_alert&lt;/code&gt; function is defined first; it receives the Airflow context dictionary and prints (or sends) an alert message — this is the &lt;code&gt;on_failure_callback&lt;/code&gt;.</li><li>&lt;code&gt;default_args&lt;/code&gt; sets &lt;code&gt;retries=3&lt;/code&gt;, &lt;code&gt;retry_delay&lt;/code&gt;, &lt;code&gt;on_failure_callback&lt;/code&gt;, and &lt;code&gt;sla&lt;/code&gt; once so every task in the DAG inherits these production settings automatically.</li><li>The DAG is declared with &lt;code&gt;catchup=False&lt;/code&gt; and &lt;code&gt;max_active_runs=1&lt;/code&gt; to prevent the scheduler from creating a backlog of historical runs or running two instances at the same time.</li><li>An &lt;code&gt;S3KeySensor&lt;/code&gt; in &lt;code&gt;reschedule&lt;/code&gt; mode gates the pipeline — it releases its worker slot while waiting, which is more efficient than holding it idle.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
+<div class="wl-later"><strong>You will meet this later.</strong> The code examples below build the same pipeline shape as the theory, but their source is a file in <strong>S3</strong>, not a weather API. S3 is Amazon's file storage service: files live in a "bucket" and each file has a "key", which works like a path. You learn it in the AWS phase. The stand-in box at the end uses an in-memory S3, so you need no AWS account.</div>
+<h3 class="mt-16">Example 1 — Full Production Pipeline DAG</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows a complete, production-ready DAG that wires together a sensor, extract, transform, load, and notification tasks with retries, SLAs, and failure callbacks. It demonstrates how every concept from the phase fits into one file.</p><ol class="wl-steps"><li>A <code>failure_alert</code> function is defined first; it receives the Airflow context dictionary and prints (or sends) an alert message — this is the <code>on_failure_callback</code>.</li><li><code>default_args</code> sets <code>retries=3</code>, <code>retry_delay</code>, <code>on_failure_callback</code>, and <code>sla</code> once so every task in the DAG inherits these production settings automatically.</li><li>The DAG is declared with <code>catchup=False</code> and <code>max_active_runs=1</code> to prevent the scheduler from creating a backlog of historical runs or running two instances at the same time.</li><li>An <code>S3KeySensor</code> in <code>reschedule</code> mode gates the pipeline — it releases its worker slot while waiting, which is more efficient than holding it idle.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
 <pre>from airflow import DAG
 from airflow.operators.python import PythonOperator
 from airflow.providers.amazon.aws.sensors.s3 import S3KeySensor
@@ -261,7 +265,7 @@ with DAG(
     # DEPENDENCIES
     wait_for_data &gt;&gt; extract_group &gt;&gt; transform_group &gt;&gt; load_group &gt;&gt; notify
 </pre></div>
-<h3 class="mt-16">Example 2 — pytest Tests for the Pipeline</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to use pytest and Airflow's DagBag to verify DAG structure automatically, catching missing SLAs, absent retries, or import errors before the code reaches production.</p><ol class="wl-steps"><li>A pytest fixture loads the DAG folder with &lt;code&gt;DagBag&lt;/code&gt; and returns the specific DAG by ID, making it available to every test function.</li><li>&lt;code&gt;test_dag_loads&lt;/code&gt; asserts the DAG is not &lt;code&gt;None&lt;/code&gt;, which fails immediately if there is a Python import error in the DAG file.</li><li>&lt;code&gt;test_has_sla&lt;/code&gt; and &lt;code&gt;test_has_retry&lt;/code&gt; loop over every task and assert the production requirements are set, so a developer cannot accidentally remove them.</li><li>&lt;code&gt;test_no_catchup&lt;/code&gt; confirms &lt;code&gt;catchup=False&lt;/code&gt;, preventing the scheduler from queuing hundreds of historical runs when the DAG is first deployed.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
+<h3 class="mt-16">Example 2 — pytest Tests for the Pipeline</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to use pytest and Airflow's DagBag to verify DAG structure automatically, catching missing SLAs, absent retries, or import errors before the code reaches production.</p><ol class="wl-steps"><li>A pytest fixture loads the DAG folder with <code>DagBag</code> and returns the specific DAG by ID, making it available to every test function.</li><li><code>test_dag_loads</code> asserts the DAG is not <code>None</code>, which fails immediately if there is a Python import error in the DAG file.</li><li><code>test_has_sla</code> and <code>test_has_retry</code> loop over every task and assert the production requirements are set, so a developer cannot accidentally remove them.</li><li><code>test_no_catchup</code> confirms <code>catchup=False</code>, preventing the scheduler from queuing hundreds of historical runs when the DAG is first deployed.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div>
 <pre># tests/test_production_pipeline.py
 import pytest
 from airflow.models import DagBag
@@ -377,7 +381,7 @@ count = cur.execute('SELECT COUNT(*) FROM weather_daily').fetchone()[0]
 rows = cur.execute('SELECT * FROM weather_daily').fetchall()
 print(f"\nFinal row count: {count} (expected 2 regardless of run count)")
 for row in rows:
-    print(f"  {row}")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change SIMULATE_RETRY to False and rerun to watch duplicate rows appear from plain INSERT.</li><li>Add a third city like Tokyo to the extract list and observe the row count increase.</li><li>Modify a temp_c value to None in extract and watch the transform assertion catch the error.</li></ul><h3 class="mt-16">SQL console version of this simulation</h3><p>The Python program above stores its state in an in-memory SQLite database. Here is the same database in the SQL console, so you can query it directly.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE weather_daily (
+    print(f"  {row}")</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Change SIMULATE_RETRY to False and rerun to watch duplicate rows appear from plain INSERT.</li><li>Add a third city like Tokyo to the extract list and observe the row count increase.</li><li>Modify a temp_c value to None in extract and watch the transform assertion catch the error.</li></ul><details class="wl-more"><summary>More examples (optional) · 1 more</summary><h3 class="mt-16">SQL console version of this simulation</h3><p>The Python program above stores its state in an in-memory SQLite database. Here is the same database in the SQL console, so you can query it directly.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE weather_daily (
         city TEXT,
         dt TEXT,
         temp_c REAL,
@@ -392,7 +396,7 @@ INSERT OR REPLACE INTO weather_daily VALUES
 
 SELECT COUNT(*) FROM weather_daily;
 
-SELECT * FROM weather_daily;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Click <strong>Tables</strong> to see the 1 table(s) the simulation created (<code>weather_daily</code>) and their row counts.</li><li>Add <code>SELECT COUNT(*) FROM weather_daily;</code> at the end and run: one result table per statement.</li><li>Change a query and run again: every run starts from the same freshly built database, so nothing you do here is permanent.</li></ul><h3 class="mt-16">Try it in your browser — The capstone DAG on the Airflow stand-in</h3><p>This box runs real Airflow 2 DAG code. The browser cannot install Airflow, so <code>import airflow</code> loads a small stand-in that implements the same classes (DAG, operators, sensors, hooks, XCom, TaskGroup, Variable, DagBag) and a <code>dag.test()</code> that runs each task once in dependency order. There is no scheduler or metadata database, sensors poke once instead of waiting, retries happen at once, and BashOperator only emulates <code>echo</code> and <code>exit</code>.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · dags/production_etl_pipeline.py</span><button class="code-copy">📋 Copy</button></div><pre>from airflow import DAG
+SELECT * FROM weather_daily;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Click <strong>Tables</strong> to see the 1 table(s) the simulation created (<code>weather_daily</code>) and their row counts.</li><li>Add <code>SELECT COUNT(*) FROM weather_daily;</code> at the end and run: one result table per statement.</li><li>Change a query and run again: every run starts from the same freshly built database, so nothing you do here is permanent.</li></ul></details><h3 class="mt-16">Try it in your browser — The capstone DAG on the Airflow stand-in</h3><p>This box runs real Airflow 2 DAG code. The browser cannot install Airflow, so <code>import airflow</code> loads a small stand-in that implements the same classes (DAG, operators, sensors, hooks, XCom, TaskGroup, Variable, DagBag) and a <code>dag.test()</code> that runs each task once in dependency order. There is no scheduler or metadata database, sensors poke once instead of waiting, retries happen at once, and BashOperator only emulates <code>echo</code> and <code>exit</code>.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · dags/production_etl_pipeline.py</span><button class="code-copy">📋 Copy</button></div><pre>from airflow import DAG
 from airflow.operators.python import PythonOperator
 from airflow.providers.amazon.aws.sensors.s3 import S3KeySensor
 from airflow.providers.amazon.aws.hooks.s3 import S3Hook
@@ -454,12 +458,37 @@ if __name__ == '__main__':
     dag.test()
 </pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>XCom ids inside a TaskGroup include the group: change <code>task_ids='transform.extract'</code> to <code>task_ids='extract'</code> in <code>validate</code> and run; the pull returns <code>None</code> and <code>transform.validate</code> fails after 3 retries with a TypeError.</li><li>Then set <code>default_var='{"min_rows": 5}'</code>: <code>transform.validate</code> fails after 3 retries, the ALERT prints, and both loaders are UPSTREAM_FAILED.</li><li>Comment out the <code>load_string</code> line: the sensor times out at once.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<p>These three steps build one project. Step 2 follows the worked example <code>dags/production_etl_pipeline.py</code> on the Learn tab closely, so keep it open. If you have no local Airflow, do Step 2 and the tests of Step 3 in the stand-in boxes on the Learn tab and read the Step 1 solution.</p>
+<div class="wl-later"><strong>You will meet this later.</strong> <strong>LocalStack</strong> is a free tool that imitates AWS services such as S3 inside a container on your laptop. It lets you practise the S3 steps without an AWS account. If you prefer, skip it and read the source file from a local folder with a <code>FileSensor</code>, as on Day 3.</div>
 <div class="card"><div class="card-title">Step 1: Project Setup</div>
 <p>1. Create the project structure: <code>dags/</code>, <code>plugins/</code>, <code>tests/</code>, <code>config/</code></p>
 <p>2. Set up docker-compose with Airflow + Postgres + LocalStack (mock S3)</p>
 <p>3. Create Connections: postgres_dw, aws_local (LocalStack endpoint)</p>
 <p>4. Create Variables: etl_config with source bucket and target schema</p>
 <p>5. Verify all services are running and accessible</p>
+<div class="hint">Reuse the Docker Compose project from Day 1 and add one service that uses the image <code>localstack/localstack</code> with port <code>4566</code> published. Inside the Compose network the hosts are the service names, so the Postgres host is <code>postgres</code>. Create the connections and the variable with the CLI commands from Day 5, run inside the scheduler container.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · bash</span><button class="code-copy">📋 Copy</button></div><pre>mkdir -p dags plugins tests config
+docker compose up -d
+docker compose ps
+
+# Run the airflow commands inside the scheduler container
+docker compose exec airflow-scheduler airflow connections add postgres_dw \
+  --conn-type postgres \
+  --host postgres \
+  --login airflow \
+  --password airflow \
+  --port 5432
+
+docker compose exec airflow-scheduler airflow connections add aws_local \
+  --conn-type aws \
+  --login test \
+  --password test \
+  --conn-extra '{"endpoint_url": "http://localstack:4566"}'
+
+docker compose exec airflow-scheduler airflow variables set etl_config \
+  '{"source_bucket": "data-lake-raw", "target_schema": "public"}'
+
+docker compose exec airflow-scheduler airflow connections list</pre></div><p><strong>Why:</strong> everything the DAG needs from outside is now stored under a name: <code>postgres_dw</code>, <code>aws_local</code> and <code>etl_config</code>. The DAG file will contain only those names, so the same file works later against a real warehouse and real S3. The <code>endpoint_url</code> in the Extra field is what points the AWS connection at LocalStack, and LocalStack accepts any login and password. For simplicity this uses the Airflow database as the warehouse. A real project would use a separate database.</p></div>
 </div>
 <div class="card"><div class="card-title">Step 2: Build the Pipeline</div>
 <p>1. Write the extract task (download from S3 using S3Hook)</p>
@@ -467,6 +496,66 @@ if __name__ == '__main__':
 <p>3. Write the load task (upsert into Postgres)</p>
 <p>4. Add a sensor, TaskGroups, XCom passing, and callbacks</p>
 <p>5. Test end-to-end: upload a file to local S3 and trigger the DAG</p>
+<div class="hint">Build it in the order the data flows, and run after each addition. Start with the sensor and <code>extract</code>, then add <code>transform</code>, then <code>load</code>. Pass rows between tasks by returning them and pulling with <code>ti.xcom_pull(task_ids=...)</code>, which is fine for a few test rows. For the upsert, give the table a primary key and use <code>INSERT ... ON CONFLICT (...) DO UPDATE</code> from the Learn tab. Add the TaskGroup last, and remember that it changes the task ids to <code>group.task</code>.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre># dags/weather_pipeline.py
+from airflow import DAG
+from airflow.operators.python import PythonOperator
+from airflow.providers.amazon.aws.sensors.s3 import S3KeySensor
+from airflow.providers.amazon.aws.hooks.s3 import S3Hook
+from airflow.providers.postgres.hooks.postgres import PostgresHook
+from datetime import datetime, timedelta
+
+BUCKET = 'data-lake-raw'
+
+def failure_alert(context):
+    task = context['task_instance']
+    print(f"ALERT: {task.dag_id}.{task.task_id} failed on {context['ds']}")
+
+def extract(ds, ti):
+    text = S3Hook().read_key(f'weather/dt={ds}/data.csv', BUCKET)
+    rows = [line.split(',') for line in text.strip().splitlines()[1:]]   # skip the header
+    ti.xcom_push(key='row_count', value=len(rows))
+    return rows
+
+def transform(ti):
+    rows = ti.xcom_pull(task_ids='extract')
+    clean = [[city.strip(), float(temp)] for city, temp in rows if city and temp]
+    if not clean:
+        raise ValueError('no valid rows')
+    return clean
+
+def load(ds, ti):
+    rows = ti.xcom_pull(task_ids='transform')
+    hook = PostgresHook(postgres_conn_id='postgres_dw')
+    hook.run('CREATE TABLE IF NOT EXISTS weather_daily '
+             '(city TEXT, dt TEXT, temp_c REAL, PRIMARY KEY (city, dt))')
+    for city, temp_c in rows:
+        hook.run('INSERT INTO weather_daily (city, dt, temp_c) VALUES (%s, %s, %s) '
+                 'ON CONFLICT (city, dt) DO UPDATE SET temp_c = EXCLUDED.temp_c',
+                 parameters=[city, ds, temp_c])
+    print('rows in table:', hook.get_first('SELECT COUNT(*) FROM weather_daily')[0])
+
+default_args = {'owner': 'data-engineering', 'retries': 3,
+                'retry_delay': timedelta(minutes=5),
+                'on_failure_callback': failure_alert}
+
+with DAG(dag_id='weather_pipeline', default_args=default_args,
+         schedule_interval='0 6 * * *', start_date=datetime(2024, 1, 1),
+         catchup=False, tags=['practice']) as dag:
+    wait = S3KeySensor(task_id='wait_for_file', bucket_name=BUCKET,
+                       bucket_key='weather/dt={{ ds }}/data.csv',
+                       mode='reschedule', poke_interval=300, timeout=3600)
+    e = PythonOperator(task_id='extract', python_callable=extract)
+    t = PythonOperator(task_id='transform', python_callable=transform)
+    l = PythonOperator(task_id='load', python_callable=load)
+    wait &gt;&gt; e &gt;&gt; t &gt;&gt; l
+
+if __name__ == '__main__':
+    # Stand-in only: put today's file in the in-memory S3, then run twice.
+    S3Hook().load_string('city,temp_c\nLondon,14.2\nParis,17.8\n',
+                         'weather/dt=2026-12-27/data.csv', BUCKET)
+    dag.test()
+    dag.test()   # second run: the row count stays at 2</pre></div><p><strong>Why:</strong> the sensor in <code>reschedule</code> mode holds the run back until the day's file exists, without holding a worker slot. Each task hands the next one a small value through XCom. The load is an upsert on the key <code>(city, dt)</code>, so the second run at the bottom updates the same two rows and the count stays at 2. That is idempotency. <code>default_args</code> gives every task three retries and the failure alert. On a real setup, pass <code>aws_conn_id='aws_local'</code> to the sensor and to <code>S3Hook</code>. This solution leaves out the TaskGroup and uses plain Python for the cleaning, where the exercise suggests pandas. The worked example on the Learn tab shows the TaskGroup.</p></div>
 </div>
 <div class="card"><div class="card-title">Step 3: Harden for Production</div>
 <p>1. Add SLAs, retries, failure callbacks, and timeout on the sensor</p>
@@ -474,8 +563,9 @@ if __name__ == '__main__':
 <p>3. Write pytest tests covering DAG structure and task logic</p>
 <p>4. Add a quality check task that validates row counts post-load</p>
 <p>5. Document the pipeline in a README with architecture diagram</p>
+<div class="hint">Add <code>'sla': timedelta(hours=4)</code> to <code>default_args</code>, and make sure the sensor has a <code>timeout</code>. Copy Example 2 from the Learn tab into <code>tests/</code> and change the DAG id to yours. For the quality check, add one more <code>PythonOperator</code> after the load that runs <code>hook.get_first('SELECT COUNT(*) FROM your_table')</code> and raises a <code>ValueError</code> if the count is 0. To prove idempotency, trigger the same date twice and compare the row counts.</div>
 </div></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Stretch 1: Add Error Recovery</div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><div class="card-title">Stretch 1: Add Error Recovery</div>
 <p>Add a branch after transform: if quality check fails, write to a dead-letter-queue (DLQ) table instead of the main load. Alert the team about DLQ entries. Add a separate DAG to reprocess DLQ records.</p>
 </div><div class="card"><div class="card-title">Stretch 2: Multi-Source Pipeline</div>
 <p>Extend the pipeline to extract from 3 sources in parallel (S3, an API via HttpHook, and a DB via PostgresHook). Use dynamic task mapping or a for-loop to create extract tasks. Join all extracts before a single transform step.</p>
@@ -501,9 +591,9 @@ if __name__ == '__main__':
 <div class="answer-item"><div class="answer-q">Q5: What retry configuration means 'try 3 more times with 5-min gaps'?</div><div class="answer-correct">✅ A) retries=3, retry_delay=timedelta(minutes=5)</div><div class="answer-explain">retries=3 and retry_delay=timedelta(minutes=5) is the correct Airflow syntax; these are the exact parameter names in default_args and in operator constructors. Options B, C, and D use parameter names from other frameworks (max_retries, retry_count, attempts) that Airflow does not recognise.</div></div>
 </div>
 <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Explain the core concept<span class="iq-arrow">▶</span></div><div class="iq-body">Clear explanation for a screening interview.</div></div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you apply this in production?<span class="iq-arrow">▶</span></div><div class="iq-body">Real-world trade-offs and best practices.</div></div>
-<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>Edge cases and failure modes?<span class="iq-arrow">▶</span></div><div class="iq-body">Performance implications and mitigation strategies.</div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Walk me through a daily pipeline you would build in Airflow, from source to warehouse.<span class="iq-arrow">▶</span></div><div class="iq-body"><p>A sensor waits until the source is ready, for example an <code>HttpSensor</code> for an API or an <code>S3KeySensor</code> for a file. An <strong>extract</strong> task fetches the data, a <strong>transform</strong> task validates and cleans it, and a <strong>load</strong> task writes it to the warehouse with an upsert. A final step or a callback <strong>notifies</strong> the team. Credentials come from Connections, settings from Variables, and the tasks pass only small values such as paths and row counts through XCom.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>What makes that pipeline production-ready, not just working?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Four things. <strong>Idempotent loads</strong>: <code>INSERT ... ON CONFLICT DO UPDATE</code> or a partition overwrite, so retries and backfills never duplicate rows. <strong>Failure handling</strong>: <code>retries</code> with a <code>retry_delay</code>, an <code>sla</code>, and an <code>on_failure_callback</code> that posts to Slack. <strong>Safe scheduling</strong>: <code>catchup=False</code> and <code>max_active_runs=1</code>. <strong>Tests</strong>: <code>pytest</code> with <code>DagBag</code> checks that the DAG loads, has the expected tasks, and that every task has an SLA and a retry.</p></div></div>
+<div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>The pipeline passes extracted rows between tasks through XCom and works in testing. What breaks at production volume, and how do you fix it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>XCom values are stored in the <strong>metadata database</strong>, which is built for small values. Large payloads slow it down or fail outright. Tasks may also run on different machines, so a file written to <code>/tmp</code> by one task is not there for the next. The fix is to write the data to shared storage under a <strong>dated path</strong>, such as <code>events/dt=2024-06-01/data.parquet</code>, and pass only that path through XCom. A retry then overwrites the same file, so the step stays idempotent.</p></div></div>
 </div>
 <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
 <div class="card mb-12"><div class="card-title">🚫 No Idempotency Strategy</div><p>Using INSERT without ON CONFLICT means a retry creates duplicate rows. Always design loads as idempotent: MERGE, UPSERT, or overwrite the target partition.</p></div>
@@ -569,8 +659,8 @@ if __name__ == '__main__':
 <script>
 window.FLASHCARD_DATA = [{"q": "Complete pipeline task sequence?", "a": "Sensor (check availability) → Extract (API call) → Transform (clean/validate) → Load (DB write) → Notify"}, {"q": "How to make loads idempotent?", "a": "INSERT OVERWRITE partition or DELETE+INSERT in transaction using execution_date as boundary"}, {"q": "How to configure Slack alerts?", "a": "Create Slack webhook connection, use SlackWebhookHook in on_failure_callback"}, {"q": "Retry best practice?", "a": "retries=2-3, retry_delay=timedelta(minutes=5), exponential_backoff=True"}, {"q": "How to pass data between extract and transform?", "a": "XCom: return value from @task or ti.xcom_push(); pull with ti.xcom_pull()"}, {"q": "What connection types are needed?", "a": "http_default (API), postgres_default (warehouse), slack_webhook (notifications)"}, {"q": "How to scope data to current run?", "a": "Use {{ ds }} (execution date) in SQL WHERE clauses to process only that day's data"}, {"q": "Production DAG must-haves?", "a": "Idempotent tasks, retries, SLAs, failure alerts, documentation, catchup=False"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script src="../../../assets/js/sqlrunner.js?v=3"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-14';</script>

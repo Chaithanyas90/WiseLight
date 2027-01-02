@@ -4,9 +4,11 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-<title>Day 2 — Delta Lake Fundamentals | Phase 9 | Cloud Data Engineer</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<title>Day 2 — Delta Lake Fundamentals | Phase 13 | Cloud Data Engineer</title>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-02.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -25,7 +27,7 @@
 <div class="page">
 <div class="meta-bar">
 <div class="meta-item">📅 <span>Day 2 of 8</span></div>
-<div class="meta-item">⏱️ <span>~2.5 hours</span></div>
+<div class="meta-item">⏱️ <span>~2 hours</span></div>
 <div class="meta-item">🎯 <span>Intermediate</span></div>
 <div class="meta-item">📝 <span>5-question quiz</span></div>
 </div>
@@ -47,7 +49,12 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
 <!-- OBJECTIVES -->
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Plain object storage gives you no way to update a single row, roll back a bad write, or safely add a column — Delta Lake solves all three by wrapping your Parquet files in a transaction log.</p><p class="wl-bigidea"><strong>Big idea:</strong> Delta Lake turns a folder of Parquet files into a reliable, versioned, SQL-capable table.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Plain object storage gives you no way to update a single row, roll back a bad write, or safely add a column — Delta Lake solves all three by wrapping your Parquet files in a transaction log.</p><p class="wl-bigidea"><strong>Big idea:</strong> Delta Lake turns a folder of Parquet files into a reliable, versioned, SQL-capable table.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div>
+<div class="wl-before"><div class="wl-before-title">Before you start</div><ul>
+<li><strong>Why a lakehouse needs a transaction log.</strong> You know what ACID means and how a lakehouse write works (<a href="day-01.html">Day 1</a>).</li>
+<li><strong>Delta Lake from PySpark.</strong> You have installed <code>delta-spark</code>, written a Delta table and tried a first merge and time travel read (<a href="../phase-12_PySpark/day-09.html">PySpark, Day 9</a>). Today explains what happens underneath.</li>
+<li><strong>SQL UPDATE and DELETE.</strong> You can change and remove rows with SQL (<a href="../phase-02_SQL/day-07.html">SQL, Day 7</a>).</li>
+</ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🗓️</span><div class="obj-text"><strong>Explain how the Delta transaction log works</strong>Understanding the log lets you reason about consistency, concurrency, and storage costs.</div></div>
@@ -57,14 +64,17 @@
 </div></div>
 <!-- THEORY -->
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you saw why a lakehouse puts a transaction log on top of cheap open files. Today you open up the most widely used one, Delta Lake, and learn its four everyday features.</p>
 <div class="section-block">
 <div class="section-heading">🗂️ Delta Table: Files Plus a Log</div><p>Picture a shop with a stockroom and a stock book. The shelves hold the real goods. The book says what is officially in the shop right now. A Delta table works the same way.</p><p>It is a folder of Parquet data files plus a <code>_delta_log/</code> directory. That log is the single source of truth for what the table currently looks like. As a data engineer, you care because the log, not the folder listing, decides what readers see.</p>
 
 <ul class="wl-points"><li><strong>Parquet files</strong> store the actual rows. Sitting in the folder isn't enough, though. A file only counts as part of the table once the log mentions it.</li><li><strong>_delta_log/</strong> is a folder of numbered JSON commit files. Each write adds exactly one new file to it, like a new line in the stock book.</li><li><strong>add / remove entries</strong> inside each commit say which Parquet files belong to the table at that version. An add brings a file in. A remove takes one out.</li><li><strong>Checkpoint files</strong> appear every 10 commits as a Parquet summary of the log so far. Readers can start from the summary instead of replaying hundreds of old JSON files.</li><li><strong>Table version</strong> goes up by exactly one for every successful commit. You get a tidy integer history: version 0, 1, 2, and so on.</li></ul>
+<div class="advanced" data-label="Go deeper: a second analogy, the bank vault and ledger (optional)">
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of a bank. The vault holds the physical cash (Parquet files). The ledger records every deposit and withdrawal (JSON commits). The analogy stops working at one point: a bank ledger is append-only by law. Delta's log can be checkpointed and compacted.</div></div>
 </div>
+</div>
 <div class="section-block">
-<div class="section-heading">🔄 What Happens on Every Write</div><p>Imagine you hand a finished form to a clerk. Either they stamp it and it counts, or it never counts at all. There is no half-stamped form. Delta writes behave like that.</p><p>Every write follows a fixed sequence. Either the whole commit becomes visible or none of it does. That is atomicity, and it's why readers never see a half-finished write.</p><ol class="wl-steps"><li>Spark writes the new Parquet files into the table directory. Nobody can see them yet.</li><li>Spark atomically appends one JSON commit file, for example <code>00000000000000000002.json</code>. Its add entries bring new files into the table. Its remove entries mark old files as replaced.</li><li>The table version moves up by one, and readers now see the new state.</li><li>The old Parquet files stay on disk until <code>VACUUM</code> runs. That is what makes time travel possible.</li></ol>
+<div class="section-heading">🔄 What Happens on Every Write</div><p>Imagine you hand a finished form to a clerk. Either they stamp it and it counts, or it never counts at all. There is no half-stamped form. Delta writes behave like that.</p><p>Every write follows a fixed sequence. Either the whole commit becomes visible or none of it does. That is atomicity, and it's why readers never see a half-finished write.</p><ol class="wl-steps"><li>Spark writes the new Parquet files into the table directory. Nobody can see them yet.</li><li>Spark atomically appends one JSON commit file, for example <code>00000000000000000002.json</code>. Its add entries bring new files into the table. Its remove entries mark old files as replaced.</li><li>The table version moves up by one, and readers now see the new state.</li><li>The old Parquet files stay on disk. A <code>remove</code> entry only marks a file as logically deleted. It does NOT delete the file straight away. The file leaves the disk when you run <code>VACUUM</code>, which by default keeps files for a 7-day retention window. That is what makes time travel possible.</li></ol>
 
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">text · syntax</span><button class="code-copy">📋 Copy</button></div><pre>1. Spark writes new Parquet files to the table directory   -- not yet visible
 2. Spark atomically appends a JSON commit file             -- e.g. 00000000000000000002.json
@@ -72,8 +82,7 @@
    - 'remove' entries → old files logically replaced
 3. Table version advances by one                           -- readers see new state
 4. Old Parquet files remain on disk until VACUUM runs      -- enables time travel</pre></div>
-<ul class="wl-points"><li><strong>Atomic append</strong> of the commit file is the moment of truth. It makes the write ACID-safe, so a partial write never becomes visible.</li><li><strong>Optimistic concurrency control</strong> covers two writers at once. Both go ahead, and the second to commit notices the clash and retries on its own.</li><li><strong>No storage-layer locks</strong> are needed. That's why Delta works on object stores like S3 and ADLS, which can't do locking.</li><li><strong>remove entries</strong> only mark a file as logically deleted. The file leaves the disk when you run <code>VACUUM</code>, not before.</li></ul>
-<div class="callout info"><span class="callout-icon">ℹ️</span><div>A <code>remove</code> entry does NOT delete the Parquet file straight away. The file stays put until you run <code>VACUUM</code>. By default, <code>VACUUM</code> keeps files for a 7-day retention window.</div></div>
+<ul class="wl-points"><li><strong>Atomic append</strong> of the commit file is the moment of truth. It makes the write ACID-safe, so a partial write never becomes visible.</li><li><strong>Optimistic concurrency control</strong> covers two writers at once. Both go ahead, and the second to commit notices the clash and retries on its own.</li><li><strong>No storage-layer locks</strong> are needed. That's why Delta works on object stores like S3 and ADLS, which can't do locking.</li></ul>
 </div>
 <div class="section-block">
 <div class="section-heading">⏰ Time Travel: Query Any Past Version</div><p>Ever wished you could open yesterday's version of a spreadsheet? Delta lets you do that with a table. Every version is recorded in the log, so you can query the table as it looked at any earlier version number or timestamp.</p><p>You'll reach for this when someone asks, "what did that report show last month?"</p>
@@ -114,7 +123,7 @@ RESTORE TABLE table_name TO VERSION AS OF version_number;</pre></div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Don't reach for <code>overwriteSchema</code> casually. It replaces the whole schema. It can quietly break every downstream pipeline or dashboard that reads the table.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">⚡ OPTIMIZE and Z-ORDER: Fix Small Files</div><p>Imagine a library where every new book arrives as a single loose page, each in its own folder. Finding anything would take forever. Streaming ingestion and frequent small writes do that to a Delta table: thousands of tiny Parquet files.</p><p><code>OPTIMIZE</code> gathers the small files into bigger ones. <code>Z-ORDER BY</code> goes further and puts related data side by side.</p>
+<div class="section-heading">⚡ OPTIMIZE and Z-ORDER: Fix Small Files</div><p>Imagine a library where every new book arrives as a single loose page, each in its own folder. Finding anything would take forever. Streaming ingestion and frequent small writes do that to a Delta table: thousands of tiny Parquet files.</p>
 
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Compact small files
 OPTIMIZE table_name;
@@ -122,15 +131,12 @@ OPTIMIZE table_name;
 -- Compact and co-locate data for common filter columns
 OPTIMIZE table_name
   ZORDER BY (filter_column_1, filter_column_2);  -- e.g. country, event_date</pre></div>
-<ul class="wl-points"><li><strong>Small file problem</strong> means thousands of tiny Parquet files, often from streaming ingestion. They slow down metadata reads and hurt query performance.</li><li><strong>OPTIMIZE</strong> compacts those small files into larger, more efficient Parquet files. The logical content of the table does not change.</li><li><strong>Z-ORDER BY</strong> physically arranges the data. Rows with the same values in your filter columns end up stored next to each other within files.</li><li><strong>Data skipping</strong> is the payoff. After Z-ORDER, Spark opens far fewer files when a query filters on those columns.</li><li><strong>When to run</strong>: use <code>OPTIMIZE</code> after streaming ingestion sessions or any workload that makes lots of small writes.</li></ul>
-<div class="callout tip"><span class="callout-icon">💡</span><div>If most of your queries filter on country and event_date, run <code>OPTIMIZE ZORDER BY (country, event_date)</code>. Rows with the same country and event_date become physical neighbours, so Spark can skip most files.</div></div>
+<ul class="wl-points"><li><strong>Small file problem</strong> means thousands of tiny Parquet files, often from streaming ingestion. They slow down metadata reads and hurt query performance.</li><li><strong>OPTIMIZE</strong> compacts those small files into larger, more efficient Parquet files. The logical content of the table does not change.</li><li><strong>Z-ORDER BY</strong> physically arranges the data. Rows with the same values in your filter columns end up stored next to each other within files. For example, if most of your queries filter on country and event_date, run <code>OPTIMIZE ZORDER BY (country, event_date)</code> so those rows become physical neighbours.</li><li><strong>Data skipping</strong> is the payoff. After Z-ORDER, Spark opens far fewer files when a query filters on those columns.</li><li><strong>When to run</strong>: use <code>OPTIMIZE</code> after streaming ingestion sessions or any workload that makes lots of small writes.</li></ul>
 </div>
 <div class="section-block">
-<div class="section-heading">✅ Choosing the Right Feature</div><p>Think of these features as tools in a toolbox. Each fits one job. Use the wrong one and you either waste compute or destroy data you wanted to keep.</p><p>This section is your quick cheat sheet for picking the right tool.</p>
+<div class="section-heading">✅ Choosing the Right Feature</div><p>Think of these features as tools in a toolbox. Each fits one job. Use the wrong one and you either waste compute or destroy data you wanted to keep.</p><p>This table is your quick cheat sheet for picking the right tool. It adds nothing new. It gathers the rules from the sections above in one place.</p>
 
-<ul class="wl-points"><li><strong>Time travel</strong> suits auditing, debugging, and reproducing regulatory reports. Set your retention window before any <code>VACUUM</code> runs.</li><li><strong>Default VACUUM retention</strong> is 7 days. If you need a longer audit trail, such as 30 days, raise it explicitly.</li><li><strong>mergeSchema</strong> is your go-to whenever you add new columns to an existing table. It's the safe default for schema changes.</li><li><strong>overwriteSchema</strong> is for when you must change a column type or remove a column. Go in knowing it can break consumers.</li><li><strong>OPTIMIZE</strong> belongs after streaming ingestion. Add <code>Z-ORDER BY</code> on the columns your queries filter on most often.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Feature</th><th>When to use</th><th>Key risk</th></tr><tr><td><code>TIME TRAVEL</code></td><td>Audit, debug, rollback, compliance</td><td>Lost permanently after <code>VACUUM</code></td></tr><tr><td><code>mergeSchema</code></td><td>Adding new columns</td><td>Old rows get <code>NULL</code> in new columns</td></tr><tr><td><code>overwriteSchema</code></td><td>Changing type or removing column</td><td>Breaks downstream consumers</td></tr><tr><td><code>OPTIMIZE</code></td><td>After many small writes or streaming</td><td>Rewrites files — schedule off-peak</td></tr><tr><td><code>ZORDER BY</code></td><td>Frequent filter on specific columns</td><td>Only helps the columns specified</td></tr><tr><td><code>VACUUM</code></td><td>Reclaim storage</td><td>Permanently deletes time-travel history</td></tr></table></div>
-<div class="callout warn"><span class="callout-icon">⚠️</span><div>Never run <code>VACUUM</code> with a retention period shorter than your audit needs. Once the old Parquet files are deleted, time travel past that point is lost permanently and can't be recovered.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">📖 Key terms</div>
@@ -340,40 +346,8 @@ print("Table restored to version 0 -- all 3 orders back, all pending")</code></p
 <div class="output-block"><strong>Output (Version 0):</strong><br/>order_id=1 Alice Laptop pending<br/>order_id=2 Bob Monitor pending<br/>order_id=3 Carol Keyboard pending<br/><br/><strong>Restore:</strong> Table restored to version 0 -- all 3 orders back, all pending</div>
 </div>
 <div class="section-block">
-<div class="section-heading" style="font-size:.9rem">Example 3 — Schema Evolution with mergeSchema (Advanced)</div>
-<div class="wl-why"><p><strong>Why it matters:</strong> This example shows safe schema evolution: appending data with a new column using mergeSchema, and demonstrating that a plain append fails without it.</p><ol class="wl-steps"><li>Create a new DataFrame with an extra 'discount' column not present in the existing table.</li><li>Attempt a plain append without options — this raises an AnalysisException to show the default protection.</li><li>Retry the append with .option('mergeSchema', 'true') — Delta adds the new column to the schema.</li><li>Verify that existing rows now show NULL in the discount column, confirming backward compatibility.</li></ol></div><div class="code-block"><pre><code class="language-python">TABLE_PATH = "/tmp/delta/orders"
-
-# New batch arrives with an extra column: 'discount'
-new_data = [
-    (4, "Dave",  "Headphones", 200.0, "pending", 0.10),
-    (5, "Eve",   "Webcam",      80.0, "pending", 0.05),
-]
-new_df = spark.createDataFrame(
-    new_data,
-    ["order_id","customer","product","amount","status","discount"]
-)
-
-# DEFAULT behaviour (no option) -- fails if schema doesn't match
-try:
-    new_df.write.format("delta").mode("append").save(TABLE_PATH)
-except Exception as e:
-    print(f"Failed (expected): {type(e).__name__}: schema mismatch")
-
-# WITH mergeSchema -- adds new 'discount' column, old rows get NULL
-new_df.write.format("delta") \
-    .mode("append") \
-    .option("mergeSchema", "true") \
-    .save(TABLE_PATH)
-
-print("\nSchema after mergeSchema:")
-spark.read.format("delta").load(TABLE_PATH).printSchema()
-spark.read.format("delta").load(TABLE_PATH).show()
-
-# Note: existing rows (order_id 1, 2) will have discount = null</code></pre></div>
-<div class="output-block"><strong>Output:</strong><br/>Failed (expected): AnalysisException: schema mismatch<br/><br/>Schema after mergeSchema:<br/>root<br/> |-- order_id: long<br/> |-- customer: string<br/> |-- product: string<br/> |-- amount: double<br/> |-- status: string<br/> |-- discount: double  &lt;-- new column added<br/><br/>order_id=1,2 have discount=null; order_id=4,5 have 0.10, 0.05</div>
-</div>
-<div class="section-block">
 <div class="section-heading" style="font-size:.9rem">Example 4 — MERGE INTO for CDC (Change Data Capture) Upserts (Industry)</div>
+<p>CDC means change data capture: a source system sends you only the rows that were inserted, updated or deleted since last time. An upsert updates a row if it already exists and inserts it if it does not.</p>
 <div class="wl-why"><p><strong>Why it matters:</strong> This example shows MERGE INTO, the key operation for CDC pipelines — atomically inserting new records and updating existing ones in a single statement.</p><ol class="wl-steps"><li>Build a CDC batch DataFrame representing changed and new orders, then register it as a temp view.</li><li>Write a MERGE INTO statement matching on order_id: WHEN MATCHED updates status and amount.</li><li>The WHEN NOT MATCHED clause inserts rows whose order_id does not exist in the target table.</li><li>Read the final table to confirm that order 1 was updated, order 3 was re-inserted, and order 6 was added.</li></ol></div><div class="code-block"><pre><code class="language-python"># MERGE INTO is the killer feature of Delta Lake for CDC pipelines.
 # It atomically: INSERTs new records, UPDATEs changed records, DELETEs removed ones.
 
@@ -410,10 +384,46 @@ spark.read.format("delta").load(TABLE_PATH) \
     .orderBy("order_id").show()</code></pre></div>
 <div class="output-block"><strong>Output:</strong><br/>order_id=1 Alice Laptop 1200.0 delivered  (UPDATED)<br/>order_id=2 Bob Monitor 450.0 shipped<br/>order_id=3 Carol Keyboard 85.0 cancelled  (RE-INSERTED)<br/>order_id=6 Frank Mouse 35.0 pending  (NEW)</div>
 </div>
+<details class="wl-more"><summary>More examples (optional) · 1 more</summary>
+<div class="section-block">
+<div class="section-heading" style="font-size:.9rem">Example 3 — Schema Evolution with mergeSchema (Advanced)</div>
+<div class="wl-why"><p><strong>Why it matters:</strong> This example shows safe schema evolution: appending data with a new column using mergeSchema, and demonstrating that a plain append fails without it.</p><ol class="wl-steps"><li>Create a new DataFrame with an extra 'discount' column not present in the existing table.</li><li>Attempt a plain append without options — this raises an AnalysisException to show the default protection.</li><li>Retry the append with .option('mergeSchema', 'true') — Delta adds the new column to the schema.</li><li>Verify that existing rows now show NULL in the discount column, confirming backward compatibility.</li></ol></div><div class="code-block"><pre><code class="language-python">TABLE_PATH = "/tmp/delta/orders"
+
+# New batch arrives with an extra column: 'discount'
+new_data = [
+    (4, "Dave",  "Headphones", 200.0, "pending", 0.10),
+    (5, "Eve",   "Webcam",      80.0, "pending", 0.05),
+]
+new_df = spark.createDataFrame(
+    new_data,
+    ["order_id","customer","product","amount","status","discount"]
+)
+
+# DEFAULT behaviour (no option) -- fails if schema doesn't match
+try:
+    new_df.write.format("delta").mode("append").save(TABLE_PATH)
+except Exception as e:
+    print(f"Failed (expected): {type(e).__name__}: schema mismatch")
+
+# WITH mergeSchema -- adds new 'discount' column, old rows get NULL
+new_df.write.format("delta") \
+    .mode("append") \
+    .option("mergeSchema", "true") \
+    .save(TABLE_PATH)
+
+print("\nSchema after mergeSchema:")
+spark.read.format("delta").load(TABLE_PATH).printSchema()
+spark.read.format("delta").load(TABLE_PATH).show()
+
+# Note: existing rows (order_id 1, 2) will have discount = null</code></pre></div>
+<div class="output-block"><strong>Output:</strong><br/>Failed (expected): AnalysisException: schema mismatch<br/><br/>Schema after mergeSchema:<br/>root<br/> |-- order_id: long<br/> |-- customer: string<br/> |-- product: string<br/> |-- amount: double<br/> |-- status: string<br/> |-- discount: double  &lt;-- new column added<br/><br/>order_id=1,2 have discount=null; order_id=4,5 have 0.10, 0.05</div>
+</div>
+</details>
 </div>
 <!-- PRACTICE -->
 <div class="tab-pane" id="practice">
 <div class="section-heading"><span class="icon">🏑</span>Practice Exercises</div>
+<p>Use the PySpark and Delta setup from PySpark Day 9. Exercise 1 follows Example 1 on the Learn tab, and Exercise 2 follows Example 2. For both, start with an empty <code>/tmp/delta/orders</code> folder, then run Example 1 and Example 4 only, so the table has exactly four commits: create, update, delete, merge.</p>
 <div class="card"><div class="card-title">Exercise 1 — Transaction Log Anatomy</div>
 <p style="font-size:.88rem;color:var(--text-secondary)">After running the code examples, navigate to the <code>/tmp/delta/orders/_delta_log/</code> directory and inspect the JSON commit files. Answer:</p>
 <ol style="font-size:.88rem;color:var(--text-secondary);line-height:2">
@@ -421,6 +431,15 @@ spark.read.format("delta").load(TABLE_PATH) \
 <li>Open commit 00001.json — what does the <code>add</code> section show?</li>
 <li>Is the original Parquet file from version 0 still on disk after version 2? Why?</li>
 </ol>
+<div class="hint">List the folder with <code>ls /tmp/delta/orders/_delta_log/</code> and count the files that end in <code>.json</code> (ignore the <code>.crc</code> files). Each commit file is plain text with one JSON object per line, so <code>cat</code> shows it. Look for lines that start with <code>{"add"</code> and <code>{"remove"</code>. If you also ran Example 2 or Example 3, you will see extra commits for the restore and the append.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · bash</span><button class="code-copy">📋 Copy</button></div><pre>ls /tmp/delta/orders/_delta_log/
+# 00000000000000000000.json   create  (version 0)
+# 00000000000000000001.json   update  (version 1)
+# 00000000000000000002.json   delete  (version 2)
+# 00000000000000000003.json   merge   (version 3)
+
+cat /tmp/delta/orders/_delta_log/00000000000000000001.json</pre></div>
+<p><strong>Why:</strong> one commit file is written per successful write, so four operations give four JSON files, numbered 0 to 3. In commit 1 the <code>add</code> entry names the new Parquet file that holds the rewritten rows, with its path, size and column statistics. Next to it is a <code>remove</code> entry for the old file that held order 2. The version 0 file is still on disk after version 2, because a remove entry only marks it as deleted. That is what lets you time travel back to version 0, until <code>VACUUM</code> deletes the file.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 2 — Time Travel Audit</div>
 <p style="font-size:.88rem;color:var(--text-secondary)">Write queries to answer these business audit questions:</p>
@@ -429,6 +448,22 @@ spark.read.format("delta").load(TABLE_PATH) \
 <li>What was Carol’s order status at version 1 (before the DELETE)?</li>
 <li>Count total rows at each version: 0, 1, 2, 3.</li>
 </ol>
+<div class="hint">Reuse the read from Example 2: <code>spark.read.format("delta").option("versionAsOf", N).load(TABLE_PATH)</code>. Then add <code>.filter(...)</code> and <code>.count()</code>. A <code>for</code> loop over <code>[0, 1, 2, 3]</code> answers question 3.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>TABLE_PATH = "/tmp/delta/orders"
+
+def at_version(v):
+    return spark.read.format("delta").option("versionAsOf", v).load(TABLE_PATH)
+
+# 1. Pending orders at version 0
+print(at_version(0).filter("status = 'pending'").count())            # 3
+
+# 2. Carol's status at version 1
+at_version(1).filter("customer = 'Carol'").select("status").show()   # pending
+
+# 3. Row count at each version
+for v in [0, 1, 2, 3]:
+    print(v, at_version(v).count())                                  # 3, 3, 2, 4</pre></div>
+<p><strong>Why:</strong> every version is a complete snapshot, so an audit question is an ordinary query with <code>versionAsOf</code> in front. Version 0 has the three original orders. The update at version 1 changes order 2 but removes nothing. The delete at version 2 leaves two rows. The merge at version 3 re-inserts order 3 and adds order 6, giving four rows.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 3 — OPTIMIZE and Z-ORDER</div>
 <p style="font-size:.88rem;color:var(--text-secondary)">Suppose you have a large Delta table at <code>/tmp/delta/events</code> with columns <code>user_id</code>, <code>event_type</code>, <code>country</code>, <code>event_date</code>. Most queries filter by <code>country</code> and <code>event_date</code>.</p>
@@ -437,11 +472,12 @@ spark.read.format("delta").load(TABLE_PATH) \
 <li>After running OPTIMIZE, run <code>DESCRIBE DETAIL</code> — what metric shows the file count change?</li>
 <li>How long should you set the VACUUM retention window if you need 30-day time travel?</li>
 </ol>
+<div class="hint">The command shape is in the "OPTIMIZE and Z-ORDER" syntax block; put the two filter columns in the brackets. <code>DESCRIBE DETAIL</code> is a Delta SQL command that returns one row of facts about a table; look at its <code>numFiles</code> column before and after. The retention window is given in hours, and it must be at least as long as the history you need.</div>
 </div>
 </div>
 <!-- ASSIGNMENTS -->
 <div class="tab-pane" id="assignments">
-<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">🟢 Mini — DESCRIBE HISTORY Explorer</div>
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><div class="card-title">🟢 Mini — DESCRIBE HISTORY Explorer</div>
 <p style="font-size:.88rem;color:var(--text-secondary)">Create a Delta table, perform at least 5 operations (INSERT, UPDATE, DELETE, schema change, OPTIMIZE). Run <code>DESCRIBE HISTORY</code> and write a 1-sentence description of what each version did. Identify which version introduced a “schema change” operation type.</p>
 </div><div class="card"><div class="card-title">🟡 Medium — CDC Pipeline Simulation</div>
 <p style="font-size:.88rem;color:var(--text-secondary)">Build a mini CDC pipeline: (1) Create a “production” Delta table with 10 customer records. (2) Create a “cdc_batch” DataFrame with 3 updates, 2 new records, and 1 delete (use a <code>change_type</code> column: INSERT/UPDATE/DELETE). (3) Write a MERGE INTO that applies all three operations correctly. (4) Use time travel to confirm the before and after state.</p>
@@ -493,6 +529,7 @@ spark.read.format("delta").load(TABLE_PATH) \
 </div>
 </div>
 <div class="tab-pane" id="interview">
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
 <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
 <div class="card"><div class="iq-badge">Basic</div><div class="card-title">How does Delta Lake implement ACID transactions on S3?</div><p style="font-size:.88rem;color:var(--text-secondary)">Delta writes new Parquet files and then atomically appends a JSON commit to _delta_log/. S3’s atomic PUT ensures each commit is all-or-nothing. Concurrent writers use optimistic concurrency control — each reads the log version, writes data, then commits; if another commit arrived in between, the writer retries.</p></div>
 <div class="card"><div class="iq-badge">Intermediate</div><div class="card-title">Explain the difference between mergeSchema and overwriteSchema.</div><p style="font-size:.88rem;color:var(--text-secondary)">mergeSchema is additive: new columns in the incoming data are added to the existing schema; old rows get NULL in those columns. overwriteSchema replaces the entire schema and requires mode("overwrite"), effectively dropping and recreating the table structure. Use mergeSchema for routine additions, overwriteSchema only for incompatible changes like changing a column type.</p></div>
@@ -612,8 +649,8 @@ window.FLASHCARD_DATA = [
   {q:'What happens when you run UPDATE on a Delta table?', a:'Spark reads affected rows, writes them to new Parquet files with updated values, then commits a log entry marking old files as removed and new files as added. Old files remain until VACUUM.'},
 ];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-09';</script>
 </body>

@@ -5,8 +5,10 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
 <title>Phase 11 Day 6 — Data I/O — Reading &amp; Writing Data | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<script src="day-06.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -39,7 +41,7 @@
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline reads a 100 GB CSV file and takes 40 minutes. The same data stored as Parquet takes 90 seconds. The fix is choosing the right file format and knowing how to read and write it correctly in Spark.</p><p class="wl-bigidea"><strong>Big idea:</strong> File format choice and read/write options are among the highest-impact decisions a data engineer makes.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Your pipeline reads a 100 GB CSV file and takes 40 minutes. The same data stored as Parquet takes 90 seconds. The fix is choosing the right file format and knowing how to read and write it correctly in Spark.</p><p class="wl-bigidea"><strong>Big idea:</strong> File format choice and read/write options are among the highest-impact decisions a data engineer makes.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>DataFrames and schemas.</strong> You can define a schema with <code>StructType</code> or a DDL string (<a href="day-03.html">Day 3</a>).</li><li><strong>Parquet files.</strong> You have written and read one with PyArrow and know it stores data by column (<a href="../phase-06_Python_Libraries/day-07.html">Python Libraries, Day 7</a>).</li><li><strong>Caching.</strong> Today's exercises time <code>cache()</code> and <code>persist()</code> (<a href="day-04.html">Day 4</a>).</li><li><strong>Join strategies.</strong> You know what a broadcast join is (<a href="day-05.html">Day 5</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">📂</span><div class="obj-text"><strong>Read Parquet, CSV, JSON, Delta, and JDBC sources</strong>Knowing the right API call and options for each format saves debugging time and prevents silent data errors.</div></div>
@@ -48,9 +50,12 @@
 <div class="obj-item"><span class="obj-icon">✂️</span><div class="obj-text"><strong>Apply partition pruning for efficient reads</strong>Pruning lets Spark skip entire folders of data, turning full table scans into targeted reads.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you joined, aggregated and ranked data that was already in a DataFrame. Today you learn how data gets into Spark and back out to files.</p>
+<div class="wl-later"><strong>You will meet these later.</strong> <strong>Delta Lake</strong> is a table format that stores Parquet files plus a log of every change. It is taught in the Lakehouse phase, which comes after the Spark and PySpark phases. Delta code needs an extra package (<code>delta-spark</code>), so today you only read it and practise with Parquet, CSV and JSON. <strong>JDBC</strong> is a standard way for a program to connect to a database. <strong>ORC</strong> and <strong>Avro</strong> are two more file formats, and <strong>Hive</strong> is an older SQL engine for big data.</div>
 <div class="section-block">
 <div class="section-heading">📦 Row vs Column Storage</div><p>Imagine you only need everyone's birthday from a huge stack of employee files. You could flip through every folder, page by page. Or you could grab one sheet that lists only birthdays. How a file is laid out on disk decides which of these Spark has to do.</p><p>That layout is the difference between row storage and column storage. A data engineer cares because it decides how much data Spark must read to answer a query.</p>
-<ul class="wl-points"><li><strong>Row-oriented formats</strong> such as CSV and JSON keep every field of one record side by side. That is handy when you want a whole record, like one customer's full profile.</li><li><strong>Column-oriented formats</strong> such as Parquet and Delta Lake keep all values of one column together. That suits analytics, where you usually care about just a few columns.</li><li><strong>Column pruning</strong> means Spark skips columns you did not ask for. A query on 3 columns of a 100-column Parquet file reads only those 3.</li><li><strong>Compression improves</strong> in columnar files. A column of ages or salaries is full of similar values, so it shrinks far better than rows that mix text, numbers and dates.</li><li><strong>SIMD/vectorized processing</strong> is how CPUs chew through a long array of same-type values quickly. Mixed-type records give them no such shortcut.</li></ul>
+<ul class="wl-points"><li><strong>Row-oriented formats</strong> such as CSV and JSON keep every field of one record side by side. That is handy when you want a whole record, like one customer's full profile.</li><li><strong>Column-oriented formats</strong> such as Parquet and Delta Lake keep all values of one column together. That suits analytics, where you usually care about just a few columns.</li><li><strong>Column pruning</strong> means Spark skips columns you did not ask for. A query on 3 columns of a 100-column Parquet file reads only those 3.</li><li><strong>Compression improves</strong> in columnar files. A column of ages or salaries is full of similar values, so it shrinks far better than rows that mix text, numbers and dates.</li></ul>
+<div class="advanced" data-label="Go deeper: why CPUs like columns (optional)"><ul class="wl-points"><li><strong>SIMD/vectorized processing</strong> is how CPUs chew through a long array of same-type values quickly. Mixed-type records give them no such shortcut.</li></ul></div>
 <pre>
 ROW-ORIENTED (CSV, JSON):
   Row 1: [Alice, 30, NYC, 75000, Engineering, 2020-01-15, ...]
@@ -63,13 +68,13 @@ COLUMN-ORIENTED (Parquet, ORC):
   city column:    [NYC, LA, SF, ...]
   salary column:  [75000, 65000, 90000, ...]
         </pre>
-<div class="callout tip"><span class="callout-icon">💡</span><div>Picture a filing cabinet. Row storage is one folder per employee holding all their papers. Column storage is one folder per paper type, holding every employee's copy. The picture stops working here: real column formats also compress and encode the data inside each column, and a paper folder cannot do that.</div></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>In filing-cabinet terms, row storage is one folder per employee and column storage is one folder per paper type. The picture stops working here: real column formats also compress and encode the data inside each column, and a paper folder cannot do that.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">🗂️ Choosing the Right File Format</div><p>Choosing a file format is like choosing a container for moving house. Loose boxes work, but the right container saves you time and space. In Spark, the format you pick sets your query speed, your storage size, and which optimizations you get.</p><p>Below you will see a table comparing the common formats. This section tells you which ones to trust for real pipelines and why.</p>
 <ul class="wl-points"><li><strong>Parquet</strong> carries its own schema and compresses by column. It also stores min/max statistics for each column, which Spark uses for predicate pushdown.</li><li><strong>Predicate pushdown</strong> lets Spark skip whole row groups inside a Parquet file when your filter cannot possibly match them. You do not configure anything for this.</li><li><strong>Delta Lake</strong> is Parquet plus a transaction log. The log adds ACID transactions, time travel, and <code>MERGE/UPDATE/DELETE</code> support.</li><li><strong>CSV and JSON</strong> are for ingestion only. Make converting them to Parquet or Delta Lake the first step of your pipeline.</li><li><strong>A 100 GB CSV</strong> usually shrinks to 10-15 GB as Parquet. A 3-column query then reads about 500 MB instead of the full 100 GB.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Format</th><th>Type</th><th>Schema</th><th>Compression</th><th>Best For</th></tr><tr><td><code>CSV</code></td><td>Row</td><td>External / inferred</td><td>Poor (text)</td><td>Data exchange, imports</td></tr><tr><td><code>JSON</code></td><td>Row</td><td>Self-describing</td><td>Poor (verbose)</td><td>APIs, semi-structured data</td></tr><tr><td><code>Parquet</code></td><td>Column</td><td>Embedded</td><td>Excellent (Snappy/gzip)</td><td>Analytics, data lakes</td></tr><tr><td><code>ORC</code></td><td>Column</td><td>Embedded</td><td>Excellent</td><td>Hive ecosystems</td></tr><tr><td><code>Delta Lake</code></td><td>Column (Parquet)</td><td>Embedded + enforced</td><td>Excellent + ACID</td><td>Production pipelines</td></tr><tr><td><code>Avro</code></td><td>Row</td><td>Embedded</td><td>Good</td><td>Streaming, schema evolution</td></tr></table></div>
-<div class="wl-table-wrap"><table>
+<div class="advanced" data-label="Go deeper: the format table with read speed and readability columns (optional)"><div class="wl-table-wrap"><table>
 <tr><th>Format</th><th>Type</th><th>Schema</th><th>Compression</th><th>Spark Read Speed</th><th>Human Readable</th><th>Best For</th></tr>
 <tr><td>CSV</td><td>Row</td><td>External/inferred</td><td>Poor (text)</td><td>Slow</td><td>Yes</td><td>Data exchange, imports</td></tr>
 <tr><td>JSON</td><td>Row</td><td>Self-describing</td><td>Poor (verbose)</td><td>Slow</td><td>Yes</td><td>APIs, semi-structured data</td></tr>
@@ -78,15 +83,16 @@ COLUMN-ORIENTED (Parquet, ORC):
 <tr><td>Delta Lake</td><td>Column (Parquet)</td><td>Embedded + enforced</td><td>Excellent</td><td>Very fast + ACID</td><td>No</td><td>Production pipelines</td></tr>
 <tr><td>Avro</td><td>Row</td><td>Embedded</td><td>Good</td><td>Moderate</td><td>No (binary)</td><td>Streaming, schema evolution</td></tr>
 </table></div>
+</div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Do not save analytical results as CSV. The wrong format can make a query 100x slower and use 10x more storage than it needs.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">📥 Reading Data — the spark.read API</div><p>Think of ordering at a restaurant. You tell the waiter what you want, but the kitchen does not start cooking until the order is confirmed. Spark reads work the same way: you describe the read, and nothing real happens until you ask for a result.</p><p>The <code>spark.read</code> API follows one lazy pattern. You set options, Spark works out the schema, and actual I/O waits for an action. The code and the bad-row mode table below show the shape of it.</p><ol class="wl-steps"><li>The driver lists the files at the path you gave. No data is read yet.</li><li>Spark settles the schema in order: an explicit schema first, then <code>inferSchema=True</code> (which scans a sample), and otherwise the default where every column is a string.</li><li>Spark creates tasks, one per file split, and sends them to executors. The executors apply your <code>mode</code> option to deal with bad rows.</li><li>The DataFrame you get back holds no data. Real reading starts only when you call an action like <code>.show()</code> or <code>.count()</code>.</li></ol>
+<div class="section-heading">📥 Reading Data — the spark.read API</div><p>Think of ordering at a restaurant. You tell the waiter what you want, but the kitchen does not start cooking until the order is confirmed. Spark reads work the same way: you describe the read, and nothing real happens until you ask for a result.</p><p>The <code>spark.read</code> API follows one lazy pattern. You set options, Spark works out the schema, and actual I/O waits for an action. The code and the bad-row mode table below show the shape of it.</p><ol class="wl-steps"><li>The driver lists the files at the path you gave. No data is read yet.</li><li>Spark settles the schema in order, from most to least trustworthy: an explicit schema first, then <code>inferSchema=True</code> (which scans a sample), and otherwise the default where every column is a string.</li><li>Spark creates tasks, one per file split, and sends them to executors. The executors apply your <code>mode</code> option to deal with bad rows.</li><li>The DataFrame you get back holds no data. Real reading starts only when you call an action like <code>.show()</code> or <code>.count()</code>.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">python · syntax</span><button class="code-copy">📋 Copy</button></div><pre>df = spark.read.format("format_name") \
     .option("key", "value") \
     .schema(explicit_schema) \
     .load("file_path")</pre></div>
-<ul class="wl-points"><li><strong>Driver lists files</strong> as its very first move. It only looks at what is there and reads none of it.</li><li><strong>Schema resolution order</strong> goes from most to least trustworthy: your explicit schema, then a sampled guess with <code>inferSchema=True</code>, then all strings.</li><li><strong>Tasks per split</strong> means the work is cut into one task per file split. Each executor handles its pieces and decides what to do with malformed rows using <code>mode</code>.</li><li><strong>Lazy evaluation</strong> means the DataFrame is just a plan until an action such as <code>.show()</code> or <code>.count()</code> runs.</li><li><strong>Explicit schemas</strong> are a must in production for CSV and JSON. <code>inferSchema</code> is slow and can guess a type wrong.</li><li><strong>Parquet and Delta</strong> already store their schema inside, so <code>inferSchema</code> and <code>header</code> do nothing for them.</li></ul>
+<ul class="wl-points"><li><strong>Parquet and Delta</strong> already store their schema inside, so <code>inferSchema</code> and <code>header</code> do nothing for them.</li></ul>
 <pre>df = spark.read.format("format_name") \
     .option("key", "value") \
     .schema(explicit_schema) \
@@ -99,7 +105,7 @@ df = spark.read.json("path")</pre>
     inferSchema=True,      # Guess column types (default: False → all strings)
     sep=",",               # Delimiter (default: comma)
     quote='"',             # Quote character (default: double-quote)
-    escape="\",           # Escape character in quoted fields
+    escape="\\",          # Escape character in quoted fields (a backslash)
     multiLine=True,        # Fields spanning multiple lines (default: False)
     dateFormat="yyyy-MM-dd",  # Custom date parsing format
     timestampFormat="yyyy-MM-dd HH:mm:ss",
@@ -136,7 +142,7 @@ df.printSchema()
 <pre># Read current version
 df = spark.read.format("delta").load("path/to/delta_table")
 
-# Time travel — read historical version (Phase 9 concept)
+# Time travel — read historical version (a Lakehouse phase concept)
 df = spark.read.format("delta").option("versionAsOf", 5).load("path")
 df = spark.read.format("delta").option("timestampAsOf", "2024-01-01").load("path")
 
@@ -157,7 +163,7 @@ df = spark.read.parquet("abfss://container@storage.dfs.core.windows.net/path/")<
 <pre>schema = "id INT, name STRING, amount DOUBLE, order_date DATE"
 df = spark.read.csv("orders.csv", header=True, schema=schema)</pre>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>CSV is schema-on-read: you supply the schema when you read. Parquet and Delta are schema-on-write: the schema travels inside the file. That is much safer for production pipelines.</div></div>
-<div class="callout warn"><span class="callout-icon">⚠️</span><div>Keep <code>inferSchema=True</code> out of production. Spark has to scan a sample to guess types, which is slow. For odd edge-case values it can quietly pick the wrong column type.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Keep <code>inferSchema=True</code> out of production. Explicit schemas are a must there for CSV and JSON. Spark has to scan a sample to guess types, which is slow. For odd edge-case values it can quietly pick the wrong column type.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">📤 Writing Data — Modes and Partitioning</div><p>Writing data is like putting boxes into a storage room. What if the shelf is already full? And how do you stack things so you can find them later? The write API answers both questions.</p><p>It controls what happens when output already exists, and how the output folders are laid out so future reads are fast. The code and the mode table below show the details.</p>
@@ -166,7 +172,8 @@ df = spark.read.csv("orders.csv", header=True, schema=schema)</pre>
     .option("key", "value") \
     .partitionBy("column") \
     .save("output_path")</pre></div>
-<ul class="wl-points"><li><strong>Write mode</strong> decides what happens when the output path already exists. Pick it with care so you do not lose data without noticing.</li><li><strong>partitionBy</strong> builds a folder structure such as <code>year=2024/month=06/</code>. Later reads can use it for partition pruning.</li><li><strong>Good partition columns</strong> have few distinct values, like dates or categories, and show up often in <code>WHERE</code> clauses.</li><li><strong>Bad partition columns</strong> are high-cardinality keys such as <code>customer_id</code>. With 1 M customers you would get 1 M tiny directories.</li><li><strong>Small files problem:</strong> 200 shuffle partitions across 12 date partitions can give 2,400 files. Use <code>coalesce</code> or <code>maxRecordsPerFile</code> to cut that down.</li><li><strong>Target partition size</strong> is at least 128 MB per partition directory. Smaller than that means too many files and slower reads.</li></ul>
+<ul class="wl-points"><li><strong>Write mode</strong> decides what happens when the output path already exists. Pick it with care so you do not lose data without noticing.</li><li><strong>partitionBy</strong> builds a folder structure such as <code>year=2024/month=06/</code>. Later reads can use it for partition pruning.</li><li><strong>Good partition columns</strong> have few distinct values, like dates or categories, and show up often in <code>WHERE</code> clauses.</li><li><strong>Bad partition columns</strong> are high-cardinality keys such as <code>customer_id</code>. With 1 M customers you would get 1 M tiny directories.</li></ul>
+<div class="advanced" data-label="Go deeper: too many small files (optional)"><ul class="wl-points"><li><strong>Small files problem:</strong> 200 shuffle partitions across 12 date partitions can give 2,400 files. Use <code>coalesce</code> or <code>maxRecordsPerFile</code> to cut that down.</li><li><strong>Target partition size</strong> is at least 128 MB per partition directory. Smaller than that means too many files and slower reads.</li></ul></div>
 <pre>df.write.format("format") \
     .mode("mode") \
     .option("key", "value") \
@@ -216,7 +223,8 @@ delta_table.alias("target").merge(
     "target.id = source.id"
 ).whenMatchedUpdateAll().whenNotMatchedInsertAll().execute()</pre>
 <div class="callout tip"><span class="callout-icon">💡</span><div>In production, write to Delta Lake. You get ACID guarantees, safe concurrent writes, and <code>MERGE</code> support, which plain Parquet cannot offer.</div></div>
-<div class="callout warn"><span class="callout-icon">⚠️</span><div>With <code>mode("overwrite")</code> and <code>partitionBy</code>, the default is to replace everything at the target, not just the partitions you are writing. Plain Parquet deletes the whole output directory, and Delta Lake replaces the whole table (the old files stay in the log for time travel). To replace only certain partitions, use Delta's replaceWhere option or dynamic partition overwrite mode. Check your mode before you run it.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>With <code>mode("overwrite")</code> and <code>partitionBy</code>, the default is to replace everything at the target, not just the partitions you are writing. Plain Parquet deletes the whole output directory. Check your mode before you run it.</div></div>
+<div class="advanced" data-label="Go deeper: overwriting only some partitions (optional)"><div class="callout warn"><span class="callout-icon">⚠️</span><div>With the same overwrite, Delta Lake replaces the whole table (the old files stay in the log for time travel). To replace only certain partitions, use Delta's replaceWhere option or dynamic partition overwrite mode.</div></div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">✂️ Partition Pruning — Skip Directories Entirely</div><p>Suppose a library keeps books in shelves labelled by year. If you want 2024 books, you walk straight to the 2024 shelf and ignore the rest. That is partition pruning: Spark skips whole directories whose names do not match your filter.</p><p>Done well, it can turn a 20 GB scan into about 700 MB. It is one of the cheapest speedups a data engineer gets.</p>
@@ -224,7 +232,8 @@ delta_table.alias("target").merge(
 df.filter(df.year == 2024).explain()
 # Look for: PartitionFilters: [year = 2024]
 # PushedFilters means predicate pushdown (within files), not pruning</pre></div>
-<ul class="wl-points"><li><strong>Partition pruning</strong> only works if the data was written with <code>partitionBy</code> and your filter uses that partition column directly.</li><li><strong>Expression on a partition column</strong>, like <code>F.year(df.order_date) == 2024</code>, blocks pruning. Filter on the raw column instead.</li><li><strong>Non-partition column filters</strong> cannot prune directories. Spark still has to list and open every one.</li><li><strong>Three optimizations combine:</strong> partition pruning skips directories, predicate pushdown skips row groups, and column pruning reads only the columns you need.</li><li><strong>Together they can shrink</strong> 1 TB of raw data to roughly 100 MB of real I/O.</li><li><strong>Delta Lake Z-ordering</strong> carries skipping over to non-partition columns, using the min/max statistics in the transaction log.</li></ul>
+<ul class="wl-points"><li><strong>Partition pruning</strong> only works if the data was written with <code>partitionBy</code> and your filter uses that partition column directly.</li><li><strong>Expression on a partition column</strong>, like <code>F.year(df.order_date) == 2024</code>, blocks pruning. Filter on the raw column instead.</li><li><strong>Non-partition column filters</strong> cannot prune directories. Spark still has to list and open every one.</li><li><strong>Three optimizations combine,</strong> as the table below shows. Together they can shrink 1 TB of raw data to roughly 100 MB of real I/O.</li></ul>
+<div class="advanced" data-label="Go deeper: Delta Lake Z-ordering (optional)"><ul class="wl-points"><li><strong>Delta Lake Z-ordering</strong> carries skipping over to non-partition columns, using the min/max statistics in the transaction log.</li></ul></div>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Optimization</th><th>What It Skips</th><th>Requires</th></tr><tr><td><strong>Partition pruning</strong></td><td>Entire directories (up to 90 %+ of data)</td><td><code>partitionBy</code> on write + direct filter on that column</td></tr><tr><td><strong>Predicate pushdown</strong></td><td>Row groups within a file (depends on data layout)</td><td>Parquet/ORC with column statistics</td></tr><tr><td><strong>Column pruning</strong></td><td>Unneeded columns from columnar files</td><td>Parquet/ORC columnar format</td></tr></table></div>
 <pre>
 sales/
@@ -245,12 +254,13 @@ Total data: ~20GB across 36 month-partitions
 <pre># This query reads ONLY year=2024/month=06/ (700MB instead of 20GB!)
 df = spark.read.parquet("sales/")
 result = df.filter((df.year == 2024) &amp; (df.month == 6)).groupBy("product").sum("revenue")</pre>
-<div class="wl-table-wrap"><table>
+<div class="advanced" data-label="Go deeper: the three optimizations as a longer table (optional)"><div class="wl-table-wrap"><table>
 <tr><th>Optimization</th><th>What It Does</th><th>Applies To</th><th>How Much It Skips</th></tr>
 <tr><td>Partition Pruning</td><td>Skips entire directories based on partition column filters</td><td>Partitioned data (partitionBy columns)</td><td>Skips entire directories (potentially 90%+ of data)</td></tr>
 <tr><td>Predicate Pushdown</td><td>Skips row groups within a file based on min/max statistics</td><td>Parquet/ORC files (any column with stats)</td><td>Skips row groups within files (depends on data layout)</td></tr>
 <tr><td>Column Pruning</td><td>Reads only selected columns from columnar files</td><td>Parquet/ORC (columnar formats only)</td><td>Reads only needed columns</td></tr>
 </table></div>
+</div>
 <pre># Check the execution plan
 df.filter(df.year == 2024).explain()
 # Look for: "PartitionFilters: [year = 2024]" 
@@ -306,8 +316,40 @@ df.filter(df.year == 2024).explain()
 └────────────────────────────────────────────────────────┘
 </pre></div></div></details></div><div class="tab-pane" id="checkpoint"><div class="wl-check"><div class="wl-check-label">Pause and check</div><p class="wl-check-q">Why does a query that reads three columns from a 100-column Parquet file run much faster than the same query on a CSV file?</p><p class="wl-check-hint">Say your answer out loud or jot it down, then reveal.</p><details><summary>Reveal answer</summary><p>Parquet stores each column separately, so Spark reads only the three needed columns and skips the other 97. CSV stores full rows, so Spark must read every field in every row even if it only needs three of them.</p></details></div></div>
 <div class="tab-pane" id="code"><div class="section-block"><div class="section-heading">💻 Code Examples</div>
-<h3 class="mt-16">Example 1 — Caching and Persistence</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example is from a previous lesson on caching and is included here for reference. In the context of Data I/O, caching is relevant when you read an expensive source file and reuse the resulting DataFrame multiple times in the same job.</p><ol class="wl-steps"><li>A large DataFrame is created with a computed column to simulate an expensive read-and-transform step.</li><li>Without caching, every action (count, show) re-reads and recomputes the data from scratch.</li><li>Calling cache() or persist() stores the DataFrame in executor memory after the first action, so subsequent actions read from cache.</li><li>unpersist() releases the memory when the DataFrame is no longer needed, preventing memory pressure in long-running jobs.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+<h3 class="mt-16">Example 1 — Write and Read CSV and Parquet</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example is today's theory in one script: write a file, read it back with the right options, partition the output, and see partition pruning in the plan.</p><ol class="wl-steps"><li><code>mode("overwrite")</code> replaces what is at the path. CSV keeps no types, so the read needs <code>header=True</code> and an explicit schema.</li><li><code>partitionBy("year")</code> writes one folder per year.</li><li>Parquet stores its schema, so the read needs no options. The filter on <code>year</code> shows up as <code>PartitionFilters</code> in the plan, which means the 2023 folder is never opened.</li><li>The last write uses the default mode, <code>error</code>, and is refused because the path already exists.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+
+spark = SparkSession.builder.appName("ReadWrite").master("local[2]").getOrCreate()
+
+sales = spark.createDataFrame(
+    [(1, "Pune", 2023, 120.0), (2, "Delhi", 2023, 80.0),
+     (3, "Pune", 2024, 200.0), (4, "Delhi", 2024, 150.0)],
+    "id INT, city STRING, year INT, amount DOUBLE")
+
+# WRITE as CSV. mode("overwrite") replaces whatever is already at the path
+sales.write.mode("overwrite").csv("/tmp/sales_demo/csv", header=True)
+
+# READ the CSV back with an explicit schema (CSV files do not store types)
+schema = "id INT, city STRING, year INT, amount DOUBLE"
+from_csv = spark.read.csv("/tmp/sales_demo/csv", header=True, schema=schema)
+from_csv.printSchema()
+
+# WRITE as Parquet, one folder per year: year=2023/ and year=2024/
+from_csv.write.mode("overwrite").partitionBy("year").parquet("/tmp/sales_demo/parquet")
+
+# READ the Parquet back. No schema needed: Parquet stores it in the file
+only_2024 = spark.read.parquet("/tmp/sales_demo/parquet").filter("year = 2024")
+only_2024.show()
+only_2024.explain()   # PartitionFilters: [... (year = 2024)] means the 2023 folder is skipped
+
+# The default mode is "error": writing to an existing path fails
+try:
+    sales.write.parquet("/tmp/sales_demo/parquet")
+except Exception as e:
+    print("Write refused:", type(e).__name__)</pre></div>
+<p>Reading a file is often the most expensive step of a job. The next examples show two ways to avoid paying for it twice: cache a DataFrame you read once and use several times, and broadcast a small lookup table when you join it to a large file.</p>
+<h3 class="mt-16">Example 2 — Caching and Persistence</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example is from a previous lesson on caching and is included here for reference. In the context of Data I/O, caching is relevant when you read an expensive source file and reuse the resulting DataFrame multiple times in the same job.</p><ol class="wl-steps"><li>A large DataFrame is created with a computed column to simulate an expensive read-and-transform step.</li><li>Without caching, every action (count, show) re-reads and recomputes the data from scratch.</li><li>Calling cache() or persist() stores the DataFrame in executor memory after the first action, so subsequent actions read from cache.</li><li>unpersist() releases the memory when the DataFrame is no longer needed, preventing memory pressure in long-running jobs.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
 from pyspark import StorageLevel
+from pyspark.sql.functions import col
 
 spark = SparkSession.builder.appName("Caching").getOrCreate()
 
@@ -319,20 +361,24 @@ df.count()   # computes from scratch
 df.show(5)   # computes again from scratch
 
 # With caching — stored in memory after first action
-df.cache()        # equivalent to persist(StorageLevel.MEMORY_ONLY)
-df.count()        # first action: computes AND stores in memory
-df.show(5)        # second action: reads from cache (instant)
-
-# Storage levels for persist()
-df.persist(StorageLevel.MEMORY_ONLY)        # Default. Fails if not enough RAM
-df.persist(StorageLevel.MEMORY_AND_DISK)    # Spill to disk if memory full
-df.persist(StorageLevel.DISK_ONLY)          # Always disk (slow but safe)
-df.persist(StorageLevel.MEMORY_ONLY_SER)    # Serialized (less RAM, more CPU)
+df.cache()        # for a DataFrame: same as persist(StorageLevel.MEMORY_AND_DISK)
+df.count()        # first action: computes AND stores the result
+df.show(5)        # second action: reads from cache (fast)
 
 # Check if cached and unpersist when done
 print(df.is_cached)  # True
-df.unpersist()       # Free the memory</pre></div>
-<h3 class="mt-16">Example 2 — Broadcast Joins</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates broadcast joins, which are closely related to I/O efficiency: broadcasting a small dimension table eliminates the shuffle of the large fact table, the same principle as partition pruning — read and move only what you need.</p><ol class="wl-steps"><li>A large fact table (orders) and a small dimension table (products) are created to represent a typical star-schema join.</li><li>The default join triggers a SortMergeJoin, which shuffles both tables across the network — expensive for large data.</li><li>Wrapping the small table in broadcast() tells Spark to copy it to every executor, so the large table never moves.</li><li>The autoBroadcastJoinThreshold setting controls when Spark applies this optimization automatically, without an explicit broadcast() call.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import broadcast
+df.unpersist()       # Free the memory
+
+# Other storage levels for persist(). Unpersist before you switch level.
+df.persist(StorageLevel.MEMORY_ONLY)        # RAM only. What does not fit is recomputed later
+df.unpersist()
+df.persist(StorageLevel.MEMORY_AND_DISK)    # Spill to disk if memory is full (DataFrame default)
+df.unpersist()
+df.persist(StorageLevel.DISK_ONLY)          # Always disk (slow but safe)
+df.unpersist()
+# MEMORY_ONLY_SER (serialized: less RAM, more CPU) exists in Scala and Java only.
+# PySpark 3 always stores Python data serialized, so it has no such level.</pre></div>
+<details class="wl-more"><summary>More examples (optional) · 1 more</summary><h3 class="mt-16">Example 3 — Broadcast Joins</h3><div class="wl-why"><p><strong>Why it matters:</strong> This example demonstrates broadcast joins, which are closely related to I/O efficiency: broadcasting a small dimension table eliminates the shuffle of the large fact table, the same principle as partition pruning — read and move only what you need.</p><ol class="wl-steps"><li>A large fact table (orders) and a small dimension table (products) are created to represent a typical star-schema join.</li><li>With automatic broadcasting switched off, the join is a SortMergeJoin, which shuffles both tables across the network — expensive for large data.</li><li>Wrapping the small table in broadcast() tells Spark to copy it to every executor, so the large table never moves.</li><li>The autoBroadcastJoinThreshold setting controls when Spark applies this optimization automatically, without an explicit broadcast() call.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql.functions import broadcast, col, concat, lit
 
 # Large table: 100M rows
 orders = spark.range(100000000).withColumn("product_id", (col("id") % 1000))
@@ -341,7 +387,11 @@ orders = spark.range(100000000).withColumn("product_id", (col("id") % 1000))
 products = spark.range(1000).withColumn("product_id", col("id")) \
                             .withColumn("name", concat(lit("Product_"), col("id")))
 
-# DEFAULT join: SortMergeJoin — shuffles BOTH sides (expensive)
+# Spark would broadcast a table this small by itself.
+# Switch that off for a moment to see the plan for two large tables.
+spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
+
+# WITHOUT broadcast: SortMergeJoin — shuffles BOTH sides (expensive)
 result_default = orders.join(products, "product_id")
 result_default.explain()
 # Shows: Exchange (shuffle) on both sides → SortMergeJoin
@@ -351,9 +401,10 @@ result_broadcast = orders.join(broadcast(products), "product_id")
 result_broadcast.explain()
 # Shows: BroadcastHashJoin — no Exchange on the large side!
 
-# Automatic broadcast threshold (default 10MB)
+# Automatic broadcast threshold (default 10MB): switch it back on
+spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "10m")
 # spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "50m")  # increase to 50MB</pre></div>
-<h3 class="mt-16">Try it in your browser — Simulate Parquet Column Pruning and Partition Pruning</h3><p>This simulation models how columnar storage and directory partitioning reduce the bytes Spark reads. It is a simplified model (every cell costs 8 bytes; real Parquet also compresses), but each scenario really scans the in-memory store and returns the query result. Change the QUERY_COLUMNS list or the FILTER_YEAR value to see how pruning changes the bytes read.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Columnar storage, column pruning, and partition pruning
+</details><h3 class="mt-16">Try it in your browser — Simulate Parquet Column Pruning and Partition Pruning</h3><p>This simulation models how columnar storage and directory partitioning reduce the bytes Spark reads. It is a simplified model (every cell costs 8 bytes; real Parquet also compresses), but each scenario really scans the in-memory store and returns the query result. Change the QUERY_COLUMNS list or the FILTER_YEAR value to see how pruning changes the bytes read.</p><div class="code-block" data-wl-run=""><div class="code-header"><span class="code-label">python · try_it.py</span><button class="code-copy">📋 Copy</button></div><pre># SIMULATION: Columnar storage, column pruning, and partition pruning
 # A simplified model with plain Python dicts: every cell costs 8 bytes.
 # Real Parquet also compresses and encodes columns, so real savings differ.
 import random
@@ -428,12 +479,86 @@ print()
 print("Scenarios 1 and 2 (and 3 and 4) return the same SUM: column pruning skips data without changing the answer.")
 </pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add <code>'customer'</code> and <code>'product'</code> to <code>QUERY_COLUMNS</code>: column pruning now reads 50% of the full scan instead of 30%, so reading more columns weakens pruning.</li><li>Change <code>FILTER_YEAR</code> to 2021: the byte counts stay the same (each year partition holds 200 rows) but the <code>SUM(price)</code> changes to the 2021 total.</li><li>Set <code>QUERY_COLUMNS = ALL_COLUMNS</code>: Scenario 2 matches the full scan (64,000 bytes) and Scenario 4 matches Scenario 3.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Hands-On Exercises</div>
-<div class="card mb-12"><div class="card-title">Exercise 1: Cache Performance Test</div><p>Create an expensive DataFrame (read + filter + join). Time 3 consecutive <code>count()</code> calls without caching, then with caching. Measure the speedup on the 2nd and 3rd calls. Check the Storage tab in Spark UI.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 2: Storage Level Comparison</div><p>Cache the same DataFrame with MEMORY_ONLY, MEMORY_AND_DISK, and MEMORY_ONLY_SER. Compare: memory usage (Storage tab), serialization overhead, and what happens when data exceeds available memory.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 3: Broadcast Join vs SortMerge</div><p>Create a 10M-row fact table and a 500-row dimension table. Join them with and without <code>broadcast()</code>. Compare execution time and shuffle bytes in the Spark UI. At what dimension table size does broadcast stop helping?</p></div>
-<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Cache Invalidation</div><p>Cache a DataFrame, then perform a transformation on it (withColumn). Is the new DataFrame cached? Verify that cache only applies to the exact lineage — any transformation creates a new uncached DataFrame.</p></div></details>
+<p>Exercise 1 follows Example 1 on the Code tab and practises today's theory: reading and writing files. Exercises 2 and 3 use Example 2 (caching) to avoid re-reading the same data. Each exercise has a hint, and the first three have a full solution to compare with after you try.</p>
+<div class="card mb-12"><div class="card-title">Exercise 1: Read, Write and Prune</div><p>Create a small sales DataFrame with the columns sale_id, product, year, month and amount (about six rows, covering at least two months). (a) Write it as CSV with a header, and read it back with an explicit schema and <code>mode="FAILFAST"</code>. (b) Write it as Parquet partitioned by year and month, using overwrite mode, and count the rows. (c) Write the same rows again in append mode and count again. (d) Read only one month and confirm in the plan that Spark pruned the other folders.</p><div class="hint">Follow Example 1. The schema can be a DDL string such as <code>"sale_id INT, product STRING, ..."</code>. Use <code>partitionBy("year", "month")</code> on the writer. For (d), filter directly on the partition columns, for example <code>.filter("year = 2024 AND month = 2")</code>, then call <code>explain()</code> and look for <code>PartitionFilters</code>.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>from pyspark.sql import SparkSession
+
+spark = SparkSession.builder.appName("IOPractice").master("local[2]").getOrCreate()
+base = "/tmp/sales_practice"
+
+sales = spark.createDataFrame(
+    [(1, "keyboard", 2024, 1, 45.0), (2, "mouse", 2024, 1, 20.0),
+     (3, "monitor", 2024, 2, 180.0), (4, "cable", 2023, 12, 8.0),
+     (5, "desk", 2023, 12, 349.0), (6, "lamp", 2024, 2, 30.0)],
+    "sale_id INT, product STRING, year INT, month INT, amount DOUBLE")
+
+# (a) write CSV, read it back with an explicit schema and FAILFAST
+sales.write.mode("overwrite").csv(f"{base}/csv", header=True)
+schema = "sale_id INT, product STRING, year INT, month INT, amount DOUBLE"
+raw = spark.read.csv(f"{base}/csv", header=True, schema=schema, mode="FAILFAST")
+raw.printSchema()
+
+# (b) write Parquet partitioned by year and month
+raw.write.mode("overwrite").partitionBy("year", "month").parquet(f"{base}/parquet")
+print("After overwrite:", spark.read.parquet(f"{base}/parquet").count())   # 6
+
+# (c) append the same rows again: the count doubles
+raw.write.mode("append").partitionBy("year", "month").parquet(f"{base}/parquet")
+print("After append:", spark.read.parquet(f"{base}/parquet").count())      # 12
+
+# (d) partition pruning: filter directly on the partition columns
+feb = spark.read.parquet(f"{base}/parquet").filter("year = 2024 AND month = 2")
+feb.show()
+feb.explain()   # look for PartitionFilters
+spark.stop()</pre></div><p><strong>Why:</strong> the CSV comes back with the types you declared, because you gave the schema yourself. After the overwrite the table holds 6 rows. After the append it holds 12, because append adds new files next to the old ones and never checks for duplicates. The last plan lists both conditions under <code>PartitionFilters</code>, so Spark opens only the <code>year=2024/month=2</code> folder.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Cache Performance Test</div><p>Create an expensive DataFrame (read + filter + join). Time 3 consecutive <code>count()</code> calls without caching, then with caching. Measure the speedup on the 2nd and 3rd calls. Check the Storage tab in Spark UI.</p><div class="hint">You do not need a real file. Build the "expensive" DataFrame from <code>spark.range(5_000_000)</code> with a <code>filter</code> and a <code>join</code> to a small lookup DataFrame. Time each <code>count()</code> with <code>time.time()</code> before and after. Remember that <code>cache()</code> is lazy: the first <code>count()</code> after it does the work and fills the cache, so the speedup shows on the second and third calls.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>import time
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import col
+
+spark = SparkSession.builder.appName("CacheTest").master("local[4]").getOrCreate()
+
+# An "expensive" DataFrame: generate rows, filter them, join to a lookup table
+facts = spark.range(5_000_000).withColumn("dept", col("id") % 100)
+lookup = spark.range(100).withColumnRenamed("id", "dept") \
+    .withColumn("bonus", col("dept") * 10)
+expensive = facts.filter(col("id") % 3 == 0).join(lookup, "dept")
+
+def time_counts(frame, label):
+    for run in (1, 2, 3):
+        start = time.time()
+        frame.count()
+        print(f"{label} count {run}: {time.time() - start:.2f}s")
+
+spark.range(10).count()      # warm-up, so start-up cost is not timed
+time_counts(expensive, "No cache")
+
+expensive.cache()            # only marks it; nothing is stored yet
+time_counts(expensive, "Cached  ")
+
+input("Look at the Storage tab on http://localhost:4040, then press Enter")
+expensive.unpersist()        # free the memory when you are done
+spark.stop()</pre></div><p><strong>Why:</strong> without a cache, every <code>count()</code> runs the filter and the join again. With a cache, the first <code>count()</code> is still slow because it computes the result and stores it. The second and third only read the stored partitions, so they are faster. While the script waits, the Storage tab lists the cached DataFrame and its size. Your times will differ from machine to machine.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Storage Level Comparison</div><p>Cache the same DataFrame with MEMORY_ONLY, MEMORY_AND_DISK, and DISK_ONLY (MEMORY_ONLY_SER exists only in Scala and Java, not in PySpark). Compare: memory usage (Storage tab), serialization overhead, and what happens when data exceeds available memory.</p><p class="text-sm">Note: <code>MEMORY_ONLY_SER</code> exists in Scala and Java only. In PySpark, compare <code>DISK_ONLY</code> as the third level.</p><div class="hint">Use <code>df.persist(StorageLevel.X)</code>, run an action to fill the cache, then call <code>df.unpersist()</code> before you try the next level. Spark does not let you change the level of a DataFrame that is still cached. In PySpark 3 and later, <code>StorageLevel.MEMORY_ONLY_SER</code> no longer exists, because Python data is always stored serialized. Use <code>StorageLevel.DISK_ONLY</code> as your third level. Print <code>df.storageLevel</code> to confirm which level is active.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>import time
+from pyspark import StorageLevel
+from pyspark.sql.functions import col
+
+df = spark.range(2_000_000).withColumn("squared", col("id") * col("id"))
+
+for name, level in [("MEMORY_ONLY", StorageLevel.MEMORY_ONLY),
+                    ("MEMORY_AND_DISK", StorageLevel.MEMORY_AND_DISK),
+                    ("DISK_ONLY", StorageLevel.DISK_ONLY)]:
+    df.persist(level)
+    start = time.time()
+    df.count()                       # first action fills the cache
+    fill = time.time() - start
+    start = time.time()
+    df.count()                       # second action reads from the cache
+    reuse = time.time() - start
+    print(f"{name:16} fill {fill:.2f}s | reuse {reuse:.2f}s | {df.storageLevel}")
+    df.unpersist()                   # must unpersist before changing the level</pre></div><p><strong>Why:</strong> <code>MEMORY_ONLY</code> keeps partitions in RAM, and a partition that does not fit is simply not cached and gets recomputed later. <code>MEMORY_AND_DISK</code> writes the partitions that do not fit to local disk, so nothing is recomputed. <code>DISK_ONLY</code> uses no cache memory at all but every reuse reads from disk. On a small DataFrame like this one all three fit easily, so the times are close. The Storage tab shows the "Size in Memory" and "Size on Disk" columns for each level.</p></div></div>
+<details class="wl-more"><summary>2 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Broadcast Join vs SortMerge</div><p>Create a 10M-row fact table and a 500-row dimension table. Join them with and without <code>broadcast()</code>. Compare execution time and shuffle bytes in the Spark UI. At what dimension table size does broadcast stop helping?</p><div class="hint">Follow Example 3 with <code>spark.range(10_000_000)</code> for the fact table and <code>spark.range(500)</code> for the dimension table. Spark broadcasts a table this small by itself, so the two runs would look the same. To see the sort-merge version, first switch the automatic choice off with <code>spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")</code>. Check each plan with <code>explain()</code>, and end each join with an action such as <code>count()</code> before you time it.</div></div>
+<div class="card mb-12"><div class="card-title">Exercise 5: Cache Invalidation</div><p>Cache a DataFrame, then perform a transformation on it (withColumn). Is the new DataFrame cached? Verify that cache only applies to the exact lineage — any transformation creates a new uncached DataFrame.</p><div class="hint">Print <code>df.is_cached</code> for the cached DataFrame, then for <code>df2 = df.withColumn("x", col("id") + 1)</code>. Compare the two values, and look at the Storage tab to see how many entries it lists.</div></div></details>
 </div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: Caching Strategy Design</div><p>Given a pipeline that: reads raw data → joins with 3 dimension tables → applies business logic → writes to 2 different outputs. Design where to place cache() calls for maximum benefit. Explain why you chose each point.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Join Strategy Selection</div><p>For each scenario, decide the optimal join strategy and explain why: (a) 1B rows × 500 rows, (b) 1B rows × 50M rows, (c) 1B rows × 1B rows with skew on the join key. Consider: broadcast, sort-merge, and shuffle-hash joins.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Memory Budget</div><p>An executor has 4GB memory. Spark uses 60% for execution, 40% for storage by default. Calculate: max cache size, what happens when you try to cache 3GB of data, and how <code>spark.memory.storageFraction</code> affects this.</p></div></details>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-12"><div class="card-title">📌 Assignment 1: Caching Strategy Design</div><p>Given a pipeline that: reads raw data → joins with 3 dimension tables → applies business logic → writes to 2 different outputs. Design where to place cache() calls for maximum benefit. Explain why you chose each point.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 2: Join Strategy Selection</div><p>For each scenario, decide the optimal join strategy and explain why: (a) 1B rows × 500 rows, (b) 1B rows × 50M rows, (c) 1B rows × 1B rows with skew on the join key. Consider: broadcast, sort-merge, and shuffle-hash joins.</p></div><div class="card mb-12"><div class="card-title">📌 Assignment 3: Memory Budget</div><p>An executor has 4GB memory. Spark uses 60% for execution, 40% for storage by default. Calculate: max cache size, what happens when you try to cache 3GB of data, and how <code>spark.memory.storageFraction</code> affects this.</p></div></details>
 </div></div>
 <div class="tab-pane" id="quiz">
 <div class="section-heading"><span class="icon">📊</span>Quiz</div>
@@ -453,6 +578,7 @@ print("Scenarios 1 and 2 (and 3 and 4) return the same SUM: column pruning skips
 <div class="answer-item"><div class="answer-q">Q5: Which format adds ACID transactions to Parquet?</div><div class="answer-correct">✅ C) Delta Lake</div><div class="answer-explain">Spark's unified memory model shares a pool between execution (shuffles, sorts, aggregations) and storage (cached data). When execution needs more memory, it can evict cached partitions. This means aggressive caching can actually hurt performance by reducing memory available for shuffles and sorts.</div></div>
 </div>
 <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>Why would you choose Parquet over CSV for storing processed data in a data lake?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Parquet is <strong>columnar</strong>, so a query that reads three columns from a hundred-column table skips the other 97 entirely — something CSV cannot do because it stores full rows. Parquet also <strong>embeds the schema</strong> in the file and compresses data 3–10x better than CSV. The result is faster queries and lower storage costs. CSV is still useful at the ingestion boundary when receiving data from external systems.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>What is the difference between inferSchema and an explicit schema when reading CSV in Spark, and when would you use each?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><code>inferSchema=True</code> makes Spark scan a sample of the file to guess column types automatically — convenient for exploration but <strong>slower</strong> (an extra pass over the data) and <strong>unreliable in production</strong> (a column of integers with one null might be inferred as string). An <strong>explicit schema</strong> defined with <code>StructType</code> is instantaneous, deterministic, and catches type mismatches early. Always use explicit schemas in production pipelines; reserve <code>inferSchema</code> for ad-hoc exploration.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>How does partition pruning work in Spark, and what must be true about the data layout for it to take effect?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>When data is written with <code>partitionBy("year", "month")</code>, Spark creates a directory hierarchy like <code>year=2024/month=3/</code>. At query time, if a filter such as <code>WHERE year = 2024</code> is present, the <strong>Catalyst optimizer</strong> inspects the directory names and skips every partition that cannot satisfy the predicate — no files in those directories are opened at all. For pruning to work, the <strong>filter column must be the partition column</strong>, the data must be written with <code>partitionBy</code>, and the filter must be applied before any shuffle or join that would obscure it from the planner. Filtering on a non-partition column does not trigger pruning; it requires a full scan plus row-level filtering.</p></div></div></div>
@@ -464,7 +590,7 @@ print("Scenarios 1 and 2 (and 3 and 4) return the same SUM: column pruning skips
 </div>
 <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Day 6 Summary</div><div class="card"><ul class="obj-list">
 <li class="obj-item"><strong>cache()</strong>: Stores DataFrame in memory after first action. Reuse avoids recomputation. Always <code>unpersist()</code> when done</li>
-<li class="obj-item"><strong>Storage Levels</strong>: MEMORY_ONLY (fast, may fail), MEMORY_AND_DISK (safe), MEMORY_ONLY_SER (compact, more CPU)</li>
+<li class="obj-item"><strong>Storage Levels</strong>: MEMORY_ONLY (fast, may fail), MEMORY_AND_DISK (safe), MEMORY_ONLY_SER (compact, more CPU; Scala and Java only)</li>
 <li class="obj-item"><strong>When to cache</strong>: Multiple actions on same DataFrame, expensive computation, iterative algorithms. Don't cache data read once</li>
 <li class="obj-item"><strong>Broadcast Join</strong>: Sends small table to all executors — eliminates shuffle of the large table. Massive speedup for dimension lookups</li>
 <li class="obj-item"><strong>autoBroadcastJoinThreshold</strong>: Default 10MB. Tables under this size are auto-broadcast. Increase for larger dimensions</li>
@@ -480,7 +606,7 @@ print("Scenarios 1 and 2 (and 3 and 4) return the same SUM: column pruning skips
 <tr><td>Auto-broadcast</td><td><code>spark.sql.autoBroadcastJoinThreshold = 10m</code> (default)</td></tr>
 <tr><td>MEMORY_ONLY</td><td>Fastest; drops partitions if memory full (recomputes on access)</td></tr>
 <tr><td>MEMORY_AND_DISK</td><td>Safe; spills overflow to disk instead of dropping</td></tr>
-<tr><td>MEMORY_ONLY_SER</td><td>Serialized objects; ~2-5x less RAM but needs deserialization CPU</td></tr>
+<tr><td>MEMORY_ONLY_SER (Scala and Java only)</td><td>Serialized objects; ~2-5x less RAM but needs deserialization CPU</td></tr>
 <tr><td>Unified Memory</td><td>Execution (shuffles, joins) + Storage (cache) share a pool; eviction is dynamic</td></tr>
 </table></div></div>
 <div class="tab-pane" id="flashcards"><div class="section-heading"><span class="icon">🎠</span>Flashcards</div><p style="font-size:.84rem;color:var(--text-muted);margin-bottom:20px">Click a card to flip it.</p><div class="flashcard-area"><div class="flashcard-wrap"><div id="flashcardArea"></div></div><div class="fc-nav"><button class="btn btn-ghost btn-sm" id="fcPrev">◀ Prev</button><span class="fc-counter" id="fcCounter">1 / 8</span><button class="btn btn-ghost btn-sm" id="fcNext">Next ▶</button></div></div></div>
@@ -490,8 +616,8 @@ print("Scenarios 1 and 2 (and 3 and 4) return the same SUM: column pruning skips
 <script>
 window.FLASHCARD_DATA = [{"q": "Why is Parquet preferred for analytics?", "a": "Columnar format — reads only needed columns, excellent compression, schema embedded in file"}, {"q": "What are the 4 write modes?", "a": "overwrite, append, ignore, error (default)"}, {"q": "What is partition pruning?", "a": "Spark skips reading partitions that don't match the WHERE clause — requires partitionBy on write"}, {"q": "What does inferSchema do?", "a": "Scans data to automatically detect column data types (costs an extra pass over the data)"}, {"q": "What is Delta Lake?", "a": "Parquet + ACID transactions + time travel + schema enforcement + merge/upsert support"}, {"q": "When to use CSV vs Parquet?", "a": "CSV for human-readable interchange; Parquet for storage/analytics (10-100x faster queries)"}, {"q": "What does mergeSchema do?", "a": "Allows reading files with different schemas by unioning all columns"}, {"q": "What is the JDBC source?", "a": "Reads from relational databases (PostgreSQL, MySQL, etc.) via JDBC connection"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-11';</script>
 </body>

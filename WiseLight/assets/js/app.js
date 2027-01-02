@@ -182,6 +182,18 @@ const Progress = {
     const total = this.curriculumTotal(cid);
     return total ? Math.min(100, Math.round((this.totalDone(cid) / total) * 100)) : 0;
   },
+  /* Core path (Section 11.7): electives and unchosen options do not count. */
+  coreTotal(cid) {
+    return (window.WL ? WL.corePhases(this._cid(cid)) : []).reduce((s, p) => s + Math.max(p.days, p.authored || 0), 0);
+  },
+  coreDone(cid) {
+    const p = this.get(cid);
+    return (window.WL ? WL.corePhases(this._cid(cid)) : []).reduce((acc, ph) => acc + Object.keys(p[ph.key] || {}).length, 0);
+  },
+  corePct(cid) {
+    const total = this.coreTotal(cid);
+    return total ? Math.min(100, Math.round((this.coreDone(cid) / total) * 100)) : 0;
+  },
 
   _updateStreak() {
     const today = new Date().toDateString();
@@ -236,14 +248,15 @@ function buildNavigation(activePage) {
       const pct = Progress.phasePct(p.key, cur.id);
       const badge = !p.folder ? '<span class="nav-badge nav-badge-muted">Planned</span>'
                   : pct === 100 ? '<span class="nav-badge nav-badge-done">Done</span>'
-                  : pct > 0 ? `<span class="nav-badge">${pct}%</span>` : '';
+                  : pct > 0 ? `<span class="nav-badge">${pct}%</span>`
+                  : !WL.isCore(p) ? '<span class="nav-badge nav-badge-muted">Elective</span>' : '';
       html += link(phaseHref(p, r), phaseIcon(p), `<span class="nav-num">${p.num}.</span> ${p.name}`, active === p.key, badge);
     });
   });
 
   html += `</nav>
     <div class="sidebar-footer">
-      <div>${cur.title}: <strong>${Progress.totalPct(cur.id)}%</strong></div>
+      <div>${cur.title}${WL.hasElectives(cur.id) ? ' core path' : ''}: <strong>${WL.hasElectives(cur.id) ? Progress.corePct(cur.id) : Progress.totalPct(cur.id)}%</strong></div>
       <div>Days completed: <strong>${Progress.totalDone(cur.id)}</strong></div>
     </div>`;
   sidebar.innerHTML = html;
@@ -910,7 +923,7 @@ function enhanceDayPage() {
   if (h1 && !page.querySelector('.lesson-context')) {
     const ctxLine = document.createElement('div');
     ctxLine.className = 'lesson-context';
-    ctxLine.innerHTML = `<span>${cur.title}</span><span aria-hidden="true">·</span><span>${p.category}</span><span aria-hidden="true">·</span><span>Phase ${p.num} of ${nb.count}: ${WLUI.esc(p.name)}</span>`;
+    ctxLine.innerHTML = `<span>${cur.title}</span><span aria-hidden="true">·</span><span>${p.category}</span><span aria-hidden="true">·</span><span>Phase ${p.num} of ${nb.count}: ${WLUI.esc(p.name)}</span>${WL.hasElectives(cur.id) ? `<span aria-hidden="true">·</span><span class="wl-path-tag ${WL.isCore(p) ? 'core' : 'elective'}">${WL.isCore(p) ? 'Core path' : 'Elective'}</span>` : ''}`;
     h1.parentNode.insertBefore(ctxLine, h1);
   }
   const meta = page && page.querySelector('.meta-bar');
@@ -975,7 +988,8 @@ function enhancePhasePage() {
   const walker = document.createTreeWalker(document.querySelector('.page') || document.body, NodeFilter.SHOW_TEXT);
   const fix = [];
   while (walker.nextNode()) if (/Phase \d+ of \d+/.test(walker.currentNode.nodeValue)) fix.push(walker.currentNode);
-  fix.forEach(n => { n.nodeValue = n.nodeValue.replace(/Phase \d+ of \d+/, `Phase ${p.num} of ${nb.count} · ${p.category}`); });
+  const pathLabel = WL.hasElectives(cur.id) ? (WL.isCore(p) ? ' · Core path' : ' · Elective') : '';
+  fix.forEach(n => { n.nodeValue = n.nodeValue.replace(/Phase \d+ of \d+/, `Phase ${p.num} of ${nb.count} · ${p.category}${pathLabel}`); });
 
   const heroTitle = document.querySelector('.hero .hero-title');
   if (heroTitle) heroTitle.textContent = p.name;
@@ -1112,7 +1126,7 @@ function initDayComplete() {
    assets/js/search-index.js (built by tools/build_search_index.py), loaded
    the first time search opens.
 ─────────────────────────────────────────────────────────── */
-const SEARCH_INDEX_V = '2026-12-28b';
+const SEARCH_INDEX_V = '2026-12-30m';
 
 // Stable ids for lesson headings so search results can deep-link to them.
 // Must match slug() in tools/build_search_index.py.

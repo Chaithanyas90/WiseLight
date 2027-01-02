@@ -1,0 +1,286 @@
+day: 65
+title: "Dynamic Programming VI: Advanced"
+subtitle: DP on trees, bitmasks and digits, expected values, optimisations and a recipe for new problems.
+module: "Module 0.9 — Algorithm Design Paradigms"
+hook: "Visiting 15 cities once each has more than a trillion orders. Remembering which set of cities is done reduces the work to a few million steps."
+bigidea: "The state can be a tree node, a set stored in bits, or a position in a number, as long as it captures everything the future needs."
+recap: "Yesterday: you used state machines and interval DP."
+before:
+  - text: "You can use bitmasks (Day 8)"
+    href: "day-08.html"
+  - text: "You can return answers from subtrees (Day 36)"
+    href: "day-36.html"
+  - text: "You can memoize (Day 60)"
+    href: "day-60.html"
+objectives:
+  - {icon: "🌳", title: "Do DP on a tree", why: "Children report several answers upwards."}
+  - {icon: "🧩", title: "Do DP over subsets with bitmasks", why: "It solves small assignment and tour problems."}
+  - {icon: "🎲", title: "See digit, probability and graph DP", why: "Other shapes of state."}
+  - {icon: "🧭", title: "Follow a recipe to find the state", why: "The hardest part becomes systematic."}
+sections:
+  - heading: "🌳 DP on trees"
+    body: |
+      Each branch of a company sends two figures to head office: the best if its manager attends, and the best if not.
+
+      **House robber III:** no two directly linked nodes may both be taken. Each node returns a pair, `[with, without]`.
+
+      - with = value + the children's `without`
+      - without = the best of each child
+
+      One post order walk: `O(n)`. The **tree diameter** (Day 36) is DP of the same kind.
+
+      TIP: Branch reports show returning two answers. Where it stops working: a company can consult again, while each node reports only once.
+  - heading: "🧩 Bitmask DP"
+    body: |
+      A checklist of places visited can be written as one number, one bit per place.
+
+      **Travelling salesman:** `best(mask, last)` is the cheapest way to finish when `mask` is visited and you stand at `last`. Time `O(n² × 2ⁿ)`, fine up to about 15 to 20 cities.
+
+      **Assigning tasks:** `mask` records which tasks are taken. The number of set bits says which worker is next: `O(n × 2ⁿ)`.
+  - heading: "🎲 Digits, chance and graphs"
+    body: |
+      To count number plates without repeated digits, fill one position at a time and track what is used.
+
+      - **Digit DP:** state is the position, a limit flag and what matters about earlier digits.
+      - **Probability DP:** add each next state's value times its chance.
+      - **DP on graphs:** shortest paths in a DAG, and Bellman-Ford over the number of edges.
+  - heading: "🧭 Optimisations and the recipe"
+    body: |
+      Tidy the workbench after the job works, not before.
+
+      Common speed ups: rolling arrays, prefix sums for range transitions, a **monotonic queue** for sliding maximums and the **convex hull trick** for certain line shaped costs.
+
+      **Ten steps:** read limits; try small cases; write the brute force; find the choices; name what the future needs; define the state; write the transition; set base cases; check the order and cost; then optimise.
+
+      WARN: If two different histories lead to the same state but need different futures, the state is missing something.
+    deeper:
+      label: "Go deeper: enumerating submasks (optional)"
+      body: |
+        `for (let s = mask; s; s = (s - 1) & mask)` visits every non empty submask. Doing this for every mask costs O(3ⁿ) in total, used for splitting a set into groups.
+terms:
+  - [Tree DP, "Combining children's answers at each node."]
+  - [Bitmask, "A set stored as bits."]
+  - [Digit DP, "Counting numbers position by position."]
+  - [Expected value, "The average outcome weighted by chance."]
+  - [Rolling array, "Keeping only recent rows."]
+  - [Monotonic queue, "A deque kept in order."]
+  - [State, "Everything the future depends on."]
+diagram:
+  title: "Finding a state"
+  desc: "From brute force to a named state and transition."
+  caption: "The state is what the rest of the search needs to know."
+  nodes:
+    - {label: "Brute force", sub: "choices", kind: src}
+    - {label: "Future needs", sub: "what matters", kind: proc}
+    - {label: "State", sub: "name it", kind: store}
+    - {label: "Memo", sub: "reuse", kind: out}
+check:
+  q: "Why does the travelling salesman state need both the set and the last city?"
+  a: "The set says what remains to visit, but the cost of the next step depends on where you stand now."
+examples:
+  - title: "Robbing a tree"
+    why: "Two values per node settle it."
+    steps:
+      - "Each call returns a pair."
+      - "The root takes the larger."
+    code: |
+      const node = (value, left = null, right = null) => ({ value, left, right });
+
+      function rob(root) {
+        const go = n => {
+          if (!n) return [0, 0];
+          const [lw, lo] = go(n.left), [rw, ro] = go(n.right);
+          return [n.value + lo + ro, Math.max(lw, lo) + Math.max(rw, ro)];
+        };
+        return Math.max(...go(root));
+      }
+
+      console.log(rob(node(3, node(2, null, node(3)), node(3, null, node(1)))));
+      console.log(rob(node(3, node(4, node(1), node(3)), node(5, null, node(1)))));
+  - title: "Salesman and task assignment"
+    why: "Sets as numbers."
+    steps:
+      - "`mask | (1 << v)` adds a city."
+      - "The number of assigned tasks is the next worker."
+    code: |
+      function tsp(d) {
+        const n = d.length, memo = new Map();
+        const go = (mask, last) => {
+          if (mask === (1 << n) - 1) return d[last][0];
+          const key = mask * n + last;
+          if (memo.has(key)) return memo.get(key);
+          let best = Infinity;
+          for (let v = 0; v < n; v++) {
+            if (!(mask & (1 << v))) best = Math.min(best, d[last][v] + go(mask | (1 << v), v));
+          }
+          memo.set(key, best);
+          return best;
+        };
+        return go(1, 0);
+      }
+
+      function assign(cost) {
+        const n = cost.length, dp = new Array(1 << n).fill(Infinity);
+        dp[0] = 0;
+        for (let mask = 0; mask < (1 << n); mask++) {
+          let worker = 0;
+          for (let m = mask; m; m &= m - 1) worker++;
+          for (let t = 0; t < n; t++) {
+            const next = mask | (1 << t);
+            if (next !== mask) dp[next] = Math.min(dp[next], dp[mask] + cost[worker][t]);
+          }
+        }
+        return dp[(1 << n) - 1];
+      }
+
+      console.log(tsp([[0, 10, 15, 20], [10, 0, 35, 25], [15, 35, 0, 30], [20, 25, 30, 0]]));
+      console.log(assign([[9, 2, 7], [6, 4, 3], [5, 8, 1]]));
+  - title: "Digits and probability"
+    why: "Two other kinds of state."
+    steps:
+      - "Count numbers of each length with different digits."
+      - "A knight stays on the board with a certain chance."
+    code: |
+      function uniqueDigits(n) {
+        let total = 1, block = 9;
+        for (let len = 1; len <= n; len++) {
+          total += block;
+          block *= 10 - len;
+        }
+        return total;
+      }
+
+      function knight(n, k, row, col) {
+        const memo = new Map();
+        const moves = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
+        const go = (r, c, left) => {
+          if (r < 0 || c < 0 || r >= n || c >= n) return 0;
+          if (!left) return 1;
+          const key = r + "," + c + "," + left;
+          if (!memo.has(key)) memo.set(key, moves.reduce((s, [a, b]) => s + go(r + a, c + b, left - 1) / 8, 0));
+          return memo.get(key);
+        };
+        return go(row, col, k);
+      }
+
+      console.log(uniqueDigits(1), uniqueDigits(2), uniqueDigits(3));
+      console.log(knight(3, 2, 0, 0));
+tryit:
+  title: "Watch masks in binary"
+  intro: "It counts the orders of visiting three places with a memo over sets."
+  code: |
+    const n = 3;
+    const memo = new Map();
+    function orders(mask) {
+      if (mask === (1 << n) - 1) return 1;
+      if (memo.has(mask)) return memo.get(mask);
+      let total = 0;
+      for (let v = 0; v < n; v++) if (!(mask & (1 << v))) total += orders(mask | (1 << v));
+      console.log("mask " + mask.toString(2).padStart(n, "0") + ": " + total);
+      memo.set(mask, total);
+      return total;
+    }
+    console.log("orders: " + orders(0));
+  next:
+    - do: "Change `n` to 4. There are 24 orders."
+      replace: [["const n = 3;", "const n = 4;"]]
+      expect: "orders: 24"
+    - do: "Change `n` to 1. There is 1 order."
+      replace: [["const n = 3;", "const n = 1;"]]
+      expect: "mask 0: 1\norders: 1"
+    - do: "Start with place 0 visited, `orders(1)`. Two orders remain."
+      replace: [["orders(0));", "orders(1));"]]
+      expect: "orders: 2"
+practice:
+  - title: "No two adjacent on a path"
+    task: |
+      Use the pair method on the chain 1, 5, 1, 1, 5.
+    hint: "Keep with and without as you go."
+    solution: |
+      let taken = 0, skipped = 0;
+      for (const v of [1, 5, 1, 1, 5]) [taken, skipped] = [skipped + v, Math.max(taken, skipped)];
+      console.log(Math.max(taken, skipped));
+    why: "Choosing both 5s gives 10."
+  - title: "Count subsets by mask"
+    task: |
+      Count the subsets of `[1,2,3]` with an even sum.
+    hint: "Loop over masks from 0 to 7."
+    solution: |
+      const a = [1, 2, 3];
+      let even = 0;
+      for (let mask = 0; mask < 8; mask++) {
+        const sum = a.reduce((s, x, i) => s + (mask & (1 << i) ? x : 0), 0);
+        if (sum % 2 === 0) even++;
+      }
+      console.log(even);
+    why: "The sets are empty, {2}, {1,3} and {1,2,3}."
+  - title: "Expected dice"
+    task: |
+      What is the expected number of rolls of a die until you see a 6?
+    hint: "E = 1 + (5/6) × E."
+assignments:
+  - {tier: 1, title: "Apply the recipe", task: "Write all ten steps for coin change."}
+  - {tier: 2, title: "Print the tour", task: "Return the order of cities for the salesman example."}
+quiz:
+  - q: "What does each node return in house robber III?"
+    options: ["One number", "Best with and without the node", "Its height", "A list of nodes"]
+    answer: 1
+    explain: "The parent needs both."
+  - q: "What does a bit in the mask mean?"
+    options: ["A distance", "Whether an item is in the set", "A worker's cost", "The answer"]
+    answer: 1
+    explain: "One bit per item."
+  - q: "Time of the bitmask salesman solution?"
+    options: ["O(n!)", "O(n² × 2ⁿ)", "O(n³)", "O(n log n)"]
+    answer: 1
+    explain: "Masks times last city times next city."
+  - q: "In task assignment, how is the next worker known?"
+    options: ["It is stored", "By counting the tasks already taken", "By sorting", "At random"]
+    answer: 1
+    explain: "Workers are assigned in order."
+  - q: "What is a sign your state is incomplete?"
+    options: ["It uses a Map", "Equal states need different futures", "It is one number", "It is slow to print"]
+    answer: 1
+    explain: "Something that matters is missing."
+  - q: "When should you optimise a DP?"
+    options: ["Before writing it", "After it is correct", "Never", "Only for trees"]
+    answer: 1
+    explain: "Correctness first."
+  - q: "Revision, Day 61: 0/1 knapsack loops capacity?"
+    options: ["Downwards", "Upwards", "Both", "Randomly"]
+    answer: 0
+    explain: "Each item is used once."
+  - q: "Revision, Day 63: edit distance allows?"
+    options: ["Insert, delete and replace", "Only swaps", "Only deletes", "Sorting"]
+    answer: 0
+    explain: "Those are the three operations."
+interview:
+  - {level: Advanced, q: "When do you use bitmask DP?", a: "When the state is a subset of a small set, about 20 items or fewer."}
+  - {level: Intermediate, q: "How does DP on trees work?", a: "Post order: each node combines its children's results, sometimes returning several values."}
+  - {level: Intermediate, q: "How do you find the state for a new problem?", a: "Write the brute force and ask what the remaining decisions need to know about the past."}
+mistakes:
+  - ["Bitmask on large n", "2ⁿ grows too fast."]
+  - ["A memo key that collides", "Use mask × n + last or a clear string."]
+  - ["Missing part of the state", "Wrong answers appear only on some inputs."]
+  - ["Optimising too early", "Bugs become harder to see."]
+summary:
+  - "Tree DP returns values upwards."
+  - "Bitmasks store sets."
+  - "Digit and probability DP use other states."
+  - "Follow the recipe for new problems."
+cheatsheet:
+  - ["Tree pair", "with, without", "Robber III"]
+  - ["Add to set", "`mask | (1 << v)`", "Bit"]
+  - ["In set", "`mask & (1 << v)`", "Test"]
+  - ["TSP", "`(mask, last)`", "`O(n² 2ⁿ)`"]
+  - ["Assignment", "count bits", "`O(n 2ⁿ)`"]
+  - ["Expected", "sum of value × chance", "Average"]
+flashcards:
+  - ["Full mask of n items?", "(1 << n) − 1."]
+  - ["Practical size for TSP DP?", "About 15 to 20."]
+  - ["Tree DP order?", "Post order."]
+  - ["Digit DP state includes?", "Position and a limit flag."]
+  - ["Submask loop total cost?", "O(3ⁿ)."]
+  - ["Monotonic queue speeds what?", "Sliding maximum or minimum."]
+  - ["First recipe step?", "Read the limits."]
+  - ["Knight probability state?", "Row, column and moves left."]

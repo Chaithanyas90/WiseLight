@@ -4,10 +4,12 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Phase 13 Day 5 — Delta Lake on Databricks | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<title>Phase 14 Day 5 — Delta Lake on Databricks | CDE</title>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
 <link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<script src="day-05.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -40,7 +42,8 @@
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A Delta table that receives thousands of small streaming writes every hour becomes slow to query and expensive to store — this lesson shows you the exact commands to fix that, recover from mistakes, and feed downstream pipelines with only the rows that changed.</p><p class="wl-bigidea"><strong>Big idea:</strong> Delta Lake gives you file-level control, historical recovery, and row-level change tracking without leaving SQL.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A Delta table that receives thousands of small streaming writes every hour becomes slow to query and expensive to store — this lesson shows you the exact commands to fix that, recover from mistakes, and feed downstream pipelines with only the rows that changed.</p><p class="wl-bigidea"><strong>Big idea:</strong> Delta Lake gives you file-level control, historical recovery, and row-level change tracking without leaving SQL.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div>
+<div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Delta Lake basics.</strong> You have met the transaction log, time travel, <code>MERGE</code>, <code>OPTIMIZE</code> and <code>VACUUM</code> once already (<a href="../phase-09_Lakehouse/day-02.html">Lakehouse, Day 2</a>).</li><li><strong>Delta tables from PySpark.</strong> You have written and read a Delta table (<a href="../phase-12_PySpark/day-09.html">PySpark, Day 9</a>).</li><li><strong>CREATE TABLE, INSERT, UPDATE and DELETE.</strong> Today's exercises use all four (<a href="../phase-02_SQL/day-07.html">SQL, Day 7</a>).</li><li><strong>Running SQL on Databricks.</strong> You can use a <code>%sql</code> cell or the SQL Editor (<a href="day-03.html">Day 3</a> and <a href="day-04.html">Day 4</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">📦</span><div class="obj-text"><strong>Compact small files with OPTIMIZE</strong>Reduces the number of files a query must open, which directly speeds up reads on large tables.</div></div>
@@ -49,11 +52,13 @@
 <div class="obj-item"><span class="obj-icon">🔄</span><div class="obj-text"><strong>Stream row-level changes with Change Data Feed</strong>Change Data Feed lets downstream jobs process only the rows that changed, not the whole table.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you ran SQL on a SQL Warehouse and built dashboards and alerts. Today you look after the Delta tables underneath those queries: keeping them fast, cleaning up old files, and reading their history.</p>
+<div class="wl-later"><strong>You will meet this later.</strong> Table names such as <code>main.silver.customers</code> have three parts: catalog, schema and table. Day 6 explains them. Today, read the whole name as one table.</div>
 <div class="section-block">
-<div class="section-heading">📦 OPTIMIZE: Solving the Small-File Problem</div><p>Picture a library where every page of a book sits in its own folder. Finding a chapter means opening hundreds of folders. That is what a table with thousands of tiny files feels like to a query engine.</p><p><code>OPTIMIZE</code> is the librarian who gathers those loose pages into a few thick binders, each aiming for roughly 1 GB. The words stay the same. Only the packaging changes, and queries get faster.</p><ol class="wl-steps"><li>Streaming or frequent batch writes leave behind lots of tiny Parquet files.</li><li>You run <code>OPTIMIZE</code> on the table.</li><li>It reads the small files and rewrites them as fewer, larger files of about 1 GB.</li><li>The old small files stay on disk for now. A later <code>VACUUM</code> cleans them up.</li></ol>
+<div class="section-heading">📦 OPTIMIZE: Solving the Small-File Problem</div><p>Picture a library where every page of a book sits in its own folder. Finding a chapter means opening hundreds of folders. That is what a table with thousands of tiny files feels like to a query engine.</p><p><code>OPTIMIZE</code> is the librarian who gathers those loose pages into a few thick binders, each aiming for roughly 1 GB. The words stay the same. Only the packaging changes, and queries get faster.</p>
 
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>OPTIMIZE table_name  -- bin-packs small files into ~1 GB files</pre></div>
-<ul class="wl-points"><li><strong>Small-file problem</strong> shows up when constant streaming or batch writes pile up thousands of tiny files. The engine spends its time opening files instead of reading data, so queries slow down.</li><li><strong>Bin-packing</strong> is the trick behind <code>OPTIMIZE</code>. Think of packing small items into a few big boxes instead of leaving them scattered.</li><li><strong>Data is unchanged</strong> after the run. Every row is still there, and only the way files are laid out on disk is different.</li><li><strong>Run periodically</strong>, for example every night or right after a big batch load. That keeps small files from piling up.</li><li><strong>Safe to run</strong> even while people are reading the table or other jobs are writing to it. You don't need to pause anything.</li><li><strong>Old small files</strong> hang around after the rewrite. Deleting them is a separate job, and <code>VACUUM</code> does it.</li></ul>
+<ul class="wl-points"><li><strong>Small-file problem</strong> shows up when constant streaming or batch writes pile up thousands of tiny Parquet files. The engine spends its time opening files instead of reading data, so queries slow down.</li><li><strong>Bin-packing</strong> is the trick behind <code>OPTIMIZE</code>. Think of packing small items into a few big boxes instead of leaving them scattered.</li><li><strong>Data is unchanged</strong> after the run. Every row is still there, and only the way files are laid out on disk is different.</li><li><strong>Run periodically</strong>, for example every night or right after a big batch load. That keeps small files from piling up.</li><li><strong>Safe to run</strong> even while people are reading the table or other jobs are writing to it. You don't need to pause anything.</li><li><strong>Old small files</strong> hang around after the rewrite. Deleting them is a separate job, and <code>VACUUM</code> does it.</li></ul>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Imagine copying many sticky notes onto one tidy notebook page. The words are identical, but you flip fewer pages. The analogy has a limit, though. <code>OPTIMIZE</code> really rewrites bytes on disk, so it uses real compute time.</div></div>
 </div>
 <div class="section-block">
@@ -76,7 +81,7 @@ ALTER TABLE table_name SET CLUSTER BY (region, signup_date)</pre></div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Once <code>VACUUM</code> deletes a file, any time travel query that needs it fails for good. Never set retention shorter than your longest-running query or your required audit window.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🕰️ Time Travel: Querying Table History</div><p>Think of a video game that autosaves every time something changes. If you make a bad move, you can look at an earlier save or go back to it. Delta tables work like that.</p><p>Each write adds a new version entry to the Delta transaction log. You can query any past state of the table or restore it.</p><ol class="wl-steps"><li>Every write adds a new version to the log.</li><li>Use <code>DESCRIBE HISTORY</code> to see the versions and when they happened.</li><li>Read an older snapshot with a version number or a timestamp.</li><li>If you need to undo something, restore the live table to a chosen version.</li></ol>
+<div class="section-heading">🕰️ Time Travel: Querying Table History</div><p>Think of a video game that autosaves every time something changes. If you make a bad move, you can look at an earlier save or go back to it. Delta tables work like that.</p><p>Each write adds a new version entry to the Delta transaction log. You can query any past state of the table or restore it.</p>
 
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Inspect all versions
 DESCRIBE HISTORY table_name
@@ -94,7 +99,7 @@ RESTORE TABLE table_name TO VERSION AS OF 2</pre></div>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>Time travel only works inside your <code>VACUUM</code> retention window. Decide on your retention period before you run <code>VACUUM</code>, so you don't lose audit access by accident.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">🔄 Change Data Feed for CDC Pipelines</div><p>Suppose a shop manager wants to know what changed in the stockroom today. Recounting every shelf would be silly. A list of items added, edited or removed is much quicker.</p><p>Change Data Feed gives you that list. It records every row-level INSERT, UPDATE and DELETE, so downstream jobs process only what changed and not the whole table.</p><ol class="wl-steps"><li>Enable Change Data Feed on the table before the changes you care about happen.</li><li>Writes happen as usual: inserts, updates and deletes.</li><li>Call <code>table_changes()</code> with the table name and a start and end version.</li><li>Process the returned changes and read <code>_change_type</code> to see what kind each one is.</li></ol>
+<div class="section-heading">🔄 Change Data Feed for CDC Pipelines</div><p>Suppose a shop manager wants to know what changed in the stockroom today. Recounting every shelf would be silly. A list of items added, edited or removed is much quicker.</p><p>Change Data Feed gives you that list. It records every row-level INSERT, UPDATE and DELETE, so downstream jobs process only what changed and not the whole table.</p>
 
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Enable Change Data Feed on a table
 ALTER TABLE t
@@ -336,12 +341,33 @@ FROM   _cdf
 WHERE  change_type IN ('update_preimage', 'update_postimage')
 GROUP BY region;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>At the end, record a version 5 DELETE of all Tokyo customers: insert their rows into <code>_cdf</code> with <code>change_type = 'delete'</code>, then <code>DELETE</code> them and add a <code>_delta_log</code> row. The CDF shows deletes for customers 8 and 9.</li><li>Write a CTE over <code>_cdf WHERE version &gt;= 1</code> and join it to <code>_delta_log</code> on version: each of the 10 change rows also shows its operation and detail.</li><li>Self-join <code>_cdf</code> (preimage to postimage on version and customer_id) and keep rows where <code>ABS(post.spend - pre.spend) &gt; 10</code>: Amara (v1, +14.25) and Priya (v4, +59.17) qualify.</li></ul></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
+<p>Exercise 1 follows Example 1 on the Code tab closely: create a Delta table, change it a few times, then read its history. Run the SQL in a notebook <code>%sql</code> cell or in the SQL Editor. If you have no workspace today, read the hints and solutions and use the SQL console on the Code tab, which imitates versions and the change feed.</p>
 <div class="card"><div class="card-title">Exercise 1: Delta CRUD Operations</div>
 <p>1. Create a Delta table with 5 columns (id, name, city, amount, ts)</p>
 <p>2. INSERT 20 rows of sample data</p>
 <p>3. UPDATE rows where city = "London" — set amount = amount * 1.1</p>
 <p>4. DELETE rows where amount &lt; 10</p>
 <p>5. Run <code>DESCRIBE HISTORY</code> and verify 4 versions exist</p>
+<div class="hint">Run each statement on its own, because every write creates one table version. Use <code>current_timestamp()</code> for the <code>ts</code> column. Make sure a few rows have the city London and a few have an amount below 10, so the UPDATE and DELETE each change something.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>CREATE TABLE practice_orders (
+  id     INT,
+  name   STRING,
+  city   STRING,
+  amount DECIMAL(10,2),
+  ts     TIMESTAMP
+) USING DELTA;
+
+INSERT INTO practice_orders VALUES
+  (1, 'Amara', 'London', 142.50, current_timestamp()),
+  (2, 'Lena',  'Berlin',  88.00, current_timestamp()),
+  (3, 'Yuki',  'Tokyo',    4.75, current_timestamp()),
+  (4, 'Priya', 'London',  55.30, current_timestamp());
+  -- add 16 more rows to the same VALUES list to reach 20
+
+UPDATE practice_orders SET amount = amount * 1.1 WHERE city = 'London';
+
+DELETE FROM practice_orders WHERE amount &lt; 10;
+
+DESCRIBE HISTORY practice_orders;</pre></div><p><strong>Why:</strong> <code>DESCRIBE HISTORY</code> lists four versions, numbered from 0: version 0 is the <code>CREATE TABLE</code>, version 1 the insert, version 2 the update and version 3 the delete. Each write added one entry to the transaction log. In the four rows shown, the update raises 142.50 to 156.75 and 55.30 to 60.83, and the delete removes Yuki (4.75).</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 2: Time Travel and Restore</div>
 <p>1. Query the table at VERSION AS OF 0 (original insert)</p>
@@ -349,6 +375,17 @@ GROUP BY region;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul cl
 <p>3. RESTORE the table to version 1 (before the delete)</p>
 <p>4. Verify the deleted rows are back</p>
 <p>5. Discuss: when would you use RESTORE in production?</p>
+<div class="hint">Read your own <code>DESCRIBE HISTORY</code> output before you pick version numbers. If you created the table first and inserted afterwards, as in the Exercise 1 solution, version 0 is the empty table and version 1 is the original insert. The version just before the delete is then 2, not 1. Use the numbers that match your history.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- Row count right after the original insert
+SELECT COUNT(*) FROM practice_orders VERSION AS OF 1;
+
+-- Row count now (after the delete)
+SELECT COUNT(*) FROM practice_orders;
+
+-- Go back to the version just before the delete
+RESTORE TABLE practice_orders TO VERSION AS OF 2;
+
+-- The deleted rows are back
+SELECT COUNT(*) FROM practice_orders;</pre></div><p><strong>Why:</strong> <code>VERSION AS OF</code> only reads an old snapshot and leaves the live table alone. <code>RESTORE</code> changes the live table, and it is itself recorded as a new version, so nothing is lost from the history. In production you use <code>RESTORE</code> to undo a bad write, such as an accidental <code>DELETE</code> or a faulty load. It only works while the old files still exist, so it must happen inside the <code>VACUUM</code> retention window.</p></div>
 </div>
 <div class="card"><div class="card-title">Exercise 3: MERGE Upsert Pattern</div>
 <p>1. Create a "staging" table with 10 rows (5 existing IDs + 5 new)</p>
@@ -356,8 +393,9 @@ GROUP BY region;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul cl
 <p>3. Verify: updated rows have new values, new rows were inserted</p>
 <p>4. Run the same MERGE again — confirm it is idempotent</p>
 <p>5. Add a WHEN MATCHED AND source.is_deleted THEN DELETE clause</p>
+<div class="hint">Copy the <code>MERGE INTO ... USING ... ON ...</code> statement from Example 1 and change the table names and the key column. Running it twice gives the same result, because the second run finds every ID already matched and only rewrites the same values. For step 5, add an <code>is_deleted</code> BOOLEAN column to the staging table and put <code>WHEN MATCHED AND source.is_deleted THEN DELETE</code> above the plain <code>WHEN MATCHED</code> line.</div>
 </div></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card"><div class="card-title">Assignment 1: Delta Table Maintenance Script (Mini)</div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card"><div class="card-title">Assignment 1: Delta Table Maintenance Script (Mini)</div>
 <p>Write a SQL script that runs OPTIMIZE, ZORDER, and VACUUM on a table. Include comments explaining when each should run and what retention to set for VACUUM.</p>
 </div><div class="card"><div class="card-title">Assignment 2: SCD Type 2 with MERGE (Medium)</div>
 <p>Implement a Slowly Changing Dimension Type 2 using MERGE: maintain current and historical records with effective_from, effective_to, and is_current columns. Test with 3 rounds of source data changes.</p>
@@ -380,16 +418,16 @@ GROUP BY region;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul cl
 <div class="answer-item"><div class="answer-q">Q2: What is replacing Z-ORDER as the recommended approach?</div><div class="answer-correct">✅ B) Liquid Clustering</div><div class="answer-explain">Liquid Clustering is the recommended modern replacement because it re-clusters data incrementally and automatically, whereas Z-ORDER requires a full rewrite on every run; partitioning and bucketing are different layout strategies that do not replace Z-ORDER's multi-column co-location.</div></div>
 <div class="answer-item"><div class="answer-q">Q3: What happens if you VACUUM with retention shorter than time travel history?</div><div class="answer-correct">✅ B) Older versions become inaccessible</div><div class="answer-explain">VACUUM permanently deletes the physical files that older versions depend on, so those versions become inaccessible — the data is not corrupted (option C) and the table itself is not dropped (option D); you simply cannot reconstruct the state that relied on the deleted files.</div></div>
 <div class="answer-item"><div class="answer-q">Q4: What does Change Data Feed record?</div><div class="answer-correct">✅ B) Row-level changes: insert, update_preimage, update_postimage, delete</div><div class="answer-explain">CDF records four row-level change types — insert, update_preimage, update_postimage, and delete — giving downstream consumers the full before-and-after picture of every change; it does not record query history (option A) or schema changes (option C).</div></div>
-<div class="answer-item"><div class="answer-q">Q5: How do you query a previous table version?</div><div class="answer-correct">✅ A) SELECT * FROM table VERSION AS OF 5</div><div class="answer-explain">The correct SQL syntax for Delta time travel is &lt;code&gt;SELECT * FROM table VERSION AS OF 5&lt;/code&gt;; the @v5 syntax (option B) is not valid Delta SQL, and RESTORE (option D) changes the table's current state rather than just reading a past version.</div></div>
+<div class="answer-item"><div class="answer-q">Q5: How do you query a previous table version?</div><div class="answer-correct">✅ A) SELECT * FROM table VERSION AS OF 5</div><div class="answer-explain">The correct SQL syntax for Delta time travel is <code>SELECT * FROM table VERSION AS OF 5</code>; the @v5 syntax (option B) is not valid Delta SQL, and RESTORE (option D) changes the table's current state rather than just reading a past version.</div></div>
 </div>
 <div class="tab-pane" id="interview"><div class="section-heading"><span class="icon">🎤</span>Interview</div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What is the small-file problem in Delta Lake, and how do you fix it?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Frequent streaming or batch writes each create new Parquet files. Over time a table can accumulate thousands of tiny files, and every query must open each one separately, making reads slow. <strong><code>OPTIMIZE table_name</code></strong> fixes this by bin-packing the small files into fewer large files (targeting ~1 GB each) without changing any data values. You typically schedule OPTIMIZE to run nightly or after large batch loads.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>When would you choose Liquid Clustering over Z-ORDER, and what is the key operational difference?<span class="iq-arrow">▶</span></div><div class="iq-body"><p><strong>Liquid Clustering</strong> is preferred for new tables because you set it once with <code>ALTER TABLE SET CLUSTER BY (col)</code> and Delta re-clusters data incrementally in the background — no separate OPTIMIZE run is needed. <strong>Z-ORDER</strong> requires you to run <code>OPTIMIZE ... ZORDER BY</code> explicitly each time, which rewrites all files. For existing tables already using Z-ORDER, migrating is possible but requires a full rewrite, so the choice often depends on whether you are starting fresh or maintaining a legacy table.</p></div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge adv">Advanced</span>A downstream team asks you to build an incremental CDC pipeline that processes only changed rows from a Delta table. How would you design this using Delta Lake features?<span class="iq-arrow">▶</span></div><div class="iq-body"><p>Enable <strong>Change Data Feed</strong> on the source table: <code>ALTER TABLE t SET TBLPROPERTIES ('delta.enableChangeDataFeed' = 'true')</code>. The downstream job then calls <code>table_changes('schema.table', last_processed_version)</code> to retrieve only the rows that changed since the last run, each tagged with a <code>_change_type</code> of <em>insert</em>, <em>update_preimage</em>, <em>update_postimage</em>, or <em>delete</em>. The job stores the latest processed version number and uses it as the start version on the next run, making the pipeline <strong>incremental and idempotent</strong>. This avoids full table scans and scales well as the source table grows.</p></div></div></div>
 <div class="tab-pane" id="mistakes"><div class="section-heading"><span class="icon">⚠️</span>Mistakes</div>
-<div class="card mb-12"><div class="card-title">🚫 Common Mistake 1</div><p>Avoid this frequent error when working with this concept.</p></div>
-<div class="card mb-12"><div class="card-title">🚫 Common Mistake 2</div><p>Another pitfall to watch out for.</p></div>
-<div class="card mb-12"><div class="card-title">🚫 Common Mistake 3</div><p>A third common error and how to avoid it.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Setting VACUUM retention shorter than you need</div><p><code>VACUUM</code> deletes old files for good. Any time travel query or <code>RESTORE</code> that needs them then fails. Decide how far back you must be able to look, for example 720 hours for 30 days, and never retain less than that.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Expecting OPTIMIZE to free storage</div><p><code>OPTIMIZE</code> writes new, larger files and leaves the old small ones on disk, so storage grows at first. The old files are only removed when <code>VACUUM</code> runs after the retention period.</p></div>
+<div class="card mb-12"><div class="card-title">🚫 Turning on Change Data Feed too late</div><p>Change Data Feed does not back-fill. It only records changes made after you enable it. Enable it when you create the table, or as early as you can, or the change stream will have gaps.</p></div>
 </div>
 <div class="tab-pane" id="summary"><div class="section-heading"><span class="icon">📋</span>Summary</div><div class="card"><ul class="obj-list">
 <li class="obj-item">Delta Lake adds ACID transactions, schema enforcement, and time travel on top of Parquet files</li>
@@ -418,8 +456,8 @@ GROUP BY region;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul cl
 <script>
 window.FLASHCARD_DATA = [{"q": "What does OPTIMIZE do?", "a": "Compacts small files into ~1GB target files — fixes small file problem from streaming/appends"}, {"q": "Z-ORDER vs Liquid Clustering?", "a": "Z-ORDER: manual, requires OPTIMIZE run. Liquid: automatic, incremental, self-tuning — preferred for new tables"}, {"q": "What does VACUUM do?", "a": "Removes old files not referenced by current version — frees storage but breaks old time travel"}, {"q": "Default VACUUM retention?", "a": "7 days (168 hours) — protects time travel queries within that window"}, {"q": "How to enable Change Data Feed?", "a": "ALTER TABLE SET TBLPROPERTIES (delta.enableChangeDataFeed = true)"}, {"q": "How to query change data?", "a": "SELECT * FROM table_changes('table_name', start_version)"}, {"q": "What is data skipping?", "a": "Delta stores min/max statistics per file — queries skip files that can't contain matching rows"}, {"q": "Time travel syntax?", "a": "SELECT * FROM table VERSION AS OF N or TIMESTAMP AS OF 'datetime'"}];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/sqlrunner.js?v=3"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-13';</script>
 </body>

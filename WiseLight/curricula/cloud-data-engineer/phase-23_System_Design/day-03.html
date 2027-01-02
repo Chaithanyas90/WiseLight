@@ -1,8 +1,10 @@
 <!DOCTYPE html>
 
 <html data-theme="light" lang="en">
-<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 23 Day 3 — Batch Processing Architecture | CDE</title><link href="../../../assets/css/main.css?v=12" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
+<head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Phase 27 Day 3 — Batch Processing Architecture | CDE</title><link href="../../../assets/css/main.css?v=13" rel="stylesheet"/><link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
 <link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<script src="day-03.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -28,7 +30,8 @@
 <button class="tab-btn" data-tab="summary">📋 Summary</button>
 <button class="tab-btn" data-tab="cheatsheet">📄 Cheat Sheet</button>
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button></div>
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A scheduler retries your overnight pipeline at 3 AM and you wake up to doubled order counts in the warehouse. This lesson shows you how to design batch pipelines that are safe to retry, easy to backfill, and guaranteed to finish on time.</p><p class="wl-bigidea"><strong>Big idea:</strong> Reliable batch pipelines are idempotent, date-parameterized, and sized to meet a deadline.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">A scheduler retries your overnight pipeline at 3 AM and you wake up to doubled order counts in the warehouse. This lesson shows you how to design batch pipelines that are safe to retry, easy to backfill, and guaranteed to finish on time.</p><p class="wl-bigidea"><strong>Big idea:</strong> Reliable batch pipelines are idempotent, date-parameterized, and sized to meet a deadline.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div>
+<div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Partitions.</strong> Splitting a table by date so that a query or a job touches one slice (<a href="day-02.html">Day 2</a>).</li><li><strong>Airflow DAGs.</strong> Tasks, dependencies and scheduled runs (<a href="../phase-14_Airflow/day-02.html">Apache Airflow, Day 2</a>).</li><li><strong>Delta Lake MERGE.</strong> Updating and inserting rows in one statement (<a href="../phase-09_Lakehouse/day-02.html">Lakehouse, Day 2</a>).</li><li><strong>Spark partitions and executors.</strong> How a Spark job is split and tuned (<a href="../phase-11_Spark/day-07.html">Apache Spark, Day 7</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🔁</span><div class="obj-text"><strong>Design pipelines that are safe to retry</strong>Idempotent pipelines prevent duplicate data when a scheduler re-runs a failed job.</div></div>
@@ -37,6 +40,7 @@
 <div class="obj-item"><span class="obj-icon">🔀</span><div class="obj-text"><strong>Choose the right orchestration pattern</strong>Sequential, parallel, and diamond DAG shapes each suit different dependency structures.</div></div>
 </div></div>
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you chose how to partition, replicate and store data at scale. Today you design the nightly batch jobs that fill that storage, so that they can be retried, re-run for old dates, and finished before a deadline.</p>
 <div class="section-block">
 <div class="section-heading">🔁 Idempotency: Safe Retries Every Time</div><p>Picture an elevator button. Press it once or press it five times, and the elevator still comes to your floor. Nothing breaks. That is the feel you want from a data pipeline.</p><p>This is called idempotency: running a pipeline once or ten times gives exactly the same output. A data engineer cares because schedulers retry failed work on their own, and a retry should never leave you with a mess.</p>
 <ul class="wl-points"><li><strong>Automatic retries</strong> — your scheduler will re-run stages without asking you, so every stage has to be safe to run again without corrupting data.</li><li><strong>Overwrite the partition</strong> — instead of piling new rows on top of old ones, swap out the whole date partition. Run it twice and the partition looks the same.</li><li><strong>MERGE / upsert</strong> — match rows on a business key. If the key exists, update it. If not, insert it. You never blindly append.</li><li><strong>Deterministic IDs</strong> — build the row key from the source data itself. The same input then always gives the same key, so a repeat run cannot invent new identities.</li></ul>
@@ -49,7 +53,7 @@
 SELECT *
 FROM source_table
 WHERE updated_at &gt; last_watermark  -- last_watermark stored in control table</pre></div>
-<ul class="wl-points"><li><strong>Full reload</strong> — reads every row on every run. On a 1 TB table that changes by 10 GB a day, you waste 99 % of the compute.</li><li><strong>Watermark</strong> — save the last processed timestamp in a control table, then ask only for newer rows. It is simple and widely supported.</li><li><strong>CDC (Change Data Capture)</strong> — a tool such as Debezium reads the database transaction log and sees row-level inserts, updates and deletes. It is more precise, but you need log access.</li><li><strong>Snapshot diff</strong> — take today's full snapshot and compare it with the previous one. This helps when the source has no timestamp column.</li><li><strong>Use full reload only</strong> for small reference tables, or for sources that offer no way to track changes.</li></ul>
+<ul class="wl-points"><li><strong>Full reload</strong> — reads every row on every run. On a 1 TB table that changes by 10 GB a day, you waste 99 % of the compute. Use it only for small reference tables, or for sources that offer no way to track changes.</li><li><strong>Watermark</strong> — save the last processed timestamp in a control table, then ask only for newer rows. It is simple and widely supported.</li><li><strong>CDC (Change Data Capture)</strong> — a tool such as Debezium (you met it in <a href="../phase-15_Kafka/day-05.html">Kafka, Day 5</a>) reads the database transaction log and sees row-level inserts, updates and deletes. It is more precise, but you need log access.</li><li><strong>Snapshot diff</strong> — take today's full snapshot and compare it with the previous one. This helps when the source has no timestamp column.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Pattern</th><th>Mechanism</th><th>Best for</th></tr><tr><td>Watermark</td><td>Query <code>WHERE updated_at &gt; last_watermark</code></td><td>Sources with a reliable timestamp column</td></tr><tr><td>CDC</td><td>Read database transaction log via Debezium</td><td>High-precision change tracking with log access</td></tr><tr><td>Snapshot diff</td><td>Compare current snapshot to previous snapshot</td><td>Sources with no timestamp or log support</td></tr><tr><td>Full reload</td><td>Read all rows every run</td><td>Small reference tables only</td></tr></table></div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>A classic mistake is appending rows with no deduplication. If your watermark query overlaps by even one second, duplicates appear. Always pair incremental extraction with an idempotent write strategy.</div></div>
 </div>
@@ -64,9 +68,8 @@ python run_pipeline.py \
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>If your pipeline was not date-parameterized from the start, a backfill means rewriting code under pressure. That is the worst possible moment to change things.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">⏱️ SLA Design: Work Backward from Deadline</div><p>Say you must catch a train at 07:00. You do not start from the platform. You count backward: ride time, walking time, a little spare time. SLA design works the same way.</p><p>An SLA (Service Level Agreement) is a promise that data will be ready by a set time, such as 07:00 UTC. You plan the schedule by working backward from that deadline.</p><ol class="wl-steps"><li>Set the sink deadline: when must the data be in the warehouse? For example, 07:00.</li><li>Subtract the transform time. If the heaviest transformation takes 90 minutes, transforms must start by 05:30.</li><li>Subtract the extract time. If extraction takes 30 minutes, the source must be ready by 05:00.</li><li>Add a buffer of at least 20 % of total runtime, and schedule the start earlier than 05:00 to cover it. Here the total is 120 minutes, so 20 % is 24 minutes, and the start would be around 04:36 or earlier.</li><li>Watch data freshness continuously, so you hear about lateness early.</li></ol>
-<ul class="wl-points"><li><strong>Set the sink deadline</strong> — begin with the moment the data must land in the warehouse, such as 07:00.</li><li><strong>Subtract transform time</strong> — a 90-minute transformation means it has to begin by 05:30.</li><li><strong>Subtract extract time</strong> — with 30 minutes of extraction, the source has to be ready by 05:00.</li><li><strong>Add a buffer</strong> — keep at least 20 % of total runtime in reserve for slow days.</li><li><strong>Monitor data freshness continuously</strong> — raise an alert while the pipeline is running late, not after the deadline has already slipped by.</li></ul>
-<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Step</th><th>Example time</th><th>Rule</th></tr><tr><td>Sink deadline</td><td>07:00</td><td>When must data be in the warehouse?</td></tr><tr><td>Start transforms</td><td>05:30</td><td>Subtract 90 min transform time</td></tr><tr><td>Source ready</td><td>05:00</td><td>Subtract 30 min extract time</td></tr><tr><td>Scheduled start</td><td>04:45</td><td>Add ≥ 20 % buffer on total runtime</td></tr></table></div>
+<div class="section-heading">⏱️ SLA Design: Work Backward from Deadline</div><p>Say you must catch a train at 07:00. You do not start from the platform. You count backward: ride time, walking time, a little spare time. SLA design works the same way.</p><p>An SLA (Service Level Agreement) is a promise that data will be ready by a set time, such as 07:00 UTC. You plan the schedule by working backward from that deadline.</p><ol class="wl-steps"><li>Set the sink deadline: when must the data be in the warehouse? For example, 07:00.</li><li>Subtract the transform time. If the heaviest transformation takes 90 minutes, transforms must start by 05:30.</li><li>Subtract the extract time. If extraction takes 30 minutes, the source must be ready by 05:00.</li><li>Add a buffer of at least 20 % of total runtime, kept in reserve for slow days, and schedule the start earlier than 05:00 to cover it. Here the total is 120 minutes, so 20 % is 24 minutes, and the start would be around 04:36 or earlier.</li><li>Monitor data freshness continuously. Raise an alert while the pipeline is running late, not after the deadline has already slipped by.</li></ol>
+<div class="wl-table-wrap"><table class="cheat-table"><tr><th>Step</th><th>Example time</th><th>Rule</th></tr><tr><td>Sink deadline</td><td>07:00</td><td>When must data be in the warehouse?</td></tr><tr><td>Start transforms</td><td>05:30</td><td>Subtract 90 min transform time</td></tr><tr><td>Source ready</td><td>05:00</td><td>Subtract 30 min extract time</td></tr><tr><td>Scheduled start</td><td>04:36</td><td>Add ≥ 20 % buffer on total runtime</td></tr></table></div>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>An alert that fires after the deadline is missed is just a post-mortem. Alert on latency trends instead, so you can step in before the SLA is breached.</div></div>
 </div>
 <div class="section-block">
@@ -269,7 +272,7 @@ print("\n--- Final warehouse contents ---")
 for row in cur.execute("SELECT * FROM warehouse_orders ORDER BY order_id"):
     print(row)
 
-conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a fourth source row with an updated_at older than today's watermark and watch it get excluded.</li><li>Change order 1's status to 'returned' and rerun to see the MERGE overwrite only that field.</li><li>Print the watermark value after each run to observe how it advances with every pipeline execution.</li></ul><h3 class="mt-16">SQL console version of this simulation</h3><p>The Python program above stores its state in an in-memory SQLite database. Here is the same database in the SQL console, so you can query it directly.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE source_orders (
+conn.close()</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Add a fourth source row with an updated_at older than today's watermark and watch it get excluded.</li><li>Change order 1's status to 'returned' and rerun to see the MERGE overwrite only that field.</li><li>Print the watermark value after each run to observe how it advances with every pipeline execution.</li></ul><details class="wl-more"><summary>More examples (optional) · 1 more</summary><h3 class="mt-16">SQL console version of this simulation</h3><p>The Python program above stores its state in an in-memory SQLite database. Here is the same database in the SQL console, so you can query it directly.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE source_orders (
         order_id INTEGER PRIMARY KEY,
         customer_id INTEGER,
         amount REAL,
@@ -328,13 +331,63 @@ SELECT COUNT(*) FROM warehouse_orders;
 
 SELECT * FROM source_orders WHERE updated_at &gt; '2026-12-27 22:17:56';
 
-SELECT * FROM warehouse_orders ORDER BY order_id;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Click <strong>Tables</strong> to see the 3 table(s) the simulation created (<code>source_orders</code>, <code>warehouse_orders</code>, <code>control_watermarks</code>) and their row counts.</li><li>Add <code>SELECT COUNT(*) FROM source_orders;</code> at the end and run: one result table per statement.</li><li>Change a query and run again: every run starts from the same freshly built database, so nothing you do here is permanent.</li></ul></div></div>
+SELECT * FROM warehouse_orders ORDER BY order_id;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul class="wl-try-next"><li>Click <strong>Tables</strong> to see the 3 table(s) the simulation created (<code>source_orders</code>, <code>warehouse_orders</code>, <code>control_watermarks</code>) and their row counts.</li><li>Add <code>SELECT COUNT(*) FROM source_orders;</code> at the end and run: one result table per statement.</li><li>Change a query and run again: every run starts from the same freshly built database, so nothing you do here is permanent.</li></ul></details></div></div>
 <div class="tab-pane" id="practice"><div class="section-block"><div class="section-heading">🏋 Practice</div>
-<div class="card mb-12"><div class="card-title">Exercise 1: Incremental Pipeline</div><p>Design an incremental pipeline for an orders table (50M rows, 100K new/day). Compare: watermark, CDC with Debezium, and full reload. Estimate processing time and cost for each. Implement the winner in Spark.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 2: Job Sizing</div><p>Given: 2TB daily batch, 4-hour SLA, Spark cluster. Calculate: optimal partitions, executor count, memory per executor. Run with AQE enabled and compare to manual tuning. Document the sizing formula.</p></div>
-<div class="card mb-12"><div class="card-title">Exercise 3: Backfill Strategy</div><p>You need to backfill 2 years of data (730 days × 10GB/day = 7.3TB). Design: parallelism strategy, checkpoint/resume on failure, validation, and cost estimate. Implement with date-range partitioned writes.</p></div>
-<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Idempotency</div><p>Your pipeline runs twice due to scheduler retry. Ensure no duplicates: implement MERGE (upsert) pattern with deterministic keys. Test: run same data twice, verify row count unchanged. Add deduplication at each layer.</p></div></details></div></div>
-<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Design a Batch Platform</div><p>Design a batch processing platform for an analytics team: 50 source tables, daily refreshes, SCD Type 2 for dimensions, fact table aggregations, data quality checks between layers. Include: DAG design, failure handling, SLA monitoring.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: ELT vs ETL Decision</div><p>For a 10TB daily workload: compare ELT (load raw then transform in warehouse) vs ETL (transform then load). Consider: cost, latency, complexity, debugging, data lineage. Present recommendation with decision matrix.</p></div></details>
+<p>Exercise 1 follows the first worked example on the Code tab (watermark, then MERGE), and Exercise 2 follows the second (job sizing). The design part of each exercise matters more than the code. If you have no Spark environment today, write the design and read the solution code.</p>
+<div class="card mb-12"><div class="card-title">Exercise 1: Incremental Pipeline</div><p>Design an incremental pipeline for an orders table (50M rows, 100K new/day). Compare: watermark, CDC with Debezium, and full reload. Estimate processing time and cost for each. Implement the winner in Spark.</p>
+<div class="hint">Compare the three options in a small table with these columns: rows read per run, catches deletes, what you must operate, latency. For time and cost you do not need prices. Compare rows read per run: 50M for a full reload against 100K for an incremental run. For the code, reuse Pattern 1 and Pattern 2 of the first worked example.</div>
+<div class="solution"><ul class="wl-points"><li><strong>Full reload:</strong> reads 50M rows every day to pick up 100K changes, so about 500 times more rows, time and compute than needed. Simple, and it catches deletes.</li><li><strong>Watermark:</strong> reads about 100K rows a day. Needs a reliable <code>updated_at</code> column and a control table. It does not see rows that were deleted in the source.</li><li><strong>CDC with Debezium:</strong> reads only changes, including deletes, within seconds. You must run Debezium and Kafka and get access to the database log.</li><li><strong>Winner for a daily batch:</strong> watermark plus MERGE. Choose CDC only if you need deletes or data that is minutes old.</li></ul><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre>from delta.tables import DeltaTable
+
+# 1. Read the watermark from the control table
+watermark = spark.sql("SELECT max(processed_at) FROM control.watermarks WHERE table_name = 'orders'").first()[0]
+
+# 2. Extract only rows changed since then
+new_records = spark.read.format("jdbc") \
+    .option("url", "jdbc:postgresql://source-db:5432/app") \
+    .option("query", f"SELECT * FROM orders WHERE updated_at &gt; '{watermark}'") \
+    .load()
+
+# 3. MERGE so that a retry cannot create duplicates
+target = DeltaTable.forName(spark, "warehouse.silver.orders")
+target.alias("t").merge(
+    new_records.alias("s"),
+    "t.order_id = s.order_id"
+).whenMatchedUpdate(
+    condition="s.updated_at &gt; t.updated_at",
+    set={"amount": "s.amount", "status": "s.status", "updated_at": "s.updated_at"}
+).whenNotMatchedInsertAll().execute()
+
+# 4. Move the watermark only after the MERGE succeeded
+spark.sql("UPDATE control.watermarks SET processed_at = current_timestamp() WHERE table_name = 'orders'")</pre></div><p><strong>Why:</strong> the table changes by 0.2% a day, so reading all of it wastes almost all the work. The watermark makes the read small, and the MERGE makes the write idempotent: if the scheduler runs the job twice, the second run matches the same <code>order_id</code> values and changes nothing. The watermark is updated last, so a failure in the middle means the next run simply reads the same rows again.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Job Sizing</div><p>Given: 2TB daily batch, 4-hour SLA, Spark cluster. Calculate: optimal partitions, executor count, memory per executor. Run with AQE enabled and compare to manual tuning. Document the sizing formula.</p>
+<div class="hint">Copy the first half of the second worked example and change one number: the data size. Remember that 2 TB is 2 × 1024 GB. Then ask what the 4-hour SLA changes: do all partitions need to run at the same moment? AQE (Adaptive Query Execution) is switched on with the two <code>spark.conf.set</code> lines in the same example.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · python</span><button class="code-copy">📋 Copy</button></div><pre># Exercise 2: size a Spark job for a 2 TB daily batch
+data_size_gb = 2 * 1024        # 2 TB
+partition_size_mb = 200        # target partition size, as in the lesson
+
+optimal_partitions = (data_size_gb * 1024) // partition_size_mb
+cores_needed = optimal_partitions // 3     # 3 partitions per core
+executors = cores_needed // 4              # 4 cores per executor
+
+print(f"Data: {data_size_gb} GB")
+print(f"Optimal partitions: {optimal_partitions}")
+print(f"Cores needed: {cores_needed}")
+print(f"Executors (4 cores each): {executors}")
+print(f"Executor memory: 8-16 GB each")
+
+# Output:
+# Optimal partitions: 10485
+# Cores needed: 3495
+# Executors (4 cores each): 873
+
+spark.conf.set("spark.sql.shuffle.partitions", str(optimal_partitions))
+spark.conf.set("spark.sql.adaptive.enabled", "true")
+spark.conf.set("spark.sql.adaptive.coalescePartitions.enabled", "true")</pre></div><p><strong>Why:</strong> the formula has three steps: partitions = data size ÷ 200 MB, cores = partitions ÷ 3, executors = cores ÷ 4. For 2 TB that gives about 10,500 partitions. Treat the executor count as an upper limit, not an order form: it is the cluster that would run a third of all partitions at the same moment. Partitions can wait in a queue, so with a 4-hour SLA you start with far fewer executors, measure the runtime, and add more only if the SLA is at risk. With AQE on, Spark merges small shuffle partitions at run time, so a partition count that is a little too high does less harm than one that is too low.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Backfill Strategy</div><p>You need to backfill 2 years of data (730 days × 10GB/day = 7.3TB). Design: parallelism strategy, checkpoint/resume on failure, validation, and cost estimate. Implement with date-range partitioned writes.</p>
+<div class="hint">Write four short headings and one or two lines under each. Parallelism: how many dates run at once, and why not all 730. Checkpoint: a control table with one row per date and a status, so a failed date can be retried alone. Validation: compare the row count of each date with the source. Cost: total data (7.3 TB) and how long the cluster runs. For the code, reuse <code>process_date</code> and <code>ThreadPoolExecutor</code> from the second worked example. Its <code>replaceWhere</code> option is what makes each date safe to re-run.</div></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Idempotency</div><p>Your pipeline runs twice due to scheduler retry. Ensure no duplicates: implement MERGE (upsert) pattern with deterministic keys. Test: run same data twice, verify row count unchanged. Add deduplication at each layer.</p>
+<div class="hint">You can test this without Spark in the SQL console on the Code tab (open "More examples"): run the same <code>INSERT ... ON CONFLICT(order_id) DO UPDATE</code> statement twice, then <code>SELECT COUNT(*) FROM warehouse_orders;</code>. A deterministic key is a hash of source fields, as in the last row of the idempotency table.</div></div></details></div></div>
+<div class="tab-pane" id="assignments"><div class="section-block"><div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-12"><div class="card-title">Assignment 1: Design a Batch Platform</div><p>Design a batch processing platform for an analytics team: 50 source tables, daily refreshes, SCD Type 2 for dimensions, fact table aggregations, data quality checks between layers. Include: DAG design, failure handling, SLA monitoring.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: ELT vs ETL Decision</div><p>For a 10TB daily workload: compare ELT (load raw then transform in warehouse) vs ETL (transform then load). Consider: cost, latency, complexity, debugging, data lineage. Present recommendation with decision matrix.</p></div></details>
 </div></div>
 <div class="tab-pane" id="quiz"><div class="section-heading"><span class="icon">📊</span>Quiz</div>
 <div class="quiz-q"><div class="quiz-num">Q1</div><div class="quiz-text">Idempotent pipeline means:</div><div class="quiz-opts"><div class="quiz-opt" data-correct="false">A) Runs once only</div><div class="quiz-opt" data-correct="true">B) Running multiple times produces the same result (safe retries)</div><div class="quiz-opt" data-correct="false">C) Never fails</div><div class="quiz-opt" data-correct="false">D) Is faster</div></div></div>
@@ -367,8 +420,8 @@ SELECT * FROM warehouse_orders ORDER BY order_id;</pre></div><p class="mt-8"><st
 </div>
 </main>
 <script>window.FLASHCARD_DATA = [{"q": "Idempotency techniques?", "a": "Overwrite partitions, MERGE/upsert, deterministic row IDs, no append-only"}, {"q": "Backfill best practice?", "a": "Parameterize by date from day one — same code for daily and backfill runs"}, {"q": "SLA buffer rule?", "a": "Add 30-50% buffer between estimated runtime and SLA deadline"}, {"q": "Exactly-once in batch?", "a": "Atomic write: either full partition written or not — no partial results"}, {"q": "Late-arriving data?", "a": "Reprocess affected partitions, or use watermarks + grace periods"}, {"q": "DAG anti-patterns?", "a": "Mega-DAGs, hidden dependencies, non-idempotent tasks, missing retries"}, {"q": "Orchestration tools?", "a": "Airflow, Dagster, Prefect, ADF — all support dependency graphs and retries"}, {"q": "Monitoring batch?", "a": "Track: runtime, data freshness, row counts, SLA adherence, failure rate"}];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/pyrunner.js?v=5"></script>
 <script src="../../../assets/js/sqlrunner.js?v=3"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-23';</script>

@@ -5,9 +5,11 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Day 2 — Snowflake Architecture | Phase 8 | Cloud Data Engineer</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
 <link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<script src="day-02.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -48,7 +50,7 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
 <!-- OBJECTIVES -->
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When your ETL pipeline and fifty BI users compete for the same database server, everyone slows down. Snowflake's architecture was designed to eliminate that problem entirely.</p><p class="wl-bigidea"><strong>Big idea:</strong> Separate storage from compute so every team gets its own speed without copying data.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When your ETL pipeline and fifty BI users compete for the same database server, everyone slows down. Snowflake's architecture was designed to eliminate that problem entirely.</p><p class="wl-bigidea"><strong>Big idea:</strong> Separate storage from compute so every team gets its own speed without copying data.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Why analytics runs in a separate, columnar warehouse.</strong> You can explain OLTP vs OLAP and the warehouse layers (<a href="day-01.html">Day 1</a>).</li><li><strong>Fact and dimension tables.</strong> Names such as <code>fact_sales</code> and <code>dim_customer</code> come from the star schema (<a href="../phase-07_Data_Modeling/day-05.html">Data Modeling, Day 5</a>).</li><li><strong>Creating tables with SQL.</strong> You can read a <code>CREATE TABLE</code> statement (<a href="../phase-02_SQL/day-07.html">SQL, Day 7</a>).</li><li>You do not need a Snowflake account today. Reading the examples and using the browser console is enough.</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">☁️</span><div class="obj-text"><strong>Describe Snowflake's three architectural layers</strong>Knowing the layers tells you exactly where a query spends time and money.</div></div>
@@ -58,6 +60,8 @@
 </div></div>
 <!-- THEORY -->
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you learned why analytical work runs in a separate, columnar warehouse and how data moves through five layers. Today you look inside your first warehouse product, Snowflake.</p>
+<div class="wl-later"><strong>You will meet these later.</strong> <strong>Snowflake</strong> is a cloud data warehouse sold as a service. You rent it over the internet and never install anything. It has its own elective phase later for hands-on work, so today you only read its SQL. <strong>S3, Azure Blob and GCS</strong> are the file storage services of the Amazon, Microsoft and Google clouds. Snowflake keeps your data there and manages it for you. Two short words also appear often: <strong>ETL</strong> means the jobs that load and transform data, and <strong>BI</strong> (business intelligence) means dashboards and reports.</div>
 <div class="section-block">
 <div class="section-heading">☁️ Snowflake's Three-Layer Architecture</div><p>Picture a busy restaurant. One team greets guests and keeps the reservation book. Another team cooks. A big pantry holds all the ingredients. Snowflake is organized in much the same way.</p><p>It splits every database job into three independent layers: cloud services, query processing, and centralized storage. A data engineer cares because each layer can be sized, paid for, and reasoned about on its own.</p>
 
@@ -77,10 +81,10 @@
 <ul class="wl-points"><li><strong>Size</strong> runs from X-Small to 6X-Large. Each step up roughly doubles both the compute power and the credit cost per hour.</li><li><strong>AUTO_SUSPEND</strong> is the light that switches off when the room is empty. After a period of inactivity the warehouse pauses, and a paused warehouse charges zero credits.</li><li><strong>AUTO_RESUME = TRUE</strong> switches the light back on when someone walks in. A query arrives, the warehouse wakes up, and you wait through a short cold-start delay.</li><li><strong>Multi-cluster mode</strong> works like opening extra checkout lanes. You set MIN and MAX cluster counts, Snowflake adds clusters when many queries pile up, then scales back down.</li><li><strong>Workload isolation</strong> keeps teams out of each other's way. An ETL pipeline loading 200 GB will not slow a BI team running dashboards on the same data.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Size</th><th>Credits/hour</th><th>Typical use</th></tr><tr><td>X-Small</td><td>1</td><td>Development, small ad-hoc queries</td></tr><tr><td>Large</td><td>8</td><td>Moderate ETL or BI workloads</td></tr><tr><td>4X-Large</td><td>128</td><td>Heavy batch transforms on large tables</td></tr></table></div>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>Billing is per second of runtime, with a 60-second minimum each time the warehouse starts. A LARGE warehouse (8 credits/hour) running for 10 minutes costs roughly 1.3 credits.</div></div>
-<div class="callout warn"><span class="callout-icon">⚠️</span><div>Forgetting to set AUTO_SUSPEND is the classic cost mistake. An idle XL warehouse left running overnight can waste hundreds of dollars while doing nothing.</div></div>
+<div class="callout warn"><span class="callout-icon">⚠️</span><div>Forgetting to set AUTO_SUSPEND is the classic cost mistake. Set it on every warehouse, every time. An idle XL warehouse left running overnight can waste hundreds of dollars without running a single query.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">💾 Micro-Partitions and Partition Pruning</div><p>Think of a huge filing cabinet where every drawer has a label saying "dates from here to there". To find January 15th, you would skip every drawer whose label doesn't cover it. You would never open them all.</p><p>Snowflake does this for you. It automatically divides every table into micro-partitions, which are compressed columnar files of 50-500 MB. At query time it uses their metadata to skip data you don't need.</p><ol class="wl-steps"><li>Data is loaded, and Snowflake cuts the table into micro-partitions on its own.</li><li>For each column in each micro-partition, it records the min and max values as metadata.</li><li>You run a query with a WHERE clause.</li><li>Snowflake checks the metadata first, before reading any data.</li><li>It skips every micro-partition whose range cannot contain matching rows, and reads only the rest.</li></ol>
+<div class="section-heading">💾 Micro-Partitions and Partition Pruning</div><p>Think of a huge filing cabinet where every drawer has a label saying "dates from here to there". To find January 15th, you would skip every drawer whose label doesn't cover it. You would never open them all.</p><p>Snowflake does this for you. It automatically divides every table into micro-partitions, which are compressed columnar files of 50-500 MB. At query time it uses their metadata to skip data you don't need.</p>
 
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Define a clustering key on a large table
 ALTER TABLE table_name
@@ -92,7 +96,7 @@ SELECT query_id,
        partitions_total
 FROM   snowflake.account_usage.query_history
 WHERE  query_text ILIKE '%table_name%';</pre></div>
-<ul class="wl-points"><li><strong>Micro-partitions</strong> appear automatically as you load data. You never define or manage them by hand.</li><li><strong>Min/max metadata</strong> is the label on each drawer. It is kept per column in every micro-partition and is checked before any data is read.</li><li><strong>Partition pruning</strong> is the skipping step. A micro-partition whose min/max range can't hold rows matching your WHERE clause is never opened.</li><li><strong>Natural clustering</strong> happens for free when you load data in the order of your most common filter column, such as <code>date_key</code>.</li><li><strong>Clustering keys</strong> (<code>CLUSTER BY</code>) are for big tables only. They pay off when a table is larger than roughly 50 GB and you filter on the same column consistently.</li><li><strong>Re-sorting cost</strong> is the catch. Snowflake periodically re-sorts the data to keep the key effective, and that uses compute credits, so use clustering keys selectively.</li></ul>
+<ul class="wl-points"><li><strong>Micro-partitions</strong> appear automatically as you load data. You never define or manage them by hand.</li><li><strong>Min/max metadata</strong> is the label on each drawer. It is kept per column in every micro-partition and is checked before any data is read.</li><li><strong>Partition pruning</strong> is the skipping step. A micro-partition whose min/max range can't hold rows matching your WHERE clause is never opened. Snowflake reads only the rest.</li><li><strong>Natural clustering</strong> happens for free when you load data in the order of your most common filter column, such as <code>date_key</code>.</li><li><strong>Clustering keys</strong> (<code>CLUSTER BY</code>) are for big tables only. They pay off when a table is larger than roughly 50 GB and you filter on the same column consistently.</li><li><strong>Re-sorting cost</strong> is the catch. Snowflake periodically re-sorts the data to keep the key effective, and that uses compute credits, so use clustering keys selectively.</li></ul>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Say a <code>fact_sales</code> table is loaded in date order, so it is naturally clustered on <code>date_key</code>. A query with <code>WHERE date_key = 20240115</code> then scans only the few micro-partitions holding that date, not the whole table.</div></div>
 </div>
 <div class="section-block">
@@ -132,7 +136,7 @@ ORDER  BY total_elapsed_time DESC
 LIMIT  20;</pre></div>
 <ul class="wl-points"><li><strong>Compute credits</strong> tick by the second, with a 60-second minimum each start. A suspended warehouse costs nothing.</li><li><strong>Storage billing</strong> is a monthly fee per TB of compressed data. It also counts Time Travel versions and Fail-safe copies.</li><li><strong>Separate warehouses per workload</strong> make the bill readable. You can see exactly which team or pipeline is spending credits.</li><li><strong>Resource Monitors</strong> are your budget guard. They set a monthly credit cap and send alerts before you reach it.</li><li><strong>Query history review</strong> is a weekly habit. Look through <code>snowflake.account_usage.query_history</code> to spot expensive queries with poor pruning.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Warehouse size</th><th>Credits/hour</th><th>60-second minimum cost</th></tr><tr><td>X-Small</td><td>1</td><td>~0.017 credits</td></tr><tr><td>Large</td><td>8</td><td>~0.133 credits</td></tr><tr><td>4X-Large</td><td>128</td><td>~2.133 credits</td></tr></table></div>
-<div class="callout warn"><span class="callout-icon">⚠️</span><div>Set AUTO_SUSPEND on every warehouse, every time. An idle XL warehouse left running overnight can burn hundreds of dollars without running a single query.</div></div>
+
 </div>
 <div class="section-block">
 <div class="section-heading">📖 Key terms</div>
@@ -231,7 +235,7 @@ FROM TABLE(INFORMATION_SCHEMA.TABLE_STORAGE_METRICS(
 -- Set retention period per table (Enterprise only: up to 90)
 ALTER TABLE fact_sales SET DATA_RETENTION_TIME_IN_DAYS = 7;</pre>
 </div>
-<h3 class="mt-16">Example 3 — Clustering Keys &amp; Partition Pruning</h3>
+<details class="wl-more"><summary>More examples (optional) · 2 more</summary><h3 class="mt-16">Example 3 — Clustering Keys &amp; Partition Pruning</h3>
 <div class="wl-why"><p><strong>Why it matters:</strong> This example shows how to check whether a clustering key is helping and how to apply one. It also shows how to monitor the ongoing reclustering activity that adds compute cost.</p><ol class="wl-steps"><li>SYSTEM$CLUSTERING_INFORMATION returns the average depth of micro-partitions for a given column — a low depth (close to 1) means good clustering and effective pruning.</li><li>ALTER TABLE ... CLUSTER BY (date_key) instructs Snowflake to begin automatically re-sorting the table's micro-partitions by that column.</li><li>After running a query, the Snowflake UI Query Profile shows 'Partitions scanned' vs 'Partitions total' — a large gap confirms pruning is working.</li><li>AUTOMATIC_CLUSTERING_HISTORY shows how many credits the background reclustering process has consumed, helping you decide if the cost is justified.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">sql · clustering.sql</span><button class="code-copy">📋 Copy</button></div>
 <pre>-- Check clustering quality (clustering depth should be low, ideally 1)
@@ -287,6 +291,7 @@ CREATE RESOURCE MONITOR monthly_cap
     TRIGGERS ON 90 PERCENT DO NOTIFY
              ON 100 PERCENT DO SUSPEND_IMMEDIATE;</pre>
 </div>
+</details>
 <h3 class="mt-16">Try it in your browser — Simulate Micro-Partition Pruning with SQLite</h3><p>This console uses standard SQLite SQL to show the same idea as Snowflake micro-partition pruning: storing min/max metadata per partition lets the engine skip entire chunks of data. Change the filter value in the final SELECT to see which partitions get pruned.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE IF NOT EXISTS sales_partitions (
   partition_id   INTEGER,
   min_date_key   INTEGER,
@@ -362,13 +367,43 @@ ORDER BY f.row_id;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul 
 <!-- PRACTICE -->
 <div class="tab-pane" id="practice">
 <div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 1: Virtual Warehouse Sizing</div><p>You have 3 workloads: (a) 50 concurrent BI users querying dashboards; (b) a nightly ETL job loading 200GB data; (c) an ML team running occasional model training on 5TB. Recommend warehouse size, auto-suspend setting, and whether multi-cluster is needed for each workload. Justify your choices.</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 2: Time Travel Scenario</div><p>A pipeline bug corrupted dim_customer at 2:00 PM today (5 hours ago). Write the Snowflake SQL to: (a) inspect how many rows exist now vs 6 hours ago; (b) create a backup table showing the uncorrupted state; (c) restore dim_customer from the pre-corruption state.</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 3: Clustering Decision</div><p>For each table, decide whether to add a clustering key: (a) fact_sales (5TB, most queries filter on date_key); (b) dim_product (50MB, joins by product_key); (c) fact_clicks (500GB, queries range by user_id and session_date). Justify each decision.</p></div>
+<p>You do not need a Snowflake account for these. Write your answers in a text file, then compare with the solutions. Exercise 1 follows Example 1 on the Code tab, and Exercise 2 follows Example 2.</p>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: Virtual Warehouse Sizing</div><p>You have 3 workloads: (a) 50 concurrent BI users querying dashboards; (b) a nightly ETL job loading 200GB data; (c) an ML team running occasional model training on 5TB. Recommend warehouse size, auto-suspend setting, and whether multi-cluster is needed for each workload. Justify your choices.</p><div class="hint">Size answers "how heavy is one query?". Multi-cluster answers "how many queries arrive at the same moment?". Start from the three warehouses in Example 1 and change the numbers. Only one of the three workloads has many users at once.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- (a) 50 concurrent BI users: small queries, many at once
+CREATE WAREHOUSE bi_warehouse
+    WAREHOUSE_SIZE    = 'MEDIUM'
+    MIN_CLUSTER_COUNT = 1
+    MAX_CLUSTER_COUNT = 5        -- multi-cluster: add clusters when queries queue
+    AUTO_SUSPEND      = 300
+    AUTO_RESUME       = TRUE;
+
+-- (b) nightly ETL loading 200 GB: one big job, no concurrency
+CREATE WAREHOUSE etl_warehouse
+    WAREHOUSE_SIZE    = 'LARGE'
+    AUTO_SUSPEND      = 120      -- pause soon after the load finishes
+    AUTO_RESUME       = TRUE
+    MAX_CLUSTER_COUNT = 1;
+
+-- (c) occasional ML training on 5 TB: heavy, rare
+CREATE WAREHOUSE ml_warehouse
+    WAREHOUSE_SIZE    = 'X-LARGE'
+    AUTO_SUSPEND      = 120      -- expensive per hour, so suspend fast
+    AUTO_RESUME       = TRUE
+    MAX_CLUSTER_COUNT = 1;</pre></div><p><strong>Why:</strong> A bigger size makes one heavy query faster, so the ETL and ML warehouses are large. Extra clusters help only when many queries arrive together, so only the BI warehouse is multi-cluster. Every warehouse has <code>AUTO_SUSPEND</code>, because a paused warehouse costs zero credits. Other sizes are fine if you can justify them. The pattern matters more than the exact size.</p></div></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: Time Travel Scenario</div><p>A pipeline bug corrupted dim_customer at 2:00 PM today (5 hours ago). Write the Snowflake SQL to: (a) inspect how many rows exist now vs 6 hours ago; (b) create a backup table showing the uncorrupted state; (c) restore dim_customer from the pre-corruption state.</p><div class="hint">The bug ran 5 hours ago, so any moment 6 hours ago is safe. <code>OFFSET</code> is in seconds and negative. Example 2 shows <code>AT (OFFSET =&gt; ...)</code> on a query and on <code>CLONE</code>. For part (c), Snowflake can exchange two tables with <code>ALTER TABLE a SWAP WITH b</code>.</div><div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- (a) rows now vs 6 hours ago (6 x 3600 = 21600 seconds, before the bug at 2:00 PM)
+SELECT COUNT(*) FROM dim_customer;
+SELECT COUNT(*) FROM dim_customer AT (OFFSET =&gt; -21600);
+
+-- (b) backup table holding the uncorrupted state
+CREATE TABLE dim_customer_backup CLONE dim_customer
+AT (OFFSET =&gt; -21600);
+
+-- (c) restore: swap the clean copy in under the original name
+ALTER TABLE dim_customer SWAP WITH dim_customer_backup;</pre></div><p><strong>Why:</strong> Time Travel keeps old row versions, so you can read the table as it was before the bug. A clone made at that moment is a full, clean table. <code>SWAP WITH</code> exchanges the two names in one step, so <code>dim_customer</code> is clean again and <code>dim_customer_backup</code> now holds the corrupted rows for you to inspect. This only works inside the retention window (1 day on Standard edition), so act quickly.</p></div></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: Clustering Decision</div><p>For each table, decide whether to add a clustering key: (a) fact_sales (5TB, most queries filter on date_key); (b) dim_product (50MB, joins by product_key); (c) fact_clicks (500GB, queries range by user_id and session_date). Justify each decision.</p><div class="hint">Apply the two tests from the micro-partitions section. Is the table larger than roughly 50 GB? Do queries filter on the same column again and again? A table loaded in date order may already be naturally clustered, so say how you would check before paying for re-sorting.</div></div>
 </div>
 <!-- ASSIGNMENTS -->
 <div class="tab-pane" id="assignments">
-<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — Snowflake Free Trial Setup</div><p>Create a Snowflake free trial account. (1) Create 3 virtual warehouses (small, medium, large); (2) Load a sample CSV dataset; (3) Run the same aggregation query on each warehouse size and compare time and credits used; (4) Enable and test Time Travel on your table.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Architecture Design</div><p>Design the complete Snowflake environment for MegaMart: (1) Name and configure 4 virtual warehouses (ETL, BI, DS, Reporting); (2) Create a database and schema hierarchy (raw, staging, analytics); (3) Write all DDL for the Phase 7 star schema in the analytics schema; (4) Set up a resource monitor capping 2000 credits/month.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Zero Copy Clone + Time Travel Strategy</div><p>Design a complete data recovery strategy using Snowflake features: (1) Write an ETL script that loads data; (2) Intentionally introduce a bad row; (3) Detect the error using Time Travel; (4) Use CLONE with AT(OFFSET) to create a clean snapshot; (5) SWAP the corrupted table with the clean clone; (6) Document your RPO (Recovery Point Objective) based on your retention setting.</p></div></details>
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="wl-later"><strong>You will meet this later.</strong> These assignments need a Snowflake trial account, which this lesson does not set up. They are optional. You can come back to them during the Snowflake elective phase. A <strong>zero-copy clone</strong> is the <code>CLONE</code> command from the Time Travel section: the copy shares storage with the original until one of them changes.</div><div class="card mb-16"><div class="card-title">🟢 Mini — Snowflake Free Trial Setup</div><p>Create a Snowflake free trial account. (1) Create 3 virtual warehouses (small, medium, large); (2) Load a sample CSV dataset; (3) Run the same aggregation query on each warehouse size and compare time and credits used; (4) Enable and test Time Travel on your table.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Architecture Design</div><p>Design the complete Snowflake environment for MegaMart: (1) Name and configure 4 virtual warehouses (ETL, BI, DS, Reporting); (2) Create a database and schema hierarchy (raw, staging, analytics); (3) Write all DDL for the star schema from the Data Modeling phase in the analytics schema; (4) Set up a resource monitor capping 2000 credits/month.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Zero Copy Clone + Time Travel Strategy</div><p>Design a complete data recovery strategy using Snowflake features: (1) Write an ETL script that loads data; (2) Intentionally introduce a bad row; (3) Detect the error using Time Travel; (4) Use CLONE with AT(OFFSET) to create a clean snapshot; (5) SWAP the corrupted table with the clean clone; (6) Document your RPO (Recovery Point Objective) based on your retention setting.</p></div></details>
 </div>
 <!-- QUIZ -->
 <div class="tab-pane" id="quiz">
@@ -430,6 +465,8 @@ ORDER BY f.row_id;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul 
 </div>
 <!-- INTERVIEW -->
 <div class="tab-pane" id="interview">
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
+
 <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
 <div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What makes Snowflake different from traditional databases?</strong></p><p>Complete separation of storage and compute. Multiple independent virtual warehouses can query the same data simultaneously without contention. Storage scales independently from compute. Auto-suspend/resume eliminates idle cost. Pay only for actual compute usage (credits per second of runtime).</p></div>
 <div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>Explain Snowflake's credit model and how to optimize cost.</strong></p><p>Credits charged per second of virtual warehouse runtime. Size determines credits/hour (XSmall=1, Small=2, Medium=4, Large=8, XLarge=16). Optimize by: set AUTO_SUSPEND low (5-15 min for BI, 2 min for DS); right-size warehouses (test smaller sizes first); use separate warehouses to prevent ETL contention on BI; use resource monitors to cap spending; avoid SELECT * (storage scans don't affect credit cost but affect time).</p></div>
@@ -522,8 +559,8 @@ Cost query: query_history.partitions_scanned</pre></div>
   {q:'How does Snowflake billing work?', a:'Credits per second of virtual warehouse runtime. Credits/hr: XSmall=1, Small=2, Medium=4, Large=8, XLarge=16. No charge when suspended. Storage charged separately per TB/month.'},
   {q:'What defeats Snowflake partition pruning?', a:'Wrapping filter columns in functions: WHERE YEAR(date_key) = 2024 prevents pruning. Use range predicates: WHERE date_key BETWEEN 20240101 AND 20241231.'},
 ];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/sqlrunner.js?v=3"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-08';</script>
 </body>

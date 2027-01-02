@@ -4,10 +4,12 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Phase 10 Day 2 — Models &amp; Materializations | CDE</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<title>Phase 9 Day 2 — Models &amp; Materializations | CDE</title>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/>
 <link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<script src="day-02.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -48,7 +50,7 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
 <!-- 1. OBJECTIVES -->
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When your pipeline has dozens of SQL files, you need a way to chain them together safely, avoid rebuilding expensive tables unnecessarily, and keep raw, cleaned, and final data clearly separated. This lesson shows you exactly how dbt models, the ref() function, and materialization strategies solve all three problems at once.</p><p class="wl-bigidea"><strong>Big idea:</strong> Write plain SELECT statements and let dbt decide how to build them.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When your pipeline has dozens of SQL files, you need a way to chain them together safely, avoid rebuilding expensive tables unnecessarily, and keep raw, cleaned, and final data clearly separated. This lesson shows you exactly how dbt models, the ref() function, and materialization strategies solve all three problems at once.</p><p class="wl-bigidea"><strong>Big idea:</strong> Write plain SELECT statements and let dbt decide how to build them.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>A working dbt project.</strong> You can run <code>dbt debug</code> and <code>dbt run</code> in your own project (<a href="day-01.html">dbt, Day 1</a>).</li><li><strong>Views and tables.</strong> You know that a view stores a query and a table stores rows (<a href="../phase-02_SQL/day-11.html">SQL, Day 11</a>).</li><li><strong>JOINs and CTEs.</strong> You can join two tables and write a <code>WITH</code> query (<a href="../phase-02_SQL/day-05.html">SQL, Day 5</a> and <a href="../phase-02_SQL/day-10.html">Day 10</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🔗</span><div class="obj-text"><strong>Chain models safely using ref()</strong>ref() lets dbt know which model depends on which, so it always builds them in the right order.</div></div>
@@ -58,6 +60,8 @@
 </div></div>
 <!-- 2. THEORY -->
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you installed dbt, set up a project and ran your first model. Today you write real models, link them with <code>ref()</code> and choose how each one is stored.</p>
+<div class="wl-later"><strong>You will meet this later.</strong> Two things in today's code are taught properly on later days. <code>{{ source('raw', 'orders') }}</code> points at a raw table; read it as "the raw orders table" until Day 4. The <code>{% if %}</code> lines are Jinja, the templating language from Day 5; read them as "include this part only when the condition is true".</div>
 <div class="section-block">
 <div class="section-heading">📄 What a dbt Model Really Is</div><p>Picture a recipe card pinned above a kitchen counter. It says what to cook, but it does not say which pot to use or how to plate it. A dbt model works like that card: you describe the result, and dbt handles the rest.</p><p>Concretely, a model is one <code>.sql</code> file inside the <code>models/</code> folder, and it holds exactly one SELECT statement. As a data engineer, you care because this keeps every transformation small, named and easy to find.</p>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- models/stg_orders.sql
@@ -67,14 +71,14 @@ SELECT
     created_at
 FROM {{ source('raw', 'orders') }}</pre></div>
 <ul class="wl-points"><li><strong>One file, one SELECT:</strong> you only write the query. Before running it, dbt wraps it in the right DDL, such as <code>CREATE VIEW</code>, <code>CREATE TABLE</code> or <code>INSERT OVERWRITE</code>.</li><li><strong>File name = object name:</strong> the file name becomes the object name in the database. A file called <code>stg_orders.sql</code> gives you an object called <code>stg_orders</code>.</li><li><strong>Predictable location:</strong> because each file maps to exactly one object, you always know which file to open when something breaks. It is like a library where every book has one fixed shelf.</li></ul>
-<div class="callout tip"><span class="callout-icon">💡</span><div>Think of each model file as a recipe card. The card says what to cook (the SELECT). dbt is the kitchen that decides whether to cook it fresh on every order (a view) or prepare a batch ahead of time (a table). The analogy stops at ordering: real recipes rarely depend on each other, but dbt models can, and they must run in a strict order.</div></div>
+<div class="callout tip"><span class="callout-icon">💡</span><div>dbt is the kitchen that decides whether to cook the recipe fresh on every order (a view) or prepare a batch ahead of time (a table). The recipe-card picture stops at ordering: real recipes rarely depend on each other, but dbt models can, and they must run in a strict order.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">🔗 The ref() Function and the DAG</div><p>Imagine writing a friend's home address on every envelope by hand. If they move, every envelope is wrong. It is safer to write "my friend" and let the post office look up the current address.</p><p>The <code>ref()</code> function does that for tables. Instead of hardcoding a table name, you point to another model, and dbt works out the right schema and the right build order. That is why data engineers use it everywhere.</p>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- instead of: FROM analytics.stg_orders
 SELECT *
 FROM {{ ref('stg_orders') }}  -- dbt resolves schema per environment</pre></div>
-<ul class="wl-points"><li><strong>Registers a dependency:</strong> when one model calls <code>ref()</code> on another, dbt learns that <code>fct_orders</code> must be built after <code>stg_orders</code>.</li><li><strong>Resolves the correct schema:</strong> in development, the reference points to <code>dev_analytics.stg_orders</code>. In production, it points to <code>prod_analytics.stg_orders</code>. Your code stays exactly the same.</li><li><strong>Builds the DAG:</strong> put all the <code>ref()</code> calls together and you get a Directed Acyclic Graph. It is a map showing what depends on what across your whole project.</li><li><strong>DAG enforces order:</strong> dbt builds models following that map. If two models depend on each other, the map becomes a loop and dbt raises a cycle error.</li></ul>
+<ul class="wl-points"><li><strong>Registers a dependency:</strong> when one model calls <code>ref()</code> on another, dbt learns that <code>fct_orders</code> must be built after <code>stg_orders</code>.</li><li><strong>Resolves the correct schema:</strong> in development, the reference points to <code>dev_analytics.stg_orders</code>. In production, it points to <code>prod_analytics.stg_orders</code>. Your code stays exactly the same.</li><li><strong>Builds the DAG:</strong> put all the <code>ref()</code> calls together and you get a Directed Acyclic Graph, a map of what depends on what across your whole project. dbt builds models following that map. If two models depend on each other, the map becomes a loop and dbt raises a cycle error.</li></ul>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>If you hardcode a schema name instead of using <code>ref()</code>, dbt cannot see the dependency. The DAG ends up incomplete, so the model may build in the wrong order or point at the wrong environment.</div></div>
 </div>
 <div class="section-block">
@@ -83,7 +87,7 @@ FROM {{ ref('stg_orders') }}  -- dbt resolves schema per environment</pre></div>
 {{ config(
     materialized='table'  -- view | table | incremental | ephemeral
 ) }}</pre></div>
-<ul class="wl-points"><li><strong>Choose based on cost and frequency:</strong> light, cheap models fit <code>view</code>. Heavy models that people read often fit <code>table</code>.</li><li><strong>Ephemeral models:</strong> these are never written to the database. dbt injects their logic as a CTE inside any model that references them, like a sticky note copied into another recipe.</li><li><strong>Incremental models:</strong> the first run builds the full table. Later runs only merge the new or changed rows, so you skip rebuilding everything.</li></ul>
+<ul class="wl-points"><li><strong>Choose based on cost and frequency:</strong> light, cheap models fit <code>view</code>. Heavy models that people read often fit <code>table</code>.</li><li><strong>The other two</strong> are special cases. An ephemeral model is copied into the models that use it, like a sticky note copied into another recipe. An incremental model skips rebuilding everything. The table gives the details.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Materialization</th><th>How data is stored</th><th>Best use case</th></tr><tr><td><code>view</code> (default)</td><td>No data stored; query re-runs on every read</td><td>Lightweight staging models</td></tr><tr><td><code>table</code></td><td>Full table dropped and recreated each run</td><td>Complex joins, frequently-read dashboards</td></tr><tr><td><code>incremental</code></td><td>Full load on first run; new/changed rows merged after</td><td>Large, fast-growing tables like event logs</td></tr><tr><td><code>ephemeral</code></td><td>Injected as a CTE; never written to the database</td><td>Shared logic not queried directly</td></tr></table></div>
 </div>
 <div class="section-block">
@@ -102,7 +106,7 @@ FROM {{ ref('stg_events') }}
 {% if is_incremental() %}
     WHERE event_at &gt; (SELECT MAX(event_at) FROM {{ this }})  -- filter new rows only
 {% endif %}</pre></div>
-<ul class="wl-points"><li><strong>unique_key:</strong> this is one or more columns, such as <code>event_id</code>, that identify each row. dbt uses it to decide whether to insert a new row or update an existing one.</li><li><strong>Without unique_key:</strong> every incremental run inserts duplicates instead of updating existing rows.</li><li><strong>is_incremental() returns True</strong> only when the target table already exists and you are not running a full refresh.</li><li><strong>On the first run</strong> <code>is_incremental()</code> returns <code>False</code>, so the WHERE filter is skipped and the full dataset loads.</li></ul>
+<ul class="wl-points"><li><strong>unique_key:</strong> this is one or more columns, such as <code>event_id</code>, that identify each row. dbt uses it to decide whether to insert a new row or update an existing one.</li><li><strong>Without unique_key:</strong> every incremental run inserts duplicates instead of updating existing rows.</li><li><strong>is_incremental() returns True</strong> only when the target table already exists and you are not running a full refresh. On the first run it returns <code>False</code>, so the WHERE filter is skipped and the full dataset loads.</li></ul>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>If you forget the <code>{% if is_incremental() %}</code> guard, the WHERE clause runs every time, including the first run. You may then end up with an empty or partial table.</div></div>
 </div>
 <div class="section-block">
@@ -189,7 +193,7 @@ FROM {{ ref('stg_events') }}
 {% if is_incremental() %}
   WHERE event_timestamp &gt; (SELECT MAX(event_timestamp) FROM {{ this }})
 {% endif %}</pre></div>
-<h3 class="mt-16">Example 4 — dbt_project.yml config</h3><div class="wl-why"><p><strong>Why it matters:</strong> This dbt_project.yml snippet shows how to set materialization defaults for entire directories at once, avoiding repetitive config blocks in every model file.</p><ol class="wl-steps"><li>The top-level key my_analytics matches the project name defined elsewhere in dbt_project.yml.</li><li>Each nested key (staging, intermediate, marts) corresponds to a subdirectory under models/.</li><li>The + prefix on +materialized is dbt's syntax for a configuration property that applies to all models in that directory.</li><li>An individual model's config block can still override these directory defaults, giving you the precedence chain: model &gt; directory &gt; project.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">yaml</span><button class="code-copy">📋 Copy</button></div>
+<details class="wl-more"><summary>More examples (optional) · 1 more</summary><h3 class="mt-16">Example 4 — dbt_project.yml config</h3><div class="wl-why"><p><strong>Why it matters:</strong> This dbt_project.yml snippet shows how to set materialization defaults for entire directories at once, avoiding repetitive config blocks in every model file.</p><ol class="wl-steps"><li>The top-level key my_analytics matches the project name defined elsewhere in dbt_project.yml.</li><li>Each nested key (staging, intermediate, marts) corresponds to a subdirectory under models/.</li><li>The + prefix on +materialized is dbt's syntax for a configuration property that applies to all models in that directory.</li><li>An individual model's config block can still override these directory defaults, giving you the precedence chain: model &gt; directory &gt; project.</li></ol></div><div class="code-block"><div class="code-header"><span class="code-label">yaml</span><button class="code-copy">📋 Copy</button></div>
 <pre>models:
   my_analytics:
     staging:
@@ -197,7 +201,7 @@ FROM {{ ref('stg_events') }}
     intermediate:
       +materialized: ephemeral
     marts:
-      +materialized: table</pre></div>
+      +materialized: table</pre></div></details>
 <h3 class="mt-16">Try it in your browser — dbt Models &amp; Materializations in SQLite</h3><p>This console uses standard SQLite SQL to show the same idea as dbt materializations — views stay as queries, tables store rows, and CTEs act like ephemeral models. Try changing the view to a table or adding a column to see how each materialization behaves differently.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE raw_orders (
   order_id INTEGER,
   customer_id INTEGER,
@@ -286,16 +290,55 @@ ORDER BY order_id;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul 
 <div class="tab-pane" id="practice">
 <div class="section-block">
 <div class="section-heading">🏋 Hands-On Exercises</div>
-<div class="card mb-12"><div class="card-title">Exercise 1: Create Staging Models</div><ol><li>Create <code>models/staging/stg_customers.sql</code> and <code>stg_orders.sql</code></li><li>Run <code>dbt run --select staging</code> and verify views exist</li></ol></div>
-<div class="card mb-12"><div class="card-title">Exercise 2: Build a Mart with ref()</div><ol><li>Create <code>models/marts/fct_orders.sql</code> joining staging models</li><li>Set <code>materialized = 'table'</code> via config block</li><li>Run <code>dbt run</code> and observe execution order</li></ol></div>
-<div class="card mb-12"><div class="card-title">Exercise 3: Test Incremental</div><ol><li>Create an incremental model with <code>unique_key</code></li><li>Run twice — first creates table, second does incremental merge</li><li>Check <code>target/compiled/</code> for both runs</li></ol></div>
-<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Explore the DAG</div><ol><li>Run <code>dbt docs generate &amp;&amp; dbt docs serve</code></li><li>Navigate the lineage graph and confirm ref() chains appear</li></ol></div></details>
+<p>Exercise 1 follows Example 1 on the Learn tab, and Exercise 2 follows Example 2. Work in the project you created on Day 1. Try each exercise before you open its hint.</p>
+<div class="card mb-12"><div class="card-title">Exercise 1: Create Staging Models</div><ol><li>Create <code>models/staging/stg_customers.sql</code> and <code>stg_orders.sql</code></li><li>Run <code>dbt run --select staging</code> and verify views exist</li></ol>
+<div class="wl-later"><strong>You will meet this later.</strong> Example 1 reads raw tables with <code>source()</code>, which needs a <code>sources.yml</code> file from Day 4. Your practice project has no raw tables yet, so the solution makes two tiny "raw" models by hand and reads them with <code>ref()</code>, using only what you know so far.</div>
+<div class="hint">First create two small models that return fixed rows, like <code>my_first_model</code> on Day 1. Use <code>UNION ALL</code> to add more rows. Then write the staging models like Example 1, with <code>ref()</code> in place of <code>source()</code>. Run a plain <code>dbt run</code> once so the raw models exist.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- models/raw/raw_orders.sql  (practice data, typed by hand)
+SELECT 1 AS id, 101 AS user_id, '2024-01-05' AS order_date, 'shipped' AS status, 120.00 AS amount
+UNION ALL SELECT 2, 102, '2024-01-06', 'delivered', 85.50
+UNION ALL SELECT 3, 103, '2024-01-07', 'deleted', 40.00
+UNION ALL SELECT 4, 101, '2024-01-08', 'pending', 200.00</pre></div><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- models/raw/raw_customers.sql
+SELECT 101 AS id, 'Alice' AS name, 'alice@example.com' AS email
+UNION ALL SELECT 102, 'Bob', 'bob@example.com'
+UNION ALL SELECT 103, 'Carmen', 'carmen@example.com'</pre></div><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- models/staging/stg_orders.sql
+SELECT
+    id          AS order_id,
+    user_id     AS customer_id,
+    order_date,
+    status,
+    amount      AS order_amount
+FROM {{ ref('raw_orders') }}
+WHERE status != 'deleted'</pre></div><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- models/staging/stg_customers.sql
+SELECT
+    id    AS customer_id,
+    name  AS customer_name,
+    email
+FROM {{ ref('raw_customers') }}</pre></div><div class="code-block"><div class="code-header"><span class="code-label">solution · bash</span><button class="code-copy">📋 Copy</button></div><pre>dbt run
+dbt run --select staging</pre></div><p><strong>Why:</strong> Each staging model does the three staging jobs from the lesson: rename columns, keep only the columns you need and filter deleted rows. <code>ref()</code> tells dbt to build the raw models first. A plain <code>dbt run</code> builds everything in order; <code>--select staging</code> then rebuilds only the models in the <code>staging</code> folder. All four are views, because view is the default.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 2: Build a Mart with ref()</div><ol><li>Create <code>models/marts/fct_orders.sql</code> joining staging models</li><li>Set <code>materialized = 'table'</code> via config block</li><li>Run <code>dbt run</code> and observe execution order</li></ol>
+<div class="hint">Start from Example 2. Put the <code>config</code> block on the first line, then join <code>stg_orders</code> to <code>stg_customers</code> on <code>customer_id</code>, each through <code>ref()</code>. Leave out the payments join; you have no payments model.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- models/marts/fct_orders.sql
+{{ config(materialized = 'table') }}
+
+SELECT
+    o.order_id,
+    o.customer_id,
+    c.customer_name,
+    o.order_date,
+    o.order_amount
+FROM {{ ref('stg_orders') }} o
+LEFT JOIN {{ ref('stg_customers') }} c ON o.customer_id = c.customer_id</pre></div><div class="code-block"><div class="code-header"><span class="code-label">solution · bash</span><button class="code-copy">📋 Copy</button></div><pre>dbt run</pre></div><p><strong>Why:</strong> The two <code>ref()</code> calls make <code>fct_orders</code> depend on both staging models, so in the run output they finish before <code>fct_orders</code> starts. The <code>config</code> block overrides the default, so this model is built as a table while the staging models stay views.</p></div></div>
+<div class="card mb-12"><div class="card-title">Exercise 3: Test Incremental</div><ol><li>Create an incremental model with <code>unique_key</code></li><li>Run twice — first creates table, second does incremental merge</li><li>Check <code>target/compiled/</code> for both runs</li></ol>
+<div class="hint">Copy the pattern of Example 3 onto your own data: read <code>stg_orders</code>, set <code>unique_key='order_id'</code> and filter on <code>order_date</code> inside the <code>is_incremental()</code> block. Open the compiled file after each run. The first has no WHERE clause. The second has one, and <code>{{ this }}</code> has become the real table name.</div></div>
+<details class="wl-more"><summary>1 more exercises (optional)</summary><div class="card mb-12"><div class="card-title">Exercise 4: Explore the DAG</div><ol><li>Run <code>dbt docs generate &amp;&amp; dbt docs serve</code></li><li>Navigate the lineage graph and confirm ref() chains appear</li></ol>
+<div class="hint">You ran these two commands on Day 1. In the graph, each arrow is one <code>ref()</code> call: raw model, then staging model, then <code>fct_orders</code>.</div></div></details>
 </div>
 </div>
 <!-- 6. ASSIGNMENTS -->
 <div class="tab-pane" id="assignments">
 <div class="section-block">
-<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-12"><div class="card-title">Assignment 1: Materialization Comparison</div><p>Create a table comparing view, table, incremental, and ephemeral on: build time, query speed, storage, and ideal use case.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Full Layer Stack</div><p>Build: 2 staging (view) → 1 intermediate (ephemeral) → 1 mart (table). Verify the DAG.</p></div><div class="card mb-12"><div class="card-title">Assignment 3: Schema Change Research</div><p>Document <code>on_schema_change</code> options: ignore, fail, append_new_columns, sync_all_columns.</p></div></details>
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-12"><div class="card-title">Assignment 1: Materialization Comparison</div><p>Create a table comparing view, table, incremental, and ephemeral on: build time, query speed, storage, and ideal use case.</p></div><div class="card mb-12"><div class="card-title">Assignment 2: Full Layer Stack</div><p>Build: 2 staging (view) → 1 intermediate (ephemeral) → 1 mart (table). Verify the DAG.</p></div><div class="card mb-12"><div class="card-title">Assignment 3: Schema Change Research</div><p>Document <code>on_schema_change</code> options: ignore, fail, append_new_columns, sync_all_columns.</p><div class="hint"><code>on_schema_change</code> is a setting of incremental models. It decides what dbt does when your SELECT gains or loses a column after the table already exists. It is not covered in this lesson, so use the dbt documentation page on incremental models.</div></div></details>
 </div>
 </div>
 <!-- 7. QUIZ -->
@@ -339,6 +382,8 @@ ORDER BY order_id;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul 
 </div>
 </div>
 <div class="tab-pane" id="interview">
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
+
 <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge basic">Basic</span>What are the four materialization types and when to use each?<span class="iq-arrow">▶</span></div><div class="iq-body">View: lightweight, infrequent queries. Table: complex joins, frequent reads. Incremental: large growing tables (events/logs). Ephemeral: shared reusable logic as CTEs.</div></div>
 <div class="iq-item"><div class="iq-header"><span class="iq-badge inter">Intermediate</span>How would you layer a dbt project?<span class="iq-arrow">▶</span></div><div class="iq-body">Staging (1:1 with source, views) → Intermediate (business logic, ephemeral) → Marts (consumer-facing dim_/fct_ tables). This separation keeps transforms testable, reusable, and debuggable.</div></div>
@@ -406,8 +451,8 @@ window.FLASHCARD_DATA = [
   {"q":"Config precedence order?","a":"Model config block > dbt_project.yml directory > project-level"}
 ];
 </script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/sqlrunner.js?v=3"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-10';</script>
 </body>

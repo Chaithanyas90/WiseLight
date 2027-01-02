@@ -5,8 +5,10 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Day 4 — Fact Tables, Dimension Tables, Grain | Phase 7 | Cloud Data Engineer</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/><link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<script src="day-04.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -47,7 +49,7 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
 <!-- OBJECTIVES -->
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When a business analyst asks 'What was our total portfolio balance on March 31st?' or 'How long does a claim take to reach payment?', the answer depends entirely on how you physically designed your fact and dimension tables. A wrong design returns a number that looks correct but is silently wrong.</p><p class="wl-bigidea"><strong>Big idea:</strong> Physical table design determines whether your aggregations are trustworthy.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">When a business analyst asks 'What was our total portfolio balance on March 31st?' or 'How long does a claim take to reach payment?', the answer depends entirely on how you physically designed your fact and dimension tables. A wrong design returns a number that looks correct but is silently wrong.</p><p class="wl-bigidea"><strong>Big idea:</strong> Physical table design determines whether your aggregations are trustworthy.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Facts, dimensions and grain.</strong> You can tell a measure from its context and say what one row means (<a href="day-03.html">Day 3</a>).</li><li><strong>Conformed dimensions.</strong> You know that fact tables can share one dimension table (<a href="day-03.html">Day 3</a>).</li><li><strong>Surrogate and natural keys.</strong> You know why a generated ID is safer than a real-world value (<a href="day-01.html">Day 1</a>).</li><li><strong>Aggregate functions.</strong> You can use <code>SUM</code>, <code>AVG</code> and <code>COUNT</code> with <code>GROUP BY</code> (<a href="../phase-02_SQL/day-04.html">SQL, Day 4</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">🔢</span><div class="obj-text"><strong>Classify facts as additive, semi-additive, or non-additive</strong>Knowing which measures can be safely summed prevents silent calculation errors in dashboards.</div></div>
@@ -57,6 +59,7 @@
 </div></div>
 <!-- THEORY -->
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you used Kimball's four steps to split a business process into facts and dimensions. Today you look closely at each of the two table types and at the grain that ties them together.</p>
 <div class="section-block">
 <div class="section-heading">🔢 Fact Measure Additivity: Three Classes</div><p>Picture a shop's till report. You can add up the day's sales and the total makes sense. Now picture adding up the thermometer reading from each hour. The total means nothing. Numbers behave differently, and a fact table is full of them.</p><p>Each numeric column in a fact table falls into one of three additivity classes. The class tells you which SQL aggregations are safe. A data engineer cares because a wrong choice gives you a plausible-looking number with no error message.</p>
 
@@ -84,7 +87,7 @@
     expiry_date    DATE,                      -- SCD tracking
     is_current     BOOLEAN       NOT NULL     -- SCD tracking
 );</pre></div>
-<ul class="wl-points"><li><strong>Surrogate key</strong> is an integer the system generates itself, using <code>SERIAL</code> or <code>IDENTITY</code>. It is the dimension's primary key, and fact tables point to it as their foreign key.</li><li><strong>Natural key</strong> is the ID from the source system, such as <code>customer_id = 'C001'</code>. Keep it so your ETL can look rows up. Do not use it as the foreign key in the fact table.</li><li><strong>Descriptive attributes</strong> are what analysts filter and group by: name, city, segment, category and similar columns.</li><li><strong>SCD tracking columns</strong> are <code>effective_date</code>, <code>expiry_date</code> and <code>is_current</code>. They record how a row changed over time, which is the slowly changing dimension topic in Day 5.</li><li><strong>Stability</strong> is why surrogate keys win. Natural keys can change in a merger, be handed out again, or clash when two systems both use <code>1001</code>.</li></ul>
+<ul class="wl-points"><li><strong>Surrogate key</strong> is an integer the system generates itself, using <code>SERIAL</code> or <code>IDENTITY</code>. It is the dimension's primary key, and fact tables point to it as their foreign key.</li><li><strong>Natural key</strong> is the ID from the source system, such as <code>customer_id = 'C001'</code>. Keep it so your ETL job can look rows up. ETL stands for extract, transform, load: the job that copies data from source systems into the warehouse. Do not use it as the foreign key in the fact table.</li><li><strong>Descriptive attributes</strong> are what analysts filter and group by: name, city, segment, category and similar columns.</li><li><strong>SCD tracking columns</strong> are <code>effective_date</code>, <code>expiry_date</code> and <code>is_current</code>. They record how a row changed over time, which is the slowly changing dimension topic in Day 5.</li><li><strong>Stability</strong> is why surrogate keys win. Natural keys can change in a merger, be handed out again, or clash when two systems both use <code>1001</code>.</li></ul>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Never make a natural key the foreign key in a fact table. If the source system changes or re-issues that key, every fact row that used it now points at the wrong thing. You may have to reload everything.</div></div>
 </div>
 <div class="section-block">
@@ -103,7 +106,8 @@ JOIN dim_date dd ON f.delivery_date_key = dd.date_key;  -- role: delivery</pre><
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>A degenerate dimension is not the same as a missing dimension. If the attribute has descriptive columns such as name, category or region, give it a proper dimension table with a surrogate key.</div></div>
 </div>
 <div class="section-block">
-<div class="section-heading">📦 Conformed Dimensions Across Fact Tables</div><p>Imagine sales and support each keep their own list of customers, with different spellings and different IDs. Nobody could ever ask 'which big spenders also complain a lot?'. A conformed dimension solves that.</p><p>It is one dimension table shared, unchanged, by two or more fact tables. Because everyone uses the same customer list, you can combine metrics from different subject areas in one query.</p>
+<div class="section-heading">📦 Conformed Dimensions Across Fact Tables</div><p>You met conformed dimensions on Day 3: one dimension table shared, unchanged, by two or more fact tables. Open the block below for a second example and the cost of sharing.</p>
+<div class="advanced" data-label="Go deeper: conformed dimensions again, with a drill-across query and the governance cost (optional)"><p>Imagine sales and support each keep their own list of customers, with different spellings and different IDs. Nobody could ever ask 'which big spenders also complain a lot?'. A conformed dimension solves that.</p><p>It is one dimension table shared, unchanged, by two or more fact tables. Because everyone uses the same customer list, you can combine metrics from different subject areas in one query.</p>
 
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Drill across two fact tables using a conformed dim_customer
 SELECT
@@ -118,6 +122,7 @@ GROUP BY c.customer_key, c.customer_name;</pre></div>
 <ul class="wl-points"><li><strong>Conformed dimensions</strong> start with agreement. Teams settle column names, data types and grain before any fact table gets built.</li><li><strong>Drill-across</strong> works because of shared keys. <code>fact_sales</code> and <code>fact_support_tickets</code> both use the same <code>customer_key</code> values, so one query can join them.</li><li><strong>Governance overhead</strong> is the price. A change to <code>dim_customer</code> touches every fact table that relies on it.</li><li><strong>A data steward</strong> is the person who owns a shared dimension. In large organisations they handle the coordination between teams.</li><li><strong>Separate related tables</strong> are sometimes the right call. Departments may truly need different granularities of the same concept.</li></ul>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Conformed dimensions are like a shared vocabulary. Two departments can only talk if they agree what 'customer' means. The analogy stops working when departments legitimately need different granularities of the same concept.</div></div>
 <div class="callout info"><span class="callout-icon">ℹ️</span><div>The most common conformed dimensions in warehouses are <code>dim_date</code> and <code>dim_customer</code>. Set them up early and you avoid a lot of rework when new subject areas arrive.</div></div>
+</div>
 </div>
 <div class="section-block">
 <div class="section-heading">📖 Key terms</div>
@@ -212,7 +217,7 @@ FROM   fact_account_balance f
 JOIN   dim_date d ON d.date_key = f.date_key
 GROUP BY d.year, d.month_number;</pre>
 </div>
-<h3 class="mt-16">Example 3 — Advanced: Role-Playing Dimensions</h3>
+<details class="wl-more"><summary>More examples (optional) · 2 more</summary><h3 class="mt-16">Example 3 — Advanced: Role-Playing Dimensions</h3>
 <div class="wl-why"><p><strong>Why it matters:</strong> This example shows the role-playing dimension pattern, where dim_date is referenced three times in one fact table under different column names. Understanding this pattern prevents the common mistake of creating three separate date dimension tables.</p><ol class="wl-steps"><li>Three foreign key columns — order_date_key, ship_date_key, delivery_date_key — all reference the same dim_date table.</li><li>Each FOREIGN KEY constraint points to dim_date(date_key), confirming there is only one physical table.</li><li>The query joins dim_date twice with different aliases (o for order date, s for ship date) to compute days between events.</li><li>Time-to-ship is derived at query time by subtracting full_date values; it is not stored as a column.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">sql · role_playing_dims.sql</span><button class="code-copy">📋 Copy</button></div>
 <pre>-- dim_date is used THREE times in the same fact table (different roles)
@@ -273,6 +278,7 @@ SELECT  20240115,
         3,
         299.97;</pre>
 </div>
+</details>
 <h3 class="mt-16">Try it in your browser — Fact Tables, Dimensions, Grain &amp; Additivity</h3><p>This console runs standard SQLite SQL to show the same ideas as the lesson examples. You will see how additive, semi-additive, and non-additive measures behave differently when you aggregate them, and how a conformed dimension links two separate fact tables.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE dim_date (
     date_key     INTEGER PRIMARY KEY,
     full_date    TEXT    NOT NULL,
@@ -385,13 +391,43 @@ ORDER BY d.full_date;</pre></div><p class="mt-8"><strong>Try next:</strong></p><
 <!-- PRACTICE -->
 <div class="tab-pane" id="practice">
 <div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 1: Classify Fact Additivity</div><p>For each measure, state whether it is additive, semi-additive, or non-additive and explain why: (a) order_count; (b) inventory_quantity_on_hand; (c) profit_margin_percent; (d) shipping_cost; (e) net_promoter_score.</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 2: Choose the Fact Table Type</div><p>For each scenario, choose transaction, periodic snapshot, or accumulating snapshot: (a) tracking clicks on a website; (b) recording daily inventory levels; (c) tracking an insurance claim through assessment, approval, and payment; (d) recording sales transactions.</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 3: Design a Dimension Table</div><p>Design dim_product with 12+ columns. Include: surrogate key, natural key, descriptive attributes, at least one hierarchy (subcategory → category → department), and SCD columns (effective_date, expiry_date, is_current). Write the SQL DDL.</p></div>
+<p>Exercise 1 follows the three additivity classes at the top of the Learn tab, and Exercise 2 follows the grain-type table. Both are written answers. Exercise 3 is SQL.</p>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: Classify Fact Additivity</div><p>For each measure, state whether it is additive, semi-additive, or non-additive and explain why: (a) order_count; (b) inventory_quantity_on_hand; (c) profit_margin_percent; (d) shipping_cost; (e) net_promoter_score.</p>
+<div class="hint">Ask two questions about each measure. Can I add it up across products, customers and stores? Can I add it up across days? Yes to both means additive. Yes then no means semi-additive. If it is a ratio, a percentage or a score, it is non-additive.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · text</span><button class="code-copy">📋 Copy</button></div><pre>(a) order_count                  additive        counts add up across every dimension, including time
+(b) inventory_quantity_on_hand   semi-additive   add across products or warehouses on one day;
+                                                 adding Monday's stock to Tuesday's counts the same items twice
+(c) profit_margin_percent        non-additive    a ratio; rebuild it as SUM(profit) / SUM(revenue)
+(d) shipping_cost                additive        money spent adds up across every dimension
+(e) net_promoter_score           non-additive    a score worked out from survey answers; recompute it
+                                                 from the counts of promoters and detractors</pre></div><p><strong>Why:</strong> inventory on hand behaves like <code>account_balance</code> in the lesson: it is a level at a moment, not an amount that happened. Margin percent and NPS behave like <code>discount_rate</code>: store the additive parts and derive the ratio at query time, as Example 1 does for <code>margin_pct</code>.</p></div></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: Choose the Fact Table Type</div><p>For each scenario, choose transaction, periodic snapshot, or accumulating snapshot: (a) tracking clicks on a website; (b) recording daily inventory levels; (c) tracking an insurance claim through assessment, approval, and payment; (d) recording sales transactions.</p>
+<div class="hint">Use the "Row represents" column of the grain-type table. Is the row one event that happens once, one reading taken on a schedule, or one process that moves through stages and gets updated?</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · text</span><button class="code-copy">📋 Copy</button></div><pre>(a) Clicks on a website                    transaction             one row per click, inserted once, never updated
+(b) Daily inventory levels                 periodic snapshot       one row per product per day
+(c) Insurance claim through three stages   accumulating snapshot   one row per claim, updated as each stage completes
+(d) Sales transactions                     transaction             one row per order line</pre></div><p><strong>Why:</strong> the word "daily" in (b) signals a snapshot taken on a schedule. The list of stages in (c) signals an accumulating snapshot, with one date key per stage, like the claim example in the table. Clicks and sales are single events, so they use transaction grain.</p></div></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: Design a Dimension Table</div><p>Design dim_product with 12+ columns. Include: surrogate key, natural key, descriptive attributes, at least one hierarchy (subcategory → category → department), and SCD columns (effective_date, expiry_date, is_current). Write the SQL DDL.</p>
+<div class="hint">Start from the <code>dim_customer</code> template in "Designing a Dimension Table" and keep its four parts: surrogate key, natural key, descriptive attributes, tracking columns. A hierarchy in a dimension is simply three columns side by side, one per level. You do not need to know how the SCD columns are filled yet. Day 5 covers that. Today you only add them.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>CREATE TABLE dim_product (
+    product_key     SERIAL         PRIMARY KEY,   -- surrogate key
+    product_id      VARCHAR(20)    NOT NULL,      -- natural key from the source system
+    product_name    VARCHAR(200)   NOT NULL,
+    brand           VARCHAR(100),
+    subcategory     VARCHAR(100),                 -- hierarchy level 1 (lowest)
+    category        VARCHAR(100),                 -- hierarchy level 2
+    department      VARCHAR(100),                 -- hierarchy level 3 (highest)
+    color           VARCHAR(50),
+    size            VARCHAR(20),
+    list_price      DECIMAL(10,2),
+    effective_date  DATE           NOT NULL,      -- SCD tracking
+    expiry_date     DATE,                         -- SCD tracking
+    is_current      BOOLEAN        NOT NULL       -- SCD tracking
+);</pre></div><p><strong>Why:</strong> this has 13 columns in the four-part layout. The hierarchy is kept flat inside the one table, so an analyst can group by department, category or subcategory with no extra join. <code>product_id</code> is not marked <code>UNIQUE</code>, because once history is tracked the same product can have more than one row.</p></div></div>
 </div>
 <!-- ASSIGNMENTS -->
 <div class="tab-pane" id="assignments">
-<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — Classify 10 Measures</div><p>Find or create a dataset with 10+ numeric columns. Classify each as additive, semi-additive, or non-additive. For each non-additive measure, describe how to derive it from additive components.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Full dim_customer</div><p>Design and implement dim_customer: (1) Write the full SQL DDL with all columns (surrogate key, natural key, demographics, segment, SCD columns); (2) Write an ETL Python script that reads customer data from CSV, generates surrogate keys, and loads into the dimension; (3) Write a lookup function that maps customer_id to customer_key.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Accumulating Snapshot for Order Fulfillment</div><p>Design an accumulating snapshot fact table for an e-commerce order fulfillment pipeline with stages: Order Placed, Payment Confirmed, Warehouse Picked, Shipped, Delivered, Returned (optional). Include: all date FKs (one per stage), all FK dimensions, lag measures (days_to_ship, days_to_deliver), and boolean completion flags. Write queries to: (a) average days by stage; (b) orders stuck at each stage &gt; 3 days.</p></div></details>
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-16"><div class="card-title">🟢 Mini — Classify 10 Measures</div><p>Find or create a dataset with 10+ numeric columns. Classify each as additive, semi-additive, or non-additive. For each non-additive measure, describe how to derive it from additive components.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Full dim_customer</div><p>Design and implement dim_customer: (1) Write the full SQL DDL with all columns (surrogate key, natural key, demographics, segment, SCD columns); (2) Write an ETL Python script that reads customer data from CSV, generates surrogate keys, and loads into the dimension; (3) Write a lookup function that maps customer_id to customer_key.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Accumulating Snapshot for Order Fulfillment</div><p>Design an accumulating snapshot fact table for an e-commerce order fulfillment pipeline with stages: Order Placed, Payment Confirmed, Warehouse Picked, Shipped, Delivered, Returned (optional). Include: all date FKs (one per stage), all FK dimensions, lag measures (days_to_ship, days_to_deliver), and boolean completion flags. Write queries to: (a) average days by stage; (b) orders stuck at each stage &gt; 3 days.</p></div></details>
 </div>
 <!-- QUIZ -->
 <div class="tab-pane" id="quiz">
@@ -453,6 +489,8 @@ ORDER BY d.full_date;</pre></div><p class="mt-8"><strong>Try next:</strong></p><
 </div>
 <!-- INTERVIEW -->
 <div class="tab-pane" id="interview">
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
+
 <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
 <div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What is the difference between additive and semi-additive facts?</strong></p><p>Additive (revenue, quantity): can SUM across all dimensions including time. Semi-additive (balance, inventory): can SUM across some dimensions but NOT time. For time-based aggregation of semi-additive facts, use AVG or a specific point-in-time snapshot.</p></div>
 <div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>Why do dimensional models use surrogate keys?</strong></p><p>Stability: source natural keys change (re-keying, system migrations); surrogate keys don't. Integration: multiple source systems may reuse the same natural key for different entities; surrogate keys are unique DWH-wide. Performance: small integer FKs are faster to join than varchar natural keys. SCD support: SCD Type 2 creates multiple rows for the same natural key; the surrogate key uniquely identifies each version.</p></div>
@@ -542,8 +580,8 @@ Conformed:   same dim shared by multiple facts</pre></div>
   {q:'What is a degenerate dimension?', a:'A dimension value stored directly in the fact table with no separate dimension table. Example: order_number in fact_sales. Used for filtering/grouping, has no useful attributes to separate out.'},
   {q:'How should you aggregate a semi-additive fact over time?', a:'Use AVG (for daily balance averages) or filter to a single point in time. Never SUM across time periods.'},
 ];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/sqlrunner.js?v=3"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-07';</script>
 </body>

@@ -5,8 +5,10 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Day 5 — Star Schema, Snowflake &amp; SCD | Phase 7 | Cloud Data Engineer</title>
-<link href="../../../assets/css/main.css?v=12" rel="stylesheet"/>
+<link href="../../../assets/css/main.css?v=13" rel="stylesheet"/>
 <link href="../../../assets/css/pyrunner.css?v=4" rel="stylesheet"/><link href="../../../assets/css/sqlrunner.css?v=1" rel="stylesheet"/>
+<script src="day-05.viz.js?v=1"></script>
+<script src="../../../assets/js/wlviz.js?v=1"></script>
 </head>
 <body>
 <div class="sidebar" id="sidebar"></div>
@@ -47,7 +49,7 @@
 <button class="tab-btn" data-tab="flashcards">🎠 Flashcards</button>
 </div>
 <!-- OBJECTIVES -->
-<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every data warehouse interview asks about star schema and slowly changing dimensions. This lesson gives you the exact design patterns and SQL you need to answer those questions and build production pipelines.</p><p class="wl-bigidea"><strong>Big idea:</strong> Design the right schema and handle changing data correctly.</p></div>
+<div class="tab-pane active" id="objectives"><div class="wl-hook"><div class="wl-hook-top"><span class="wl-hook-label">Why this matters</span><span class="wl-readtime">About 6 min</span></div><p class="wl-hook-text">Every data warehouse interview asks about star schema and slowly changing dimensions. This lesson gives you the exact design patterns and SQL you need to answer those questions and build production pipelines.</p><p class="wl-bigidea"><strong>Big idea:</strong> Design the right schema and handle changing data correctly.</p></div><div class="wl-daybudget"><strong>Today: about 2 hours</strong><span>Learn 45 min</span><span>Practice 45 min</span><span>Quick revision 10 min</span><span>Test yourself 15 min</span></div><div class="wl-before"><div class="wl-before-title">Before you start</div><ul><li><strong>Fact tables and dimension tables.</strong> You know what each holds and how a fact row points to a dimension row (<a href="day-03.html">Day 3</a>).</li><li><strong>The layout of a dimension table.</strong> You have seen the surrogate key, the natural key and the three tracking columns <code>effective_date</code>, <code>expiry_date</code> and <code>is_current</code> (<a href="day-04.html">Day 4</a>).</li><li><strong>Normalized versus denormalized.</strong> You know what 3NF removes and what it costs in joins (<a href="day-02.html">Day 2</a>).</li><li><strong>Changing rows.</strong> You can write <code>UPDATE</code> and <code>INSERT</code> (<a href="../phase-02_SQL/day-07.html">SQL, Day 7</a>).</li></ul></div>
 <div class="section-heading">🎯 Objectives</div>
 <div class="obj-list">
 <div class="obj-item"><span class="obj-icon">⭐</span><div class="obj-text"><strong>Design and query a star schema</strong>Understanding the flat-dimension pattern lets you build fast, readable warehouse queries.</div></div>
@@ -57,16 +59,18 @@
 </div></div>
 <!-- THEORY -->
 <div class="tab-pane" id="theory">
+<p class="wl-recap"><strong>Yesterday:</strong> you designed fact and dimension tables and added tracking columns to a dimension without using them. Today you arrange those tables into a star schema and put the tracking columns to work.</p>
 <div class="section-block">
 <div class="section-heading">⭐ Star Schema: Flat and Fast</div><p>Picture a shop receipt. The line says what you bought and how many. The store address, the product label and the date are printed right beside it. You never have to go looking elsewhere to understand it.</p><p>A star schema works the same way. One central fact table sits in the middle, and flat dimension tables ring around it like points of a star. Each one holds descriptive context. A data engineer cares because this layout keeps analytics queries short and quick.</p>
 <ul class="wl-points"><li><strong>Fact table</strong> is the event log. Each row is one thing that happened, such as a sale, a click or a shipment. It holds numbers you can measure, plus foreign keys pointing out to the dimensions.</li><li><strong>Dimension tables</strong> answer the question "who, what, when, where?" Each one covers a single axis of analysis: customer, product, date or store.</li><li><strong>Denormalized</strong> means everything about one thing sits together in one flat table. For example, <code>dim_product</code> keeps <code>product_name</code>, <code>category</code> and <code>department</code> side by side in the same row.</li><li><strong>One JOIN</strong> per dimension is all you need to connect it to the fact table. Fewer joins make queries easier to write and faster to run.</li><li><strong>Column-store warehouses</strong> such as Snowflake, BigQuery, Redshift and Databricks get the most out of this plain, flat design.</li></ul>
+<div class="wl-later"><strong>You will meet these later.</strong> <strong>Snowflake</strong>, <strong>BigQuery</strong>, <strong>Redshift</strong> and <strong>Databricks</strong> are cloud platforms that store and query warehouse tables. They are taught later in the course. "Column-store" means they keep each column together on disk, so a query that reads three columns of a wide table is fast. Do not mix up Snowflake the product with the snowflake schema in the next section: the names match by accident. <strong>Delta Lake</strong>, named once in the code examples, is a table format from the Lakehouse phase.</div>
 <div class="callout tip"><span class="callout-icon">💡</span><div>Think of the receipt again: the purchase line and its product label, store address and date all appear together, with no filing cabinet to visit. Here is where the picture stops matching. In a real warehouse the dimension data still lives in its own tables. The point is only that those tables are not broken into further sub-tables.</div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">❄️ Snowflake Schema: When to Normalize</div><p>Imagine a library catalog where "Fiction" lives on one card, the shelf on another, and the building wing on a third. Nothing is repeated, but finding a book means flipping through three cards.</p><p>That is a snowflake schema. It takes the flat dimension tables from a star and splits them into sub-dimension tables. The shape branches out like a snowflake. You get a tidy hierarchy, but queries need more JOINs. The table below compares the two designs side by side.</p>
 <ul class="wl-points"><li><strong>Sub-dimensions</strong> turn one flat table into a chain of linked tables: <code>dim_product</code> → <code>dim_category</code> → <code>dim_department</code>.</li><li><strong>Storage saving</strong> is the upside. Repeated text values disappear from the dimension, and the hierarchy itself enforces referential integrity.</li><li><strong>Extra JOINs</strong> are the price. If you need the department, you must join three tables instead of one. That slows both writing the query and reading the data.</li><li><strong>ETL complexity</strong> goes up because there are more tables to load. Business users also find a dimension spread over many tables harder to read and query.</li><li><strong>Default choice</strong> should be the star schema. Cloud warehouses make storage cheap, so snowflaking rarely earns its extra complexity.</li></ul>
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>Aspect</th><th>Star Schema</th><th>Snowflake Schema</th></tr><tr><td>Dimension structure</td><td>One flat table</td><td>Multiple sub-tables</td></tr><tr><td>JOINs per hierarchy</td><td><code>1</code></td><td><code>2+</code></td></tr><tr><td>Storage use</td><td>Some repeated text values</td><td>No repeated text values</td></tr><tr><td>Query simplicity</td><td>High</td><td>Lower</td></tr><tr><td>ETL complexity</td><td>Lower</td><td>Higher</td></tr></table></div>
-<div class="callout info"><span class="callout-icon">ℹ️</span><div>Plenty of production warehouses mix both styles. Most dimensions stay as flat stars. Sub-dimension tables appear only where a hierarchy has thousands of unique values, such as a geography dimension split into country, state and city.</div></div>
+<div class="advanced" data-label="Go deeper: mixing star and snowflake in one warehouse (optional)"><div class="callout info"><span class="callout-icon">ℹ️</span><div>Plenty of production warehouses mix both styles. Most dimensions stay as flat stars. Sub-dimension tables appear only where a hierarchy has thousands of unique values, such as a geography dimension split into country, state and city.</div></div></div>
 </div>
 <div class="section-block">
 <div class="section-heading">🔁 Slowly Changing Dimensions Explained</div><p>Think of a friend who moves to a new city. Do you scratch out the old address in your contacts, keep both, or jot the old one next to the new one? Your answer depends on whether you ever need to know where they used to live.</p><p>A Slowly Changing Dimension (SCD) is simply a rule for that choice. It says what to do with the old attribute value when a new one arrives. Data engineers pick a rule deliberately, because it decides whether history survives in the warehouse.</p>
@@ -74,7 +78,7 @@
 <div class="wl-table-wrap"><table class="cheat-table"><tr><th>SCD Type</th><th>Mechanism</th><th>History kept</th><th>Best used when</th></tr><tr><td>Type 1 — Overwrite</td><td>Replace old value with new value</td><td>None</td><td>Change is a correction; old value was never meaningful (e.g., fixing a misspelled name)</td></tr><tr><td>Type 2 — New row</td><td>Keep old row; insert new row</td><td>Full</td><td>You need to know the value at the time of each event (e.g., customer city at sale time)</td></tr><tr><td>Type 3 — New column</td><td>Add <code>previous_value</code> column beside <code>current_value</code></td><td>One prior change only</td><td>Simple before-and-after comparisons are sufficient</td></tr></table></div>
 </div>
 <div class="section-block">
-<div class="section-heading">💾 SCD Type 2: Structure and ETL Steps</div><p>Type 2 is the "keep every address ever" approach. Instead of erasing the old row, you retire it and add a fresh one. Think of crossing out a line in a ledger and writing a new line below.</p><p>To make that work, you add three control columns to the dimension table. Each tracked change then inserts a new row. The result is a full history you can query. The SQL block that follows shows the two statements involved.</p><ol class="wl-steps"><li>Find the customer's current row, the one with <code>is_current = TRUE</code>, and note its surrogate key.</li><li>Expire that row by setting its <code>expiry_date</code> to the change date (<code>CURRENT_DATE</code> in the example) and flipping <code>is_current</code> to <code>FALSE</code>.</li><li>Insert a new row with a new surrogate key, the same natural key such as <code>C001</code>, and the new attribute value.</li><li>Give the new row an <code>effective_date</code> of the change date, a <code>NULL</code> expiry and <code>is_current</code> set to <code>TRUE</code>.</li><li>Run both statements inside one transaction so they succeed or fail together.</li></ol>
+<div class="section-heading">💾 SCD Type 2: Structure and ETL Steps</div><p>Type 2 is the "keep every address ever" approach. Instead of erasing the old row, you retire it and add a fresh one. Think of crossing out a line in a ledger and writing a new line below.</p><p>To make that work, you add three control columns to the dimension table. Each tracked change then inserts a new row. The result is a full history you can query. The SQL block that follows shows the two statements involved.</p><ol class="wl-steps"><li>Find the customer's current row, the one with <code>is_current = TRUE</code>, and note its surrogate key.</li><li>Expire that row by setting its <code>expiry_date</code> to the change date (<code>CURRENT_DATE</code> in the example) and flipping <code>is_current</code> to <code>FALSE</code>.</li><li>Insert a new row with a new surrogate key, the same natural key such as <code>C001</code>, and the new attribute value.</li><li>Give the new row an <code>effective_date</code> of the change date, a <code>NULL</code> expiry and <code>is_current</code> set to <code>TRUE</code>.</li><li>Run both statements inside one transaction, expiring the old row first and then inserting the new one. A transaction is a group of statements the database treats as all-or-nothing, so they succeed or fail together.</li></ol>
 <div class="code-block wl-syntax"><div class="code-header"><span class="code-label">sql · syntax</span><button class="code-copy">📋 Copy</button></div><pre>-- Step 1: expire the current row
 UPDATE dim_customer
 SET    expiry_date = CURRENT_DATE,
@@ -90,7 +94,7 @@ INSERT INTO dim_customer
 VALUES (new_surrogate_key, 'C001',
         'new_attribute_value',
         CURRENT_DATE, NULL, TRUE);  -- NULL expiry_date means currently active</pre></div>
-<ul class="wl-points"><li><strong><code>effective_date</code></strong> is the date this version of the row became the active one.</li><li><strong><code>expiry_date</code></strong> is the date the row was replaced. A <code>NULL</code> here means nothing has replaced it yet, so the row is still current.</li><li><strong><code>is_current</code></strong> is a simple yes/no flag. It is <code>TRUE</code> on the live row and <code>FALSE</code> on every retired one.</li><li><strong>Surrogate key</strong> is a system-generated integer. The fact table stores it as its foreign key instead of the natural business key.</li><li><strong>Exact version</strong> is what that choice protects. Customer <code>C001</code> can have two rows with different surrogate keys, and each fact row points at precisely the version that was true then.</li><li><strong>Transaction order</strong> matters. Expire the old row first, then insert the new one, with both wrapped in a single transaction.</li></ul>
+<ul class="wl-points"><li><strong><code>effective_date</code></strong> is the date this version of the row became the active one.</li><li><strong><code>expiry_date</code></strong> is the date the row was replaced. A <code>NULL</code> here means nothing has replaced it yet, so the row is still current.</li><li><strong><code>is_current</code></strong> is a simple yes/no flag. It is <code>TRUE</code> on the live row and <code>FALSE</code> on every retired one.</li><li><strong>Surrogate key</strong> is a system-generated integer. The fact table stores it as its foreign key instead of the natural business key.</li><li><strong>Exact version</strong> is what that choice protects. Customer <code>C001</code> can have two rows with different surrogate keys, and each fact row points at precisely the version that was true then.</li></ul>
 <div class="callout warn"><span class="callout-icon">⚠️</span><div>Suppose you insert the new row first and the expiry update then fails. Now two rows show <code>is_current = TRUE</code> for the same customer. That breaks every query that filters on <code>is_current</code>, because it can return duplicate or wrong rows. Put both statements in one transaction so this cannot happen.</div></div>
 </div>
 <div class="section-block">
@@ -192,7 +196,7 @@ WHERE   c.customer_id = 'C001'
 GROUP BY f.order_date, c.city
 ORDER BY f.order_date;</pre>
 </div>
-<h3 class="mt-16">Example 3 — SCD Type 3: Previous Value Column</h3>
+<details class="wl-more"><summary>More examples (optional) · 2 more</summary><h3 class="mt-16">Example 3 — SCD Type 3: Previous Value Column</h3>
 <div class="wl-why"><p><strong>Why it matters:</strong> This example shows SCD Type 3: the lightest-weight history strategy, which adds a previous-value column rather than a new row. It matters because it covers simple before-and-after comparisons without the complexity of Type 2.</p><ol class="wl-steps"><li>An ALTER TABLE statement adds previous_region, current_region, and region_changed_date columns to the existing dimension table.</li><li>An UPDATE statement shifts the current value into previous_region and writes the new value into current_region, recording the change date.</li><li>A SELECT query uses a CASE expression to split revenue into before and after the region change date, showing the typical use case for Type 3.</li></ol></div><div class="code-block">
 <div class="code-header"><span class="code-label">sql · scd_type3.sql</span><button class="code-copy">📋 Copy</button></div>
 <pre>-- SCD Type 3: Add a 'previous_X' column alongside 'current_X'
@@ -258,6 +262,7 @@ WHERE NOT EXISTS (SELECT 1 FROM dim_customer d
 
 -- 4. Full history: Alice now has two versions, Bob has one
 SELECT * FROM dim_customer ORDER BY customer_id, effective_date;</pre></div>
+</details>
 <h3 class="mt-16">Try it in your browser — SCD Type 2 customer history</h3><p>Run each statement in order to see a full SCD Type 2 lifecycle: seed data, expire an old row, insert a new row, then query time-accurate revenue by city. This console uses standard SQLite SQL to show the same idea as the lesson's warehouse examples.</p><div class="code-block" data-wl-db="empty" data-wl-setup="CREATE TABLE dim_customer (
     customer_key   INTEGER PRIMARY KEY,
     customer_id    TEXT,
@@ -325,13 +330,61 @@ ORDER BY c.city;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul cl
 <!-- PRACTICE -->
 <div class="tab-pane" id="practice">
 <div class="section-heading"><span class="icon">🏋</span>Practice Exercises</div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 1: Star vs Snowflake</div><p>Given a dim_product with columns: product_id, product_name, brand, category, subcategory, department. (a) Draw the star schema version; (b) Draw the snowflake version; (c) Write the SQL for a query that retrieves sales by department for each version. Which version requires more JOINs?</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 2: Choose the SCD Type</div><p>For each scenario, choose SCD Type 1, 2, or 3 and explain why: (a) Correcting a customer's misspelled last name; (b) A customer moves to a new region (you need to report sales by their region at the time of purchase); (c) Tracking whether a product recently moved from one category to another (only need current + one previous category).</p></div>
-<div class="card mb-12"><div class="card-title">💪 Exercise 3: SCD Type 2 SQL</div><p>Write the two SQL statements needed to process an SCD Type 2 change for customer_id='C042' whose segment changes from 'Standard' to 'Premium' on 2024-08-01. Include the UPDATE to expire the old row and the INSERT for the new row.</p></div>
+<p>Exercise 1 follows the star and snowflake sections at the top of the Learn tab, using the same <code>dim_product</code> to <code>dim_category</code> to <code>dim_department</code> chain. Exercise 3 follows Example 2 line by line.</p>
+<div class="card mb-12"><div class="card-title">💪 Exercise 1: Star vs Snowflake</div><p>Given a dim_product with columns: product_id, product_name, brand, category, subcategory, department. (a) Draw the star schema version; (b) Draw the snowflake version; (c) Write the SQL for a query that retrieves sales by department for each version. Which version requires more JOINs?</p>
+<div class="hint">For the star, keep all six columns in one <code>dim_product</code> table and add a surrogate key. For the snowflake, follow the chain from the lesson: move <code>department</code> into <code>dim_department</code>, move <code>category</code> into <code>dim_category</code>, and leave a key behind each time. Then count the joins between <code>fact_sales</code> and the <code>department</code> column.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- (a) Star: one flat dimension
+--   fact_sales --&gt; dim_product(product_key, product_id, product_name,
+--                              brand, subcategory, category, department)
+
+-- (b) Snowflake: the hierarchy is split into sub-dimensions
+--   fact_sales --&gt; dim_product(product_key, product_id, product_name,
+--                              brand, subcategory, category_key)
+--                  --&gt; dim_category(category_key, category, department_key)
+--                      --&gt; dim_department(department_key, department)
+
+-- (c) Sales by department, star version: 1 JOIN
+SELECT   p.department, SUM(f.revenue) AS revenue
+FROM     fact_sales  f
+JOIN     dim_product p ON p.product_key = f.product_key
+GROUP BY p.department;
+
+-- (c) Sales by department, snowflake version: 3 JOINs
+SELECT   d.department, SUM(f.revenue) AS revenue
+FROM     fact_sales     f
+JOIN     dim_product    p ON p.product_key    = f.product_key
+JOIN     dim_category   c ON c.category_key   = p.category_key
+JOIN     dim_department d ON d.department_key = c.department_key
+GROUP BY d.department;</pre></div><p><strong>Why:</strong> both queries return the same numbers. The snowflake version needs three joins where the star needs one. In exchange, the snowflake stores each department name once instead of on every product row. With cheap storage that saving is rarely worth the longer query, which is why the star is the default.</p></div></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 2: Choose the SCD Type</div><p>For each scenario, choose SCD Type 1, 2, or 3 and explain why: (a) Correcting a customer's misspelled last name; (b) A customer moves to a new region (you need to report sales by their region at the time of purchase); (c) Tracking whether a product recently moved from one category to another (only need current + one previous category).</p>
+<div class="hint">Use the "Best used when" column of the SCD table. Ask one question each time: will anyone need the old value later? Never, always at the time of each event, or just the one value before this one?</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · text</span><button class="code-copy">📋 Copy</button></div><pre>(a) Misspelled last name                         Type 1   a correction; the wrong spelling was never true, so overwrite it
+(b) Region at the time of purchase               Type 2   each sale must keep pointing at the region that was true then,
+                                                          so keep the old row and insert a new one
+(c) Current category plus one previous category  Type 3   one before-and-after comparison is enough,
+                                                          so add a previous_category column</pre></div><p><strong>Why:</strong> the type follows from how much history the reports need: none, all of it, or one step back. Type 2 is the only one that makes old fact rows show the old value, because they still hold the surrogate key of the old row.</p></div></div>
+<div class="card mb-12"><div class="card-title">💪 Exercise 3: SCD Type 2 SQL</div><p>Write the two SQL statements needed to process an SCD Type 2 change for customer_id='C042' whose segment changes from 'Standard' to 'Premium' on 2024-08-01. Include the UPDATE to expire the old row and the INSERT for the new row.</p>
+<div class="hint">Copy Example 2 and change three things: the customer ID, the column that changes, and the dates. Example 2 expires the old row on the day before the change. The <code>UPDATE</code> must filter on <code>is_current = TRUE</code> so it touches only the live row. Leave <code>customer_key</code> out of the <code>INSERT</code> so the database generates a new surrogate key.</div>
+<div class="solution"><div class="code-block"><div class="code-header"><span class="code-label">solution · sql</span><button class="code-copy">📋 Copy</button></div><pre>-- Step 1: expire the current row
+UPDATE dim_customer
+SET    expiry_date = '2024-07-31',
+       is_current  = FALSE
+WHERE  customer_id = 'C042'
+  AND  is_current  = TRUE;
+
+-- Step 2: insert the new version (name and city are example values, copied from the old row)
+INSERT INTO dim_customer (
+    customer_id, name, city, segment,
+    effective_date, expiry_date, is_current
+)
+VALUES (
+    'C042', 'Dana Lee', 'Leeds', 'Premium',
+    '2024-08-01', NULL, TRUE
+);</pre></div><p><strong>Why:</strong> after these two statements C042 has two rows. The Standard row is closed on 2024-07-31 and the Premium row is open from 2024-08-01. Sales loaded before August keep the old surrogate key, so they still report as Standard. Some teams set <code>expiry_date</code> to the change date itself, as the syntax template on the Learn tab does. Either rule works if every load uses the same one. In a real load you would wrap both statements in one transaction.</p></div></div>
 </div>
 <!-- ASSIGNMENTS -->
 <div class="tab-pane" id="assignments">
-<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Challenge assignments (optional)</summary><div class="card mb-16"><div class="card-title">🟢 Mini — SCD Type Classification</div><p>For 10 dimension attributes in a retail context (customer_name, customer_city, product_price, product_category, store_status, employee_department, etc.), classify each as SCD Type 1, 2, or 3. Justify each choice.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Complete SCD2 ETL</div><p>Build a complete SCD Type 2 ETL pipeline: (1) Create dim_customer table with SCD2 columns; (2) Insert initial 3 customers; (3) Apply updates (1 city change, 1 new customer, 1 segment change); (4) Write a query that shows customers with multiple history rows; (5) Write a query joining to fact_sales to show purchases during different city periods.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Hybrid SCD</div><p>Design a dimension with a hybrid SCD strategy: some columns use Type 1 (corrections, like email typos), some use Type 2 (tracked changes, like region changes), and some use Type 3 (limited comparison, like the one-previous-category tracking). Write the full DDL, the ETL SQL, and explain when each type applies on the same table.</p></div></details>
+<div class="section-heading">Challenge yourself</div><details class="wl-more"><summary>Optional stretch assignments</summary><div class="card mb-16"><div class="card-title">🟢 Mini — SCD Type Classification</div><p>For 10 dimension attributes in a retail context (customer_name, customer_city, product_price, product_category, store_status, employee_department, etc.), classify each as SCD Type 1, 2, or 3. Justify each choice.</p></div><div class="card mb-16"><div class="card-title">🟡 Medium — Complete SCD2 ETL</div><p>Build a complete SCD Type 2 ETL pipeline: (1) Create dim_customer table with SCD2 columns; (2) Insert initial 3 customers; (3) Apply updates (1 city change, 1 new customer, 1 segment change); (4) Write a query that shows customers with multiple history rows; (5) Write a query joining to fact_sales to show purchases during different city periods.</p></div><div class="card mb-16"><div class="card-title">🔴 Advanced — Hybrid SCD</div><p>Design a dimension with a hybrid SCD strategy: some columns use Type 1 (corrections, like email typos), some use Type 2 (tracked changes, like region changes), and some use Type 3 (limited comparison, like the one-previous-category tracking). Write the full DDL, the ETL SQL, and explain when each type applies on the same table.</p></div></details>
 </div>
 <!-- QUIZ -->
 <div class="tab-pane" id="quiz">
@@ -393,6 +446,8 @@ ORDER BY c.city;</pre></div><p class="mt-8"><strong>Try next:</strong></p><ul cl
 </div>
 <!-- INTERVIEW -->
 <div class="tab-pane" id="interview">
+<div class="wl-later"><strong>Interview practice.</strong> Come back to these when you start applying for jobs. Some answers use ideas from later in the course, so you are not expected to understand them all today.</div>
+
 <div class="section-heading"><span class="icon">🎤</span>Interview Questions</div>
 <div class="card mb-12"><div class="iq-badge basic">Basic</div><p><strong>What is the difference between a star schema and a snowflake schema?</strong></p><p>Star: flat denormalized dimensions around a fact table. One JOIN per dimension. Snowflake: normalized dimensions with sub-dimension tables. Multiple JOINs per hierarchy. Star is preferred in modern cloud DWH for query simplicity and performance.</p></div>
 <div class="card mb-12"><div class="iq-badge inter">Intermediate</div><p><strong>Explain SCD Type 2 and how you implement it.</strong></p><p>SCD Type 2 preserves full history by adding a new dimension row when an attribute changes. Old row: expiry_date set, is_current = FALSE. New row: effective_date = today, expiry_date = NULL, is_current = TRUE. The new surrogate key is used in all new fact rows. Historical fact rows retain the old surrogate key, which points to the historical attribute values.</p></div>
@@ -493,8 +548,8 @@ Snowflake:
   {q:'Why must surrogate keys be used as FKs with SCD2?', a:'SCD2 creates multiple rows for the same natural key. Natural key FK can\'t identify WHICH version. Surrogate key uniquely identifies each version.'},
   {q:'Why is star schema preferred over snowflake in cloud DWH?', a:'Cloud column stores have cheap storage and fast integer JOINs. Snowflake\'s storage savings are negligible vs the cost of extra JOINs and complex ETL.'},
 ];</script>
-<script src="../../../assets/js/curricula.js?v=13"></script>
-<script src="../../../assets/js/app.js?v=15"></script>
+<script src="../../../assets/js/curricula.js?v=25"></script>
+<script src="../../../assets/js/app.js?v=28"></script>
 <script src="../../../assets/js/sqlrunner.js?v=3"></script>
 <script>window.CDE_ACTIVE_PAGE = 'phase-07';</script>
 </body>

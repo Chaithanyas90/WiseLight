@@ -1,0 +1,276 @@
+day: 23
+title: Hashing Fundamentals
+subtitle: How a Map finds a key almost instantly, what happens when two keys collide, and when to resize.
+module: "Module 0.4 — Hashing"
+hook: "A Map with a million names finds any one of them about as fast as a Map with ten. It does not search at all in the usual sense."
+bigidea: "A hash function turns a key into a position, so you can go straight there instead of looking everywhere."
+recap: "Yesterday: you sorted without comparisons and used custom sorting rules."
+before:
+  - text: "You can use a Map and a Set (Day 2)"
+    href: "day-02.html"
+  - text: "You know arrays read by index in O(1) (Day 9)"
+    href: "day-09.html"
+  - text: "You can use the remainder operator and character codes (Days 7 and 15)"
+    href: "day-07.html"
+objectives:
+  - {icon: "🧮", title: "Write simple hash functions", why: "Every hash table depends on one."}
+  - {icon: "🔗", title: "Handle collisions with chaining", why: "Two keys will sometimes want the same slot."}
+  - {icon: "🪑", title: "Explain open addressing and tombstones", why: "It is the other main strategy, with its own traps."}
+  - {icon: "📏", title: "Use the load factor to decide when to resize", why: "It keeps operations fast as the table grows."}
+sections:
+  - heading: "🧮 From key to slot"
+    body: |
+      A cloakroom gives you ticket 47, and your coat is on hook 47. Nobody searches all the hooks.
+
+      A **hash table** is an array of slots, often called **buckets**. A **hash function** turns a key into a slot number. The same key must always give the same number.
+
+      | Method | Idea |
+      | Division | `key % size` |
+      | Multiplication | Multiply by a fraction between 0 and 1, keep the decimal part, scale to the size |
+      | Polynomial (text) | `h = (h * 31 + code) % size` for each character |
+
+      The polynomial method makes order matter, so `"ab"` and `"ba"` get different numbers. A good function spreads keys evenly and is quick to compute.
+
+      TIP: The ticket shows going straight to a hook. Where it stops working: a cloakroom never gives two people the same hook, but a hash function can.
+  - heading: "🔗 Collisions and chaining"
+    body: |
+      Two people with the same surname initial share a pigeonhole, so you flip through the few letters inside.
+
+      A **collision** is two keys landing in one slot. With **separate chaining**, each slot holds a small list of entries.
+
+      - **Set:** go to the slot, update the key if present, otherwise append.
+      - **Get:** go to the slot and compare keys in its list.
+      - **Delete:** remove the entry from that list.
+
+      With a good hash and short lists, each operation is `O(1)` on average. If every key lands in one slot, it becomes `O(n)`.
+  - heading: "🪑 Open addressing"
+    body: |
+      If your cinema seat is taken, you move along to the next free one.
+
+      In **open addressing** every entry lives in the array itself. On a collision you **probe** other slots.
+
+      | Probing | Next slot tried |
+      | Linear | `h + 1`, `h + 2`, `h + 3` |
+      | Quadratic | `h + 1`, `h + 4`, `h + 9` |
+      | Double hashing | Steps of a size given by a second hash |
+
+      Linear probing tends to form long runs, called **clustering**.
+
+      WARN: You cannot simply empty a slot on delete, or searches would stop too early. Leave a **tombstone**, a mark meaning "deleted, keep looking".
+  - heading: "📏 Load factor and rehashing"
+    body: |
+      A car park that is nearly full takes far longer to park in.
+
+      The **load factor** is entries divided by slots. When it passes a limit, the table makes a bigger array and places every entry again. This is **rehashing**. One resize costs `O(n)`, but it is rare, so inserting stays `O(1)` amortized.
+
+      JavaScript `Map` and `Set`, Java `HashMap` and .NET `Dictionary` are all hash based. Java's `HashMap` chains entries, resizes at a load factor of 0.75 by default, and turns a very long chain into a balanced tree.
+    deeper:
+      label: "Go deeper: unfriendly keys (optional)"
+      body: |
+        Someone who knows your hash function can send keys that all collide and make a server slow. Real languages defend themselves with random seeds or by switching long chains to trees. Positions depend on the size, which is why every entry must be placed again after a resize.
+terms:
+  - [Hash function, "Turns a key into a slot number."]
+  - [Bucket, "One slot of the table."]
+  - [Collision, "Two keys mapping to the same slot."]
+  - [Chaining, "Keeping a list in each slot."]
+  - [Probing, "Trying other slots after a collision."]
+  - [Tombstone, "A mark left where an entry was deleted."]
+  - [Load factor, "Entries divided by slots."]
+diagram:
+  title: "Putting a key in a table"
+  desc: "Hash the key, find the slot and handle any collision."
+  caption: "The hash chooses where to look."
+  nodes:
+    - {label: "Key", sub: "cat", kind: src}
+    - {label: "Hash", sub: "a number", kind: proc}
+    - {label: "Slot", sub: "number % size", kind: store}
+    - {label: "Chain", sub: "compare keys", kind: out}
+check:
+  q: "Why can a deleted slot in open addressing not simply be marked empty?"
+  a: "A search stops at an empty slot. Keys that were placed further along the probe path would then seem to be missing."
+examples:
+  - title: "A hash map with chaining"
+    why: "It shows everything a Map does in a few lines."
+    steps:
+      - "`hash` uses the polynomial method."
+      - "`find` returns the entry in the chain, if any."
+      - "`set` updates an existing key or appends a new entry."
+    code: |
+      class ChainMap {
+        constructor(size = 4) {
+          this.buckets = Array.from({ length: size }, () => []);
+        }
+        hash(key) {
+          let h = 0;
+          for (const c of key) h = (h * 31 + c.charCodeAt(0)) % this.buckets.length;
+          return h;
+        }
+        find(key) {
+          return this.buckets[this.hash(key)].find(e => e[0] === key);
+        }
+        set(key, value) {
+          const entry = this.find(key);
+          if (entry) entry[1] = value;
+          else this.buckets[this.hash(key)].push([key, value]);
+        }
+        get(key) {
+          const entry = this.find(key);
+          return entry ? entry[1] : undefined;
+        }
+      }
+
+      const m = new ChainMap();
+      for (const [k, v] of [["ant", 1], ["bee", 2], ["cat", 3], ["dog", 4], ["eel", 5]]) m.set(k, v);
+      console.log(m.get("cat"), m.get("fox"));
+      console.log("chain lengths:", m.buckets.map(b => b.length).join(" "));
+  - title: "Linear probing with tombstones"
+    why: "Deletion is the part people get wrong."
+    steps:
+      - "Empty slots are `null`."
+      - "A deleted slot keeps a special marker."
+      - "Searching skips markers and stops only at a real empty slot."
+    code: |
+      const size = 7;
+      const table = new Array(size).fill(null);
+      const DELETED = "deleted";
+
+      function slot(key) {
+        let i = key % size;
+        for (let step = 0; step < size; step++) {
+          if (table[i] === null) return -1;
+          if (table[i] === key) return i;
+          i = (i + 1) % size;
+        }
+        return -1;
+      }
+
+      function add(key) {
+        if (slot(key) !== -1) return;
+        let i = key % size;
+        while (table[i] !== null && table[i] !== DELETED) i = (i + 1) % size;
+        table[i] = key;
+      }
+
+      add(10);
+      add(17);
+      add(24);
+      table[slot(17)] = DELETED;
+
+      console.log("24 found at", slot(24));
+      console.log(table.map(x => x === null ? "-" : x).join(" "));
+tryit:
+  title: "Watch keys land"
+  intro: "Each key is placed with key % size."
+  code: |
+    const size = 5;
+    const buckets = Array.from({ length: size }, () => []);
+    for (const key of [12, 25, 37, 40, 52]) {
+      const slot = key % size;
+      buckets[slot].push(key);
+      console.log(key + " goes to slot " + slot);
+    }
+    buckets.forEach((b, i) => console.log(i + ": " + b.join(",")));
+  next:
+    - do: "Change `size` to `7`. The key 40 moves to slot 5."
+      replace: [["const size = 5;", "const size = 7;"]]
+      expect: "40 goes to slot 5"
+    - do: "Change `size` to `1`. Every key collides in slot 0."
+      replace: [["const size = 5;", "const size = 1;"]]
+      expect: "0: 12,25,37,40,52"
+    - do: "Use keys that are all multiples of 5: `[5, 10, 15]`. A size of 5 piles them into slot 0."
+      replace: [["[12, 25, 37, 40, 52]", "[5, 10, 15]"]]
+      expect: "0: 5,10,15"
+practice:
+  - title: "Hash some words"
+    task: |
+      Using the polynomial method with 31 and size 100, print the slots for `"ab"` and `"ba"`.
+    hint: "Apply the formula once per character, starting from 0."
+    solution: |
+      function hash(key, size) {
+        let h = 0;
+        for (const c of key) h = (h * 31 + c.charCodeAt(0)) % size;
+        return h;
+      }
+      console.log(hash("ab", 100), hash("ba", 100));
+    why: "The multiplication gives the first letter a different weight from the second, so order changes the result (5 and 35). With some table sizes, such as 10, the two still collide."
+  - title: "Count collisions"
+    task: |
+      For keys 1 to 20, count how many land in an already used slot with size 8.
+    hint: "Keep a Set of used slots."
+    solution: |
+      const used = new Set();
+      let collisions = 0;
+      for (let key = 1; key <= 20; key++) {
+        const slot = key % 8;
+        if (used.has(slot)) collisions++;
+        used.add(slot);
+      }
+      console.log(collisions);
+    why: "Only 8 keys can take a fresh slot, so the other 12 collide."
+  - title: "Add delete"
+    task: |
+      Add a `delete(key)` method to ChainMap that returns true if the key was removed.
+    hint: "Find the index in the chain with `findIndex`, then `splice` it out."
+more:
+  - title: "Resize"
+    task: |
+      Make ChainMap double its buckets when the load factor passes 0.75, and place every entry again.
+assignments:
+  - {tier: 1, title: "Probe on paper", task: "Insert 3, 10, 17, 24 into a table of size 7 with linear and then quadratic probing."}
+  - {tier: 2, title: "Open address map", task: "Turn the probing example into a map that stores values and resizes."}
+quiz:
+  - q: "What must a hash function always do for the same key?"
+    options: ["Give a random number", "Give the same result", "Give zero", "Sort the key"]
+    answer: 1
+    explain: "Otherwise the key could not be found again."
+  - q: "What is a collision?"
+    options: ["A key that is missing", "Two keys mapping to one slot", "A full computer", "A syntax error"]
+    answer: 1
+    explain: "Chaining or probing deals with it."
+  - q: "What is the load factor?"
+    options: ["Slots divided by keys", "Entries divided by slots", "The hash of a key", "The longest chain"]
+    answer: 1
+    explain: "It measures how full the table is."
+  - q: "Why are tombstones needed?"
+    options: ["To save memory", "So searches continue past deleted entries", "To sort entries", "To count keys"]
+    answer: 1
+    explain: "An empty slot would end the search too early."
+  - q: "Worst case time of a lookup when all keys collide?"
+    options: ["O(1)", "O(log n)", "O(n)", "O(n²)"]
+    answer: 2
+    explain: "You must check every entry in one chain."
+  - q: "What happens during rehashing?"
+    options: ["Keys are deleted", "Every entry is placed into a bigger table", "The hash function is removed", "Values are sorted"]
+    answer: 1
+    explain: "Positions depend on the table size."
+interview:
+  - {level: Basic, q: "How does a hash map work?", a: "A hash function turns the key into a slot in an array, and collisions are handled by chaining or probing."}
+  - {level: Intermediate, q: "Compare chaining and open addressing.", a: "Chaining keeps lists and tolerates high load. Open addressing keeps everything in the array, is cache friendly, but degrades quickly when nearly full."}
+  - {level: Intermediate, q: "Why is insertion O(1) amortized?", a: "Resizing costs O(n) but happens rarely, so the average per insertion is constant."}
+mistakes:
+  - ["Forgetting to take the remainder", "The index falls outside the array."]
+  - ["Emptying a probed slot", "Later keys become unreachable."]
+  - ["Never resizing", "Chains grow and lookups slow down."]
+  - ["Assuming always O(1)", "That is the average, not the worst case."]
+summary:
+  - "A hash function picks a slot."
+  - "Collisions are normal."
+  - "Chaining uses lists, probing uses other slots."
+  - "Deletion in probing needs tombstones."
+  - "Resize when the load factor is high."
+cheatsheet:
+  - ["Division hash", "`key % size`", "Numbers"]
+  - ["Text hash", "`(h*31 + code) % size`", "Strings"]
+  - ["Chaining", "List per slot", "Simple"]
+  - ["Linear probe", "`(i + 1) % size`", "Next slot"]
+  - ["Load factor", "entries / slots", "Resize trigger"]
+  - ["Built in", "`Map`, `Set`", "Average O(1)"]
+flashcards:
+  - ["What is a bucket?", "A slot in the table."]
+  - ["Name two collision strategies.", "Chaining and open addressing."]
+  - ["What is clustering?", "Long runs of filled slots."]
+  - ["What is a tombstone?", "A deleted marker."]
+  - ["Average lookup time?", "O(1)."]
+  - ["Java HashMap default load factor?", "0.75."]
+  - ["Why must entries move on resize?", "Slot numbers depend on the size."]
+  - ["Good hash spreads keys how?", "Evenly."]

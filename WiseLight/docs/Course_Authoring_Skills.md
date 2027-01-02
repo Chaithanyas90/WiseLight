@@ -1,7 +1,7 @@
 # WiseLight — Course Authoring Skills (Application-wide Standard)
 
 **Status:** Active standard for every curriculum, phase and day in WiseLight.
-**Version:** 1.4 — 28 Dec 2026 (v17 multi-track folder layout; v16 Phase 14–28 sandboxes, Airflow shim, Unity Catalog SQL mode, playground SQL and Bash)
+**Version:** 1.6 — 30 Dec 2026 (v18 beginner load standard rolled out to all Cloud Data Engineer lessons; step-by-step visualizer, Section 5.7; Section 11: two-hour day, "Before you start", must know vs go deeper, hints and solutions, core path and electives)
 **Reference implementations:**
 * General lesson style: `curricula/cloud-data-engineer/phase-01_Python/` (Phase 1 Python, especially `day-05.html`)
 * SQL lessons: `curricula/cloud-data-engineer/phase-02_SQL/` (reviewed pilot for SQL standards)
@@ -180,6 +180,15 @@ Rules:
 * Planned: an editable HTML/CSS/JS panel with a sandboxed `<iframe>` preview (`sandbox="allow-scripts"`), live refresh and console output capture.
 * Until it is built, web lessons must not use a Python runner.
 
+### 5.7 Step-by-step visualizer (v18)
+A learner can watch a code example run one line at a time, like a video, without installing or running anything. A "Watch it run, line by line" button appears under each recorded example; the panel highlights the running line and shows the variables, the output so far (or the result table for SQL) and one plain sentence about what just happened. Controls: Play/Pause, Back, Next, a step slider, speed, and the left/right arrow keys.
+
+* **How it works:** recordings are made at authoring time, not in the browser. `tools/build_viz.py` runs each complete Python example under `tools/viz/py_tracer.py` (every line, the call stack, local and main-program variables, printed output) and runs each SQL console statement by statement in SQLite (result rows or rows affected). It writes `day-NN.viz.js` beside the lesson and adds two `<script>` tags to the page head. `assets/js/wlviz.js` matches a recording to its code block by a hash of the code, so lesson markup does not change.
+* **Rebuild after any change to example code:** `python3 tools/build_viz.py --python <python with numpy and pandas> [phase-folder ...]`. A stale recording simply stops matching and its button disappears; it never shows wrong steps for changed code.
+* **What is recorded:** Phase 1 runnable examples, every `data-wl-run` block, `solution · python` blocks and multi-statement `data-wl-sql` consoles (not Unity Catalog mode). A recording keeps at most 120 steps and says so when the program continues.
+* **What is skipped, by design:** code that needs input, a missing library, a cluster or a network (Spark, Airflow, cloud SDKs), programs longer than 1,500 steps, and single-statement SQL. Terminal sandboxes (Bash, Git, Docker, kubectl, Terraform, Kafka, cloud CLIs) are not recorded yet.
+* **Accessibility:** the step sentence is an `aria-live` region; all controls are buttons with labels; nothing plays until the learner presses Play.
+
 ### 5.4 Terminal runner (`assets/js/termrunner.js`, `assets/css/termrunner.css`)
 * **Engine:** just-bash 3.6.5 vendored at `assets/vendor/just-bash-3.6.5.iife.js` (no CDN); `term-ci.js` also needs `assets/vendor/js-yaml-4.min.js`.
 * **Markup:** `<div class="code-block" data-wl-term="bash">` with `data-wl-seed="linux"` (sample Linux file system) or `"none"`, and optional `data-wl-files` (JSON of extra files).
@@ -307,6 +316,20 @@ All terminal plugins register with `WLTerm.register(fn)`, set `WLTerm.ENGINE_LAB
 | 27 Dec 2026 (v15) | Theory voice changed to conversational and analogy-first across all 28 phases: word caps on intros, bullets, paragraphs and callouts removed; bullets remain required; step-by-step `ol.wl-steps` for processes; code, syntax templates, tables and Key terms locked during the rewrite |
 | 28 Dec 2026 (v16) | Phases 14–28 validated and given matching sandboxes. 145 legacy code headers converted and syntax fixes made in Learn-tab examples. New plugins: Docker (Ph17), kubectl/helm (Ph18), Terraform (Ph19), Kafka (Ph15), aws/az/gcloud/bq (Ph21, 22, 28), and act on Ph20 days 1, 2, 4, 6. Airflow stand-in for real DAG code in Ph14. Companion SQL consoles after the sqlite3 simulations. Unity Catalog mode (`sql-uc.js`) on all 8 Ph25 pages. Playground SQL and Bash panes. Added Section 5.6. Checks: all terminal blocks in Ph15, 17–22, 28 exit 0 in the Node harness; 47 SQL consoles run in sqlite3; 8 UC consoles run in sql.js; 8 Ph14 DAG blocks run with the shim under CPython. Backups `v16_before_p14_28_sandbox`, `v16_before_p20_act`, `v16_before_playground` | Phases 14–28, playground |
 | 28 Dec 2026 (v17) | Repository reorganised for three tracks: 28 phase folders moved to `curricula/cloud-data-engineer/` (names and progress keys unchanged), seed to `assets/data/`, docs, handoffs, reviews and design system to `docs/`, backups to `_archive/`; empty `curricula/full-stack-developer/`, `curricula/cybersecurity/` and `shared/modules/` with READMEs. `curricula.js` gains a `path` per track and `WL.phaseDir` / `WL.folderPath` / `WL.rootFromPhase`; `app.js` and `index.html` build links from them. New `tools/migrate_layout.py` and `tools/check_links.py`; search index scans `curricula/*/phase-*`. 1924 lesson links and 13 seed references rewritten; 0 broken links. `app.js` v=14, `curricula.js` v=12, `SEARCH_INDEX_V` `'2026-12-28b'`. Snapshot `_archive/pre_restructure_2026-12-28` | Site-wide |
+| 30 Dec 2026 (v18) | Beginner load standard added (Section 11) after a size and prerequisite audit of all 235 Cloud Data Engineer lessons (median 4,000 words a day, 2 hint blocks, 0 solution blocks, tools named before they are taught). Pilot on Phase 1 Day 1, Phase 9 Day 6 and Phase 18 Day 1, awaiting review. Rollout, phase reorder and core path not yet applied | Standard; 3 pilot lessons |
+| 30 Dec 2026 (v18b) | Cloud Data Engineer reordered into 7 stages so no phase depends on a later one: Shell after Linux; dbt after Data Warehousing; Lakehouse after PySpark; Docker before Airflow; Data Quality and Governance after Databricks and the pipeline tools; Kubernetes after the clouds. Core path (193 days, one cloud chosen on the roadmap) and electives (42 days: Snowflake, Flink, Kubernetes, the other two clouds). `curricula.js` gains `optional`, `choice`, `choices` and `WL.isCore` / `WL.coreDays` / `WL.choice`; previous/next on the core path skip electives; roadmap, sidebar, home and lesson header show Core / Elective and core-path progress. Progress keys and folders unchanged. 157 page titles renumbered. `app.js` v=16, `curricula.js` v=14, `main.css` v=13, `SEARCH_INDEX_V` `'2026-12-30a'`. Checks: 0 script errors on roadmap, home and 7 sample pages; saved progress kept; 0 broken Cloud Data Engineer links. Snapshot `_archive/v18_before_reorder` | Cloud Data Engineer roadmap, site-wide assets |
+| 30 Dec 2026 (v18c) | Section 11 rolled out to all 235 Cloud Data Engineer lessons (`tools/check_beginner_standard.py`: 235 checked, 0 failing): Before-you-start box, recap, repetition merged, optional depth collapsed, notes for tools taught later, a hint on every exercise and a solution on the first two. End-to-End Projects stubs written out (Practice, Summary, Mistakes, Interview, code examples, cheat sheets on Days 10–18; Mistakes and Interview on Days 1–9). 50 lessons had faulty or inconsistent code corrected (listed with reasons in `tools/beginner_standard_code_fixes.json`); other fixes include wrong printed outputs, wrong Try-next claims and escaped tags shown as text. Spark Days 4–6 gained an on-topic example and exercise. 28 phase overview pages corrected. Step-by-step visualizer added (Section 5.7): 274 Python and 99 SQL recordings on 209 lessons. Quizzes unchanged. `app.js` v=17, `SEARCH_INDEX_V` `'2026-12-30b'`. Snapshot `_archive/v18_before_rollout` | All Cloud Data Engineer lessons and overview pages |
+| 30 Dec 2026 (v19, pilot) | Full Stack: beginner standard (Section 11) applied to all 42 Common Foundation lessons (`tools/foundation_beginner/`): time budget, Before-you-start, recap, plain-words boxes, optional depth collapsed, three visible exercises with hints and two solutions; new `start-here.html` computer basics page; one Day 2 hint corrected. DSA phase (`phase-00_DSA`) opened with Days 1–3 of 72, built from `content/` by `tools/lesson_builder/build.py`, **awaiting review**. Daily time is 2 hours per the Standard Requirement (the Full Stack program document says 4). Search now indexes `shared/modules/`; `check_beginner_standard.py` gains `--track`. `app.js` v=18, `curricula.js` v=15, `SEARCH_INDEX_V` `'2026-12-30c'`. Quizzes unchanged. Backup `_archive/v19_before_fs_beginner` | Full Stack Common Foundation, DSA pilot |
+| 30 Dec 2026 (v19b) | Reviewed quiz correction (approved): Common Foundation Day 32 Q5 now marks C and Day 39 Q5 marks B; both marked answers contradicted their explanations (`tools/quiz_fixes.json`). DSA Days 4–8 added (Module 0.1 complete, 8 of 72), awaiting subject expert review. `app.js` v=19, `curricula.js` v=16, `SEARCH_INDEX_V` `'2026-12-30d'` | Quiz keys, DSA |
+| 30 Dec 2026 (v19c) | DSA Days 9–15 added (Module 0.2 Arrays and Strings; 15 of 72), awaiting subject expert review. `app.js` v=20, `curricula.js` v=17, `SEARCH_INDEX_V` `'2026-12-30e'` | DSA |
+| 30 Dec 2026 (v19d) | DSA Days 16–22 added (Module 0.3 Searching and Sorting, with the V1 visualizer build as optional stretch steps on Days 19–22; 22 of 72), awaiting subject expert review. `app.js` v=21, `curricula.js` v=18, `SEARCH_INDEX_V` `'2026-12-30f'` | DSA |
+| 30 Dec 2026 (v19e) | DSA Days 23–29 added (Module 0.4 Hashing and Days 26–29 of Module 0.5; 29 of 72), awaiting subject expert review. `app.js` v=22, `curricula.js` v=19, `SEARCH_INDEX_V` `'2026-12-30g'` | DSA |
+| 30 Dec 2026 (v19f) | DSA Days 30–36 added (Module 0.5 complete and Days 34–36 of Module 0.6; 36 of 72), awaiting subject expert review. "Stack using queues" moved from Day 30 to Day 33, after queues are taught. `app.js` v=23, `curricula.js` v=20, `SEARCH_INDEX_V` `'2026-12-30h'` | DSA |
+| 30 Dec 2026 (v19g) | DSA Days 37–43 added (Module 0.6 Trees, BSTs, Heaps and Tries complete; 43 of 72), awaiting subject expert review. `app.js` v=24, `curricula.js` v=21, `SEARCH_INDEX_V` `'2026-12-30i'` | DSA |
+| 30 Dec 2026 (v19h) | DSA Days 44–50 added (Module 0.7 complete and Days 47–50 of Module 0.8 Graphs, with the V2 visualizer build as optional stretch steps on Days 48–49; 50 of 72), awaiting subject expert review. `app.js` v=25, `curricula.js` v=22, `SEARCH_INDEX_V` `'2026-12-30j'` | DSA |
+| 30 Dec 2026 (v19i) | DSA Days 51–57 added (Module 0.8 Graphs complete and Days 55–57 of Module 0.9; V2 steps as optional stretch on Days 52–54; 57 of 72), awaiting subject expert review. `app.js` v=26, `curricula.js` v=23, `SEARCH_INDEX_V` `'2026-12-30k'` | DSA |
+| 30 Dec 2026 (v19j) | DSA Days 58–65 added (Module 0.9 Algorithm Design Paradigms complete; 65 of 72), awaiting subject expert review. `app.js` v=27, `curricula.js` v=24, `SEARCH_INDEX_V` `'2026-12-30l'` | DSA |
+| 30 Dec 2026 (v19k) | DSA Days 66–72 added; the DSA phase is complete (72 of 72), with a Resources tab on Day 72. The builder gained an optional `resources` pane. Awaiting subject expert review. `app.js` v=28, `curricula.js` v=25, `SEARCH_INDEX_V` `'2026-12-30m'` | DSA |
 
 ### Pending (to bring other phases up to this standard)
 * Optional: make existing SQL worked examples in Phases 7–28 runnable where SQLite supports them (only the try-it blocks were converted in v13).
@@ -319,3 +342,62 @@ All terminal plugins register with `WLTerm.register(fn)`, set `WLTerm.ENGINE_LAB
 * Phases 9, 11–13: tested PySpark notebooks with "Open in Databricks" links (decision pending).
 * Optional: convert the remaining sqlite3-in-Python wrappers (Phase 9 days 2, 3, 5; Phase 10 day 3; Phase 12 days 3–10) to SQL consoles, or keep them labelled.
 * Pages that keep a Python runner must still contain at least one `data-wl-run` block; otherwise remove `pyrunner.js` (label mode would make `python · syntax` templates runnable).
+* Shared glossary page built from the Key terms blocks.
+* Visualizer recordings for the terminal sandboxes (Section 5.7).
+* Solutions for tools that cannot run in the authoring environment (cloud CLIs, dbt, Kafka, Databricks, Snowflake, Flink, kubectl, real Terraform and Airflow) mirror the worked examples and still need one run on the real tool.
+
+---
+
+## 11. Beginner load standard (v18)
+
+Purpose: a learner who is new to the technology finishes one day in about two hours, always knows what is essential, and never meets a tool that has not been explained. **Nothing is deleted** to reach these targets: material is merged where it repeats, collapsed where it is optional, or labelled.
+
+### 11.1 Two-hour day
+| Tab | Budget | Size target |
+| --- | --- | --- |
+| Learn | 45 min | 1,800–2,200 words visible without opening a collapsed block |
+| Practice | 45 min | 3 visible exercises (Section 11.5) |
+| Quick revision | 10 min | unchanged |
+| Test yourself | 15 min | 5–8 quiz questions |
+
+* Show the budget in a `.wl-daybudget` line directly under the hook: `Today: about 2 hours · Learn 45 min · Practice 45 min · Quick revision 10 min · Test yourself 15 min`.
+* The hook's `.wl-readtime` keeps its meaning (time to read the hook and objectives only).
+
+### 11.2 Before you start and recap
+* Every day opens the Objectives pane with a `.wl-before` box titled "Before you start": 2–4 bullets naming what the learner must already know, each linked to the earlier lesson. Day 1 of a track says "Nothing. This is the starting point."
+* Day 1 of a phase also names the earlier phases it builds on.
+* Days 2 and later start the Theory pane with one `.wl-recap` sentence: "Yesterday: …".
+
+### 11.3 Say it once
+* In a theory section, when the intro, the `ol.wl-steps` list and the `ul.wl-points` list state the same facts, keep the clearest form and merge any unique detail into it. Do not restate steps as bullets.
+* Every original fact, table, syntax template and code block must still be present after the merge (Section 9).
+
+### 11.4 Must know and go deeper
+* Keep 3–4 core concept sections open. Wrap internals, edge cases, history and extra reference tables in `<div class="advanced">` (`app.js` renders it as a collapsed "Go deeper (optional)" block). Use `data-label` to name the block, for example `data-label="Go deeper: how the REPL evaluates a line (optional)"`.
+* Never put inside an `advanced` block something a quiz question, an exercise or a later lesson depends on.
+* **No unexplained tool.** A tool taught in a later phase may appear only inside a `.wl-later` note ("You will meet this later") that explains it in one plain sentence. In examples, prefer tools the learner has already used.
+
+### 11.5 Practice with a safety net
+* Order: one guided exercise that follows the worked example, then two independent ones. Further exercises stay in `details.wl-more`.
+* Every exercise has a `<div class="hint">`. The first two exercises also have a `<div class="solution">` with the answer and a short "Why".
+* Exercises and assignments on the first three days of a phase use only what that phase has taught so far.
+* The assignments block is titled "Optional stretch assignments".
+
+### 11.6 Right-sized testing
+* 5–8 quiz questions a day (all 235 Cloud Data Engineer days already meet this; quizzes are not changed, per principle 9).
+* In the first three stages of a track, the Interview pane starts with a `.wl-later` note: "Interview practice. Come back to these when you start applying for jobs."
+
+### 11.7 Core path and electives
+* Every phase is either core or elective (`optional: true` in `assets/js/curricula.js`). The core path alone must lead to a job-ready skill set.
+* Cloud Data Engineer: one cloud of the learner's choice is core; the other two clouds, Snowflake, Flink and Kubernetes are electives.
+* A group of phases where the learner picks one (the clouds) uses `choice: '<group>'` on each phase and a `choices` entry on the curriculum; the pick is stored in the browser and changed on the roadmap.
+* Stage order for Cloud Data Engineer: Foundations → Core Data Skills → Big Data and Lakehouse → Pipelines and Streaming → Trustworthy Data → Cloud and DataOps → Job-Ready. A phase may only assume phases placed before it.
+* A core lesson never depends on an elective phase.
+
+### 11.8 Extra verification for this standard
+* [ ] Learn tab is at most 2,200 words with collapsed blocks closed.
+* [ ] `.wl-daybudget` and `.wl-before` are present; `.wl-recap` is present on days 2 and later.
+* [ ] Every visible exercise has a hint; the first two have a solution.
+* [ ] 5–8 quiz questions; the answers pane has the same count in the same order.
+* [ ] With every collapsed block opened, each code block, table and exercise from the backup is still on the page.
+* [ ] No tool from a later phase outside a `.wl-later` note.

@@ -1,0 +1,316 @@
+day: 43
+title: Tries
+subtitle: A tree of characters that finds words by prefix, and a bit version for XOR problems.
+module: "Module 0.6 — Trees, BSTs, Heaps and Tries"
+hook: "Type three letters and your phone offers whole words at once. It does not scan the dictionary for them."
+bigidea: "Words that share a beginning share a path, so searching depends on the word's length and not on how many words there are."
+recap: "Yesterday: you used heaps for top k, merging and medians."
+before:
+  - text: "You know Maps and objects (Day 24)"
+    href: "day-24.html"
+  - text: "You can use depth first recursion on a tree (Day 34)"
+    href: "day-34.html"
+  - text: "You know bits and XOR (Day 8)"
+    href: "day-08.html"
+objectives:
+  - {icon: "🔤", title: "Insert, search and delete words", why: "These are the core trie operations."}
+  - {icon: "💡", title: "Build autocomplete and prefix tools", why: "The main reason tries exist."}
+  - {icon: "🔍", title: "Search many words in a grid at once", why: "A trie prunes hopeless paths."}
+  - {icon: "⚡", title: "Find the maximum XOR pair", why: "A trie of bits answers it greedily."}
+sections:
+  - heading: "🔤 The structure"
+    body: |
+      In a dictionary with thumb tabs, you follow c, then a, then r, narrowing at each letter.
+
+      A **trie** is a tree where each edge is a character. A path from the root spells a **prefix**. A node carries a flag when a word **ends** there.
+
+      | Operation | What it does | Cost |
+      | Insert | Follow or create a node per letter, then set the flag | `O(L)` |
+      | Search | Follow the letters and check the flag | `O(L)` |
+      | Prefix search | Follow the letters only | `O(L)` |
+      | Delete | Clear the flag and remove nodes nobody else uses | `O(L)` |
+
+      L is the length of the word. A trie can use a lot of memory, one object per character.
+
+      TIP: The tabs show narrowing letter by letter. Where it stops working: a dictionary lists whole words, while a trie stores shared beginnings only once.
+  - heading: "💡 Prefix tools"
+    body: |
+      Once you reach the shelf for "car", every book there starts with car.
+
+      - **Autocomplete:** walk to the prefix node, then collect every word below it.
+      - **Longest common prefix:** walk from the root while there is exactly one child and no word ends.
+      - **Replace words:** for each word of a sentence, stop at the first stored root you meet.
+  - heading: "🔍 Word search in a grid"
+    body: |
+      Searching a letter grid for many words, you give up on a path as soon as no word begins that way.
+
+      **Word search II:** put all words in a trie. From every cell, explore the four neighbours while the trie has a matching child. Mark cells as used on the way in and restore them on the way out. This undoing is called **backtracking**, taught fully on Day 58.
+  - heading: "⚡ XOR trie and compact forms"
+    body: |
+      To be as different as possible from a friend, choose the opposite at every step you can.
+
+      Store numbers as their bits, highest first. To find the best partner for x, walk the trie preferring the **opposite** bit. Each query costs the number of bits.
+
+      A **radix trie** merges chains with a single child into one edge, saving memory. A **suffix array** lists all suffixes of a text in sorted order, and a **suffix tree** is a compact trie of them. Both answer substring questions quickly.
+    deeper:
+      label: "Go deeper: array children (optional)"
+      body: |
+        For lowercase words only, each node can hold an array of 26 slots instead of a Map. Lookups are fast, but many slots stay empty.
+terms:
+  - [Trie, "A tree whose paths spell prefixes."]
+  - [Prefix, "The start of a word."]
+  - [End flag, "A mark that a word finishes at this node."]
+  - [Autocomplete, "Suggesting words from a prefix."]
+  - [Radix trie, "A trie with single child chains merged."]
+  - [Suffix, "The end part of a string."]
+  - [XOR trie, "A trie of binary digits."]
+diagram:
+  title: "car, cat and dog"
+  desc: "Shared letters are stored once."
+  caption: "car and cat share the path c, a."
+  nodes:
+    - {label: "root", sub: "start", kind: src}
+    - {label: "c, a", sub: "shared", kind: proc}
+    - {label: "r or t", sub: "word ends", kind: out}
+check:
+  q: "If car and cart are both stored, what happens when you delete car?"
+  a: "Only the end flag on the r node is cleared. The nodes stay, because cart still uses them."
+examples:
+  - title: "Trie with autocomplete and delete"
+    why: "The whole structure in one class."
+    steps:
+      - "Each node has a Map of children and an end flag."
+      - "Delete removes nodes on the way back if unused."
+    code: |
+      class Trie {
+        constructor() { this.root = { next: new Map(), end: false }; }
+        insert(word) {
+          let n = this.root;
+          for (const c of word) {
+            if (!n.next.has(c)) n.next.set(c, { next: new Map(), end: false });
+            n = n.next.get(c);
+          }
+          n.end = true;
+        }
+        walk(text) {
+          let n = this.root;
+          for (const c of text) if (!(n = n.next.get(c))) return null;
+          return n;
+        }
+        has(word) { const n = this.walk(word); return !!n && n.end; }
+        suggest(prefix) {
+          const out = [];
+          const collect = (n, text) => {
+            if (n.end) out.push(text);
+            for (const c of [...n.next.keys()].sort()) collect(n.next.get(c), text + c);
+          };
+          const start = this.walk(prefix);
+          if (start) collect(start, prefix);
+          return out.join(" ");
+        }
+        remove(word) {
+          const rec = (n, i) => {
+            if (i === word.length) n.end = false;
+            else if (n.next.has(word[i]) && rec(n.next.get(word[i]), i + 1)) n.next.delete(word[i]);
+            return !n.end && n.next.size === 0;
+          };
+          rec(this.root, 0);
+        }
+      }
+
+      const t = new Trie();
+      for (const w of ["car", "cart", "cat", "dog"]) t.insert(w);
+      console.log(t.has("car"), t.has("ca"), !!t.walk("ca"));
+      console.log(t.suggest("ca"));
+      t.remove("car");
+      console.log(t.suggest("ca"));
+  - title: "Word search in a grid"
+    why: "One walk finds all the words."
+    steps:
+      - "`$` stores the word that ends at a node."
+      - "A used cell is marked `#` and then restored."
+    code: |
+      function findWords(board, words) {
+        const root = {};
+        for (const w of words) {
+          let n = root;
+          for (const c of w) n = n[c] || (n[c] = {});
+          n.$ = w;
+        }
+        const found = [];
+        function go(r, c, node) {
+          const ch = board[r] && board[r][c];
+          const next = ch && node[ch];
+          if (!next) return;
+          if (next.$) { found.push(next.$); delete next.$; }
+          board[r][c] = "#";
+          go(r + 1, c, next); go(r - 1, c, next); go(r, c + 1, next); go(r, c - 1, next);
+          board[r][c] = ch;
+        }
+        for (let r = 0; r < board.length; r++) for (let c = 0; c < board[0].length; c++) go(r, c, root);
+        return found.sort().join(" ");
+      }
+
+      const board = ["oaan", "etae", "ihkr", "iflv"].map(row => [...row]);
+      console.log(findWords(board, ["oath", "pea", "eat", "rain"]));
+  - title: "Maximum XOR of two numbers"
+    why: "A greedy walk over bits."
+    steps:
+      - "Insert each number's bits, highest first."
+      - "Prefer the opposite bit when it exists."
+    code: |
+      function maxXor(nums, bits = 5) {
+        const root = {};
+        let best = 0;
+        for (const x of nums) {
+          let n = root;
+          for (let i = bits - 1; i >= 0; i--) {
+            const b = (x >> i) & 1;
+            n = n[b] || (n[b] = {});
+          }
+          let node = root, value = 0;
+          for (let i = bits - 1; i >= 0; i--) {
+            const b = (x >> i) & 1;
+            const want = node[1 - b] ? 1 - b : b;
+            if (want !== b) value |= 1 << i;
+            node = node[want];
+          }
+          best = Math.max(best, value);
+        }
+        return best;
+      }
+
+      console.log(maxXor([3, 10, 5, 25, 2, 8]));
+tryit:
+  title: "Count words with a prefix"
+  intro: "Each node counts the words that pass through it."
+  code: |
+    const root = {};
+    for (const word of ["apple", "apply", "ape", "banana"]) {
+      let n = root;
+      for (const c of word) {
+        n = n[c] || (n[c] = { count: 0 });
+        n.count++;
+      }
+    }
+    function countPrefix(prefix) {
+      let n = root;
+      for (const c of prefix) if (!(n = n[c])) return 0;
+      return n.count;
+    }
+    console.log("ap: " + countPrefix("ap"));
+    console.log("appl: " + countPrefix("appl"));
+  next:
+    - do: "Add the word `\"apt\"`. The count for `ap` rises to 4."
+      replace: [["\"ape\", \"banana\"", "\"ape\", \"banana\", \"apt\""]]
+      expect: "ap: 4"
+    - do: "Ask about `\"z\"` in place of `\"appl\"`. No word starts with it."
+      replace: [["countPrefix(\"appl\")", "countPrefix(\"z\")"]]
+      expect: "appl: 0"
+    - do: "Ask about `\"b\"` in place of `\"ap\"`."
+      replace: [["countPrefix(\"ap\")", "countPrefix(\"b\")"]]
+      expect: "ap: 1"
+practice:
+  - title: "Replace with roots"
+    task: |
+      With roots cat, bat and rat, shorten `"the cattle was rattled by the battery"`.
+    hint: "Stop at the first end flag while walking each word."
+    solution: |
+      const root = {};
+      for (const w of ["cat", "bat", "rat"]) {
+        let n = root;
+        for (const c of w) n = n[c] || (n[c] = {});
+        n.end = true;
+      }
+      const short = word => {
+        let n = root;
+        for (let i = 0; i < word.length; i++) {
+          if (!(n = n[word[i]])) break;
+          if (n.end) return word.slice(0, i + 1);
+        }
+        return word;
+      };
+      console.log("the cattle was rattled by the battery".split(" ").map(short).join(" "));
+    why: "The first flag met is the shortest root."
+  - title: "Longest common prefix"
+    task: |
+      Use a trie to find it for flower, flow and flight.
+    hint: "Go down while there is exactly one child and no word ends."
+    solution: |
+      const root = {};
+      for (const w of ["flower", "flow", "flight"]) {
+        let n = root;
+        for (const c of w) n = n[c] || (n[c] = {});
+        n.end = true;
+      }
+      let n = root, out = "";
+      while (!n.end && Object.keys(n).length === 1) {
+        const c = Object.keys(n)[0];
+        out += c;
+        n = n[c];
+      }
+      console.log(out);
+    why: "A branch or a finished word means the words no longer agree."
+  - title: "Wildcard search"
+    task: |
+      Support `.` as any letter, so that `"c.t"` finds cat.
+    hint: "On a dot, try every child recursively."
+assignments:
+  - {tier: 1, title: "Top suggestions", task: "Return only the three most frequent completions of a prefix."}
+  - {tier: 2, title: "Radix trie", task: "Compress single child chains and compare the node counts."}
+quiz:
+  - q: "What does the cost of a trie search depend on?"
+    options: ["Number of words", "Length of the word", "Alphabet size only", "Tree height of all words squared"]
+    answer: 1
+    explain: "One step per letter."
+  - q: "Why is an end flag needed?"
+    options: ["To save memory", "A prefix is not necessarily a word", "To sort", "To count letters"]
+    answer: 1
+    explain: "car inside cart must be marked."
+  - q: "When may a node be removed on delete?"
+    options: ["Always", "When no word ends there and it has no children", "When it is the root", "Never"]
+    answer: 1
+    explain: "Otherwise other words need it."
+  - q: "In the XOR trie you prefer which bit?"
+    options: ["The same", "Zero", "The opposite", "One"]
+    answer: 2
+    explain: "Different bits give 1 in XOR."
+  - q: "What is a radix trie?"
+    options: ["A trie with merged single child chains", "A trie of numbers only", "A sorted array", "A balanced tree"]
+    answer: 0
+    explain: "It saves nodes."
+  - q: "Why use a trie for word search II?"
+    options: ["It sorts words", "It stops paths that begin no word", "It removes the grid", "It uses no memory"]
+    answer: 1
+    explain: "This prunes the search."
+interview:
+  - {level: Basic, q: "What is a trie used for?", a: "Fast lookups by prefix, such as autocomplete and spell checking."}
+  - {level: Intermediate, q: "Trie or hash set for words?", a: "A hash set for exact lookup. A trie when I need prefix queries or many related searches."}
+  - {level: Intermediate, q: "How do you find the maximum XOR pair?", a: "Store bits in a trie and for each number follow the opposite bits where possible."}
+mistakes:
+  - ["Forgetting the end flag", "Every prefix looks like a word."]
+  - ["Deleting shared nodes", "Other words disappear."]
+  - ["Not restoring grid cells", "Later searches fail."]
+  - ["Too few bits in the XOR trie", "High bits are lost."]
+summary:
+  - "Paths spell prefixes."
+  - "Operations cost the word length."
+  - "Flags mark complete words."
+  - "Tries prune grid searches."
+  - "Bit tries solve XOR problems."
+cheatsheet:
+  - ["Insert", "Create per letter", "Flag end"]
+  - ["Search", "Walk, check flag", "`O(L)`"]
+  - ["Prefix", "Walk only", "`O(L)`"]
+  - ["Suggest", "DFS below prefix", "Autocomplete"]
+  - ["Delete", "Unflag, prune", "Shared stay"]
+  - ["XOR", "Opposite bit", "Greedy"]
+flashcards:
+  - ["What does a path spell?", "A prefix."]
+  - ["Search cost?", "O(L)."]
+  - ["Does a trie store shared starts twice?", "No."]
+  - ["Main weakness?", "Memory use."]
+  - ["What marks a word?", "An end flag."]
+  - ["Suffix tree stores?", "All suffixes."]
+  - ["Bits are inserted in which order?", "Highest first."]
+  - ["Backtracking is taught when?", "Day 58."]

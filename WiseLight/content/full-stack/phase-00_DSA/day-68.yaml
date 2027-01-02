@@ -1,0 +1,340 @@
+day: 68
+title: Designing Data Structures
+subtitle: Combine maps, lists, arrays and heaps to meet exact speed requirements.
+module: "Module 0.10 — Specialised Topics, Design and Interview Readiness"
+hook: "An interviewer says: build a cache where get and put are both constant time. No single structure you know does it, but two together do."
+bigidea: "List the operations and their required speed, then pick a structure for each and keep them in step."
+recap: "Yesterday: you used randomness and met P and NP."
+before:
+  - text: "You know a Map plus a doubly linked list (Day 29)"
+    href: "day-29.html"
+  - text: "You know queues, heaps and binary search (Days 33, 41 and 16)"
+    href: "day-41.html"
+objectives:
+  - {icon: "🧠", title: "Build LRU and LFU caches", why: "The two most asked design questions."}
+  - {icon: "🕰️", title: "Store values by time", why: "Binary search inside a Map."}
+  - {icon: "🚦", title: "Implement rate limiters", why: "Real services rely on them."}
+  - {icon: "🎲", title: "Support insert, delete and random in constant time", why: "A neat array and Map trick."}
+sections:
+  - heading: "🧠 LRU and LFU"
+    body: |
+      A small desk keeps the files you used most recently, or the ones you use most often.
+
+      **LRU** evicts the **least recently used** key. A Map plus a doubly linked list gives `O(1)`. A JavaScript `Map` also remembers insertion order, so deleting and re-adding a key moves it to the end.
+
+      **LFU** evicts the **least frequently used**, breaking ties by least recent. Keep, for each frequency, an ordered set of keys, and track the minimum frequency.
+
+      TIP: The desk shows two eviction rules. Where it stops working: you judge importance, while the cache follows its rule blindly.
+  - heading: "🕰️ Time based store and design steps"
+    body: |
+      A diary lets you ask what you believed on any past day.
+
+      For each key keep pairs of (time, value) in time order. To read at time t, binary search for the last time at most t.
+
+      **For any design question:**
+
+      1. List the operations and their inputs.
+      2. Ask the required speed and size limits.
+      3. Choose structures for each operation.
+      4. Say what must stay **consistent** between them.
+      5. Walk an example, then code.
+  - heading: "🚦 Rate limiters"
+    body: |
+      A tap that fills a bucket with tokens lets you take water in bursts, but not faster than it fills on average.
+
+      | Method | Idea | Note |
+      | Token bucket | Tokens refill at a rate, each request takes one | Allows bursts |
+      | Sliding window log | Keep recent request times | Exact, more memory |
+      | Fixed window | Count per interval | Simple, bursts at edges |
+  - heading: "🎲 More designs and safety"
+    body: |
+      Removing a person from a numbered line is easy if the last person simply takes their number.
+
+      **Insert, delete, get random:** an array of values plus a Map from value to index. Delete by moving the last item into the gap.
+
+      Other favourites: an **iterator** over nested lists (a stack), a **Twitter feed** (merge with a heap), **snake game** (deque plus Set) and an **all O(1)** counter (buckets in a linked list).
+
+      WARN: With several threads, updates to two structures must happen together, using a lock. JavaScript runs your code on one thread, but `await` can still interleave operations.
+    deeper:
+      label: "Go deeper: why LFU needs a minimum frequency (optional)"
+      body: |
+        Frequencies only rise by one, or start at 1 for a new key. So the minimum can be tracked directly: it becomes 1 on insert and rises by one when the last key leaves the minimum bucket.
+terms:
+  - [Eviction, "Removing an item to make room."]
+  - [LRU, "Least recently used."]
+  - [LFU, "Least frequently used."]
+  - [Rate limiter, "Restricts how often something may happen."]
+  - [Token bucket, "Refilling allowance that permits bursts."]
+  - [Invariant, "A rule that stays true across operations."]
+  - [Iterator, "Hands out items one at a time."]
+diagram:
+  title: "Designing a structure"
+  desc: "Operations first, then structures, then consistency."
+  caption: "Speed requirements choose the tools."
+  nodes:
+    - {label: "Operations", sub: "list them", kind: src}
+    - {label: "Speeds", sub: "required", kind: proc}
+    - {label: "Structures", sub: "one per need", kind: store}
+    - {label: "Keep in step", sub: "invariants", kind: out}
+check:
+  q: "Why does random deletion from an array become O(1) with the swap trick?"
+  a: "Order does not matter, so the last item can fill the gap and the array shrinks from the end, with no shifting."
+examples:
+  - title: "LRU and LFU caches"
+    why: "Map order does the bookkeeping."
+    steps:
+      - "Re-inserting a key marks it newest."
+      - "LFU keeps one ordered Set per count."
+    code: |
+      class LRU {
+        constructor(cap) { this.cap = cap; this.map = new Map(); }
+        get(k) {
+          if (!this.map.has(k)) return -1;
+          const v = this.map.get(k);
+          this.map.delete(k);
+          this.map.set(k, v);
+          return v;
+        }
+        put(k, v) {
+          this.map.delete(k);
+          this.map.set(k, v);
+          if (this.map.size > this.cap) this.map.delete(this.map.keys().next().value);
+        }
+      }
+
+      class LFU {
+        constructor(cap) { this.cap = cap; this.val = new Map(); this.freq = new Map(); this.groups = new Map(); this.min = 0; }
+        bump(k) {
+          const f = this.freq.get(k);
+          this.groups.get(f).delete(k);
+          if (f === this.min && !this.groups.get(f).size) this.min++;
+          this.add(k, f + 1);
+        }
+        add(k, f) {
+          this.freq.set(k, f);
+          if (!this.groups.has(f)) this.groups.set(f, new Set());
+          this.groups.get(f).add(k);
+        }
+        get(k) {
+          if (!this.val.has(k)) return -1;
+          this.bump(k);
+          return this.val.get(k);
+        }
+        put(k, v) {
+          if (this.val.has(k)) { this.val.set(k, v); this.bump(k); return; }
+          if (this.val.size === this.cap) {
+            const old = this.groups.get(this.min).values().next().value;
+            this.groups.get(this.min).delete(old);
+            this.val.delete(old);
+            this.freq.delete(old);
+          }
+          this.val.set(k, v);
+          this.min = 1;
+          this.add(k, 1);
+        }
+      }
+
+      for (const Cache of [LRU, LFU]) {
+        const c = new Cache(2);
+        c.put(1, 1); c.put(2, 2);
+        c.get(1); c.get(1);
+        c.get(2);
+        c.put(3, 3);
+        console.log(c.get(1), c.get(2), c.get(3));
+      }
+  - title: "Time store and token bucket"
+    why: "Binary search and simple arithmetic."
+    steps:
+      - "Times arrive in increasing order."
+      - "Tokens refill according to elapsed seconds."
+    code: |
+      class TimeStore {
+        constructor() { this.data = new Map(); }
+        set(key, value, t) {
+          if (!this.data.has(key)) this.data.set(key, []);
+          this.data.get(key).push([t, value]);
+        }
+        get(key, t) {
+          const a = this.data.get(key) || [];
+          let lo = 0, hi = a.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (a[mid][0] <= t) lo = mid + 1;
+            else hi = mid;
+          }
+          return lo ? a[lo - 1][1] : "none";
+        }
+      }
+
+      function bucket(capacity, perSecond) {
+        let tokens = capacity, last = 0;
+        return now => {
+          tokens = Math.min(capacity, tokens + (now - last) * perSecond);
+          last = now;
+          if (tokens < 1) return false;
+          tokens--;
+          return true;
+        };
+      }
+
+      const s = new TimeStore();
+      s.set("price", "10", 1);
+      s.set("price", "12", 5);
+      console.log(s.get("price", 0), s.get("price", 3), s.get("price", 9));
+      const allow = bucket(2, 1);
+      console.log([0, 0, 0, 1, 1, 5].map(allow).join(" "));
+  - title: "Random set and nested iterator"
+    why: "Two compact designs."
+    steps:
+      - "The last value fills the deleted slot."
+      - "A stack holds what is left to visit."
+    code: |
+      class RandomSet {
+        constructor() { this.items = []; this.at = new Map(); }
+        add(v) {
+          if (this.at.has(v)) return false;
+          this.at.set(v, this.items.push(v) - 1);
+          return true;
+        }
+        remove(v) {
+          if (!this.at.has(v)) return false;
+          const i = this.at.get(v), last = this.items.pop();
+          if (i < this.items.length) { this.items[i] = last; this.at.set(last, i); }
+          this.at.delete(v);
+          return true;
+        }
+        random() { return this.items[Math.floor(Math.random() * this.items.length)]; }
+      }
+
+      const r = new RandomSet();
+      r.add(1); r.add(2); r.add(3);
+      r.remove(1);
+      console.log(r.items.join(" "), r.items.includes(r.random()));
+
+      function* flatten(list) {
+        const stack = list.slice().reverse();
+        while (stack.length) {
+          const x = stack.pop();
+          if (Array.isArray(x)) stack.push(...x.slice().reverse());
+          else yield x;
+        }
+      }
+      console.log([...flatten([1, [2, [3, 4]], 5])].join(" "));
+tryit:
+  title: "Watch the LRU order"
+  intro: "The oldest key is printed first."
+  code: |
+    const cache = new Map();
+    function use(key) {
+      cache.delete(key);
+      cache.set(key, true);
+      if (cache.size > 3) {
+        const old = cache.keys().next().value;
+        cache.delete(old);
+        console.log("evict " + old);
+      }
+      console.log("order: " + [...cache.keys()].join(" "));
+    }
+    ["a", "b", "c", "a", "d"].forEach(use);
+  next:
+    - do: "Remove the second `\"a\"` use. Now `a` is evicted instead of `b`."
+      replace: [["\"c\", \"a\", \"d\"", "\"c\", \"d\""]]
+      expect: "evict a"
+    - do: "Change the capacity to 4. Nothing is evicted and the last order has four keys."
+      replace: [["cache.size > 3", "cache.size > 4"]]
+      expect: "order: b c a d"
+    - do: "Use one key three times, `[\"x\", \"x\", \"x\"]`. The order stays `x`."
+      replace: [["[\"a\", \"b\", \"c\", \"a\", \"d\"]", "[\"x\", \"x\", \"x\"]"]]
+      expect: "order: x"
+practice:
+  - title: "Sliding window limiter"
+    task: |
+      Allow at most 2 requests in any 10 seconds, for requests at times 1, 2, 3, 12, 13.
+    hint: "Drop times that are 10 or more seconds old."
+    solution: |
+      const times = [];
+      const out = [1, 2, 3, 12, 13].map(now => {
+        while (times.length && times[0] <= now - 10) times.shift();
+        if (times.length >= 2) return false;
+        times.push(now);
+        return true;
+      });
+      console.log(out.join(" "));
+    why: "Only accepted requests are recorded, and old ones leave the window."
+  - title: "Min and max stack"
+    task: |
+      Push 5, 1, 7 and report the minimum and maximum, then pop and report again.
+    hint: "Store both with each entry."
+    solution: |
+      const s = [];
+      const push = v => {
+        const top = s[s.length - 1];
+        s.push({ v, min: top ? Math.min(top.min, v) : v, max: top ? Math.max(top.max, v) : v });
+      };
+      push(5); push(1); push(7);
+      console.log(s[s.length - 1].min, s[s.length - 1].max);
+      s.pop();
+      console.log(s[s.length - 1].min, s[s.length - 1].max);
+    why: "Each level remembers the answers for itself and everything below."
+  - title: "Circular deque"
+    task: |
+      Design a fixed size deque on an array.
+    hint: "Keep front and size, and wrap with %."
+assignments:
+  - {tier: 1, title: "Feed", task: "Return the 3 newest posts from people a user follows, using a heap."}
+  - {tier: 2, title: "Snake", task: "Move a snake on a grid with a deque for its body and a Set for occupied cells."}
+quiz:
+  - q: "What does LRU evict?"
+    options: ["The oldest inserted always", "The least recently used", "The largest", "A random key"]
+    answer: 1
+    explain: "Use, not only insertion, refreshes a key."
+  - q: "What does LFU evict first?"
+    options: ["The least frequently used", "The newest", "The most used", "The smallest value"]
+    answer: 0
+    explain: "Ties go to the least recently used."
+  - q: "Which lets a token bucket do bursts?"
+    options: ["Stored unused tokens", "A larger rate only", "A heap", "A lock"]
+    answer: 0
+    explain: "Tokens accumulate up to the capacity."
+  - q: "Time store lookup uses?"
+    options: ["Linear scan only", "Binary search on times", "A stack", "Hashing the time"]
+    answer: 1
+    explain: "Times are in order."
+  - q: "How is O(1) deletion done in the random set?"
+    options: ["Shifting", "Moving the last item into the gap", "Marking only", "Sorting"]
+    answer: 1
+    explain: "The Map keeps its new index."
+  - q: "With threads, two linked structures need?"
+    options: ["Nothing", "Updates protected together, such as by a lock", "Sorting", "More memory"]
+    answer: 1
+    explain: "Otherwise they can disagree."
+interview:
+  - {level: Intermediate, q: "Design an LRU cache.", a: "A hash map from key to node in a doubly linked list ordered by use, giving O(1) get and put."}
+  - {level: Advanced, q: "How does LFU stay O(1)?", a: "Keys are grouped by frequency in ordered sets and the minimum frequency is tracked."}
+  - {level: Intermediate, q: "How would you limit API requests?", a: "A token bucket per client, stating the rate, burst size and what happens when empty."}
+mistakes:
+  - ["Forgetting to refresh on get", "That is no longer LRU."]
+  - ["Not updating the moved index", "Later deletes remove the wrong item."]
+  - ["Ignoring capacity 0", "Handle it explicitly."]
+  - ["Skipping requirements", "Ask sizes and speeds first."]
+summary:
+  - "Operations decide structures."
+  - "Two structures can give O(1) together."
+  - "Keep them consistent."
+  - "State thread safety assumptions."
+cheatsheet:
+  - ["LRU", "Ordered map", "`O(1)`"]
+  - ["LFU", "Frequency groups", "Track min"]
+  - ["Time store", "Binary search", "Latest ≤ t"]
+  - ["Token bucket", "Refill, then take", "Bursts"]
+  - ["Random set", "Array + index map", "Swap delete"]
+  - ["Flatten", "Stack", "Iterator"]
+flashcards:
+  - ["JavaScript Map keeps which order?", "Insertion order."]
+  - ["Oldest key in a Map?", "The first from keys()."]
+  - ["LFU tie break?", "Least recently used."]
+  - ["Fixed window weakness?", "Bursts at the boundary."]
+  - ["Design step one?", "List the operations."]
+  - ["Iterator for nested lists uses?", "A stack."]
+  - ["Snake body structure?", "A deque."]
+  - ["What is an invariant?", "A rule always kept true."]

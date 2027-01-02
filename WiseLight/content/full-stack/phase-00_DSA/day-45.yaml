@@ -1,0 +1,289 @@
+day: 45
+title: Fenwick Trees, Sparse Tables and B-Trees
+subtitle: Lighter range structures, and the wide trees that database indexes are built on.
+module: "Module 0.7 — Advanced Data Structures"
+hook: "A database finds one row among millions by reading only three or four pages from disk. The secret is a very wide, very shallow tree."
+bigidea: "Choose the structure by what changes and what is asked: each of these trades memory, speed and simplicity differently."
+recap: "Yesterday: you built segment trees for range queries with updates."
+before:
+  - text: "You know segment trees and prefix sums (Days 44 and 10)"
+    href: "day-44.html"
+  - text: "You can use `&` and shifts (Day 8)"
+    href: "day-08.html"
+  - text: "You know balanced search trees (Day 40)"
+    href: "day-40.html"
+objectives:
+  - {icon: "🧮", title: "Implement a Fenwick tree", why: "Prefix sums with updates in a few lines."}
+  - {icon: "⚡", title: "Answer range minimums with a sparse table", why: "Constant time when data does not change."}
+  - {icon: "🧱", title: "Know sqrt decomposition and interval trees", why: "Useful simple alternatives."}
+  - {icon: "🗄️", title: "Explain B-trees and B+ trees", why: "They underpin database indexes."}
+sections:
+  - heading: "🧮 Fenwick tree"
+    body: |
+      A cashier keeps a few subtotals of different sizes, so any running total needs only a handful of them.
+
+      A **Fenwick tree** (binary indexed tree) is an array, numbered from 1. Position i holds the sum of the last `i & -i` items ending at i. `i & -i` is the value of the lowest 1 bit.
+
+      - **Prefix sum:** add `tree[i]`, then `i -= i & -i`, until 0.
+      - **Add to an item:** add to `tree[i]`, then `i += i & -i`, until past the end.
+
+      Both take `O(log n)` with `O(n)` memory. A range is one prefix minus another.
+
+      TIP: The subtotals show reuse. Where it stops working: a cashier picks convenient groups, while the group sizes here follow the bits of the index.
+  - heading: "⚡ Sparse table and simpler ideas"
+    body: |
+      If the coldest day of every 1, 2, 4 and 8 day block is already written down, any period is two overlapping blocks.
+
+      A **sparse table** stores the minimum of every block whose length is a power of two. A query takes the two blocks that cover the range, even if they overlap, in `O(1)`. Building costs `O(n log n)` time and memory. It suits data that **never changes**, and overlap is harmless for min and max but not for sums.
+
+      **Sqrt decomposition** splits the array into blocks of about √n and keeps a total per block: `O(√n)` queries, `O(1)` updates.
+
+      An **interval tree** stores intervals in a search tree ordered by start, with the largest end below each node, to find overlaps quickly.
+  - heading: "🧱 B-trees and B+ trees"
+    body: |
+      A library with wide shelves and big signs gets you to any book in three turns.
+
+      A **B-tree** node holds **many** sorted keys and many children. All leaves are at the same depth. A full node **splits** and sends its middle key up, so the tree grows at the root.
+
+      In a **B+ tree**, all records sit in the leaves, internal nodes hold only keys for direction, and the leaves are linked in order. That makes **range scans** easy.
+
+      | | Binary search tree | B+ tree |
+      | Keys per node | 1 | Often hundreds |
+      | Height for a million keys | About 20 | About 3 |
+
+      Each node matches a disk page, so fewer levels mean fewer slow reads.
+  - heading: "🗄️ Indexes in databases"
+    body: |
+      The index at the back of a book saves you from reading every page.
+
+      A database **index** is such a tree built on a column. Searching, sorting and range conditions can use it. It costs extra space and slows inserts and updates, since the tree must be maintained.
+
+      LATER: Microsoft SQL Server stores its ordinary indexes as B+ trees, and MongoDB indexes use B-trees. You will create and measure them in your data phase.
+
+      WARN: An index is not free. Add one for queries you actually run.
+    deeper:
+      label: "Go deeper: clustered indexes (optional)"
+      body: |
+        A clustered index keeps the table rows themselves in the leaves, so a table has at most one. A nonclustered index stores keys with a pointer back to the row, and may need a second lookup to fetch other columns.
+terms:
+  - [Fenwick tree, "An array of partial sums indexed by bits."]
+  - [Lowest set bit, "i & -i, the value of the rightmost 1."]
+  - [Sparse table, "Precomputed answers for power of two blocks."]
+  - [Immutable data, "Data that does not change."]
+  - [B-tree, "A balanced tree with many keys per node."]
+  - [B+ tree, "A B-tree with records in linked leaves."]
+  - [Index, "A structure that speeds lookups in a table."]
+diagram:
+  title: "Finding a row by index"
+  desc: "Follow a few wide nodes to the leaf."
+  caption: "Three levels can cover millions of keys."
+  nodes:
+    - {label: "Root page", sub: "many keys", kind: src}
+    - {label: "Middle page", sub: "narrow down", kind: proc}
+    - {label: "Leaf page", sub: "the key", kind: store}
+    - {label: "Row", sub: "data", kind: out}
+check:
+  q: "Why does a B+ tree suit a query for all dates in one month?"
+  a: "After finding the first date, the linked leaves can simply be read in order until the month ends."
+examples:
+  - title: "Fenwick tree and counting smaller"
+    why: "Short code that solves a hard looking problem."
+    steps:
+      - "Walk the array from the right."
+      - "Each value's rank is its position in the count tree."
+    code: |
+      class Fenwick {
+        constructor(n) { this.t = new Array(n + 1).fill(0); }
+        add(i, v) { for (; i < this.t.length; i += i & -i) this.t[i] += v; }
+        sum(i) { let s = 0; for (; i > 0; i -= i & -i) s += this.t[i]; return s; }
+      }
+
+      const f = new Fenwick(5);
+      [2, 1, 5, 3, 4].forEach((v, i) => f.add(i + 1, v));
+      console.log(f.sum(3), f.sum(5) - f.sum(1));
+
+      function countSmaller(a) {
+        const sorted = [...new Set(a)].sort((x, y) => x - y);
+        const rank = new Map(sorted.map((v, i) => [v, i + 1]));
+        const tree = new Fenwick(sorted.length);
+        const out = new Array(a.length);
+        for (let i = a.length - 1; i >= 0; i--) {
+          out[i] = tree.sum(rank.get(a[i]) - 1);
+          tree.add(rank.get(a[i]), 1);
+        }
+        return out.join(" ");
+      }
+
+      console.log(countSmaller([5, 2, 6, 1]));
+  - title: "Sparse table minimum"
+    why: "Two lookups answer any range."
+    steps:
+      - "Row k holds minimums of length 2 to the power k."
+      - "`Math.log2` finds the largest block that fits."
+    code: |
+      const a = [7, 2, 3, 0, 5, 10, 3, 12, 18];
+      const table = [a.slice()];
+      for (let k = 1; (1 << k) <= a.length; k++) {
+        const prev = table[k - 1], row = [];
+        for (let i = 0; i + (1 << k) <= a.length; i++) {
+          row.push(Math.min(prev[i], prev[i + (1 << (k - 1))]));
+        }
+        table.push(row);
+      }
+      function query(l, r) {
+        const k = Math.floor(Math.log2(r - l + 1));
+        return Math.min(table[k][l], table[k][r - (1 << k) + 1]);
+      }
+      console.log(query(0, 2), query(4, 8), query(0, 8));
+  - title: "Searching a small B+ tree"
+    why: "It shows the direction keys and linked leaves."
+    steps:
+      - "Internal nodes only choose a child."
+      - "A range scan follows `next` between leaves."
+    code: |
+      const leaf = keys => ({ keys, next: null });
+      const l1 = leaf([3, 7]), l2 = leaf([10, 14]), l3 = leaf([20, 25]);
+      l1.next = l2;
+      l2.next = l3;
+      const root = { keys: [10, 20], children: [l1, l2, l3] };
+
+      function findLeaf(node, key) {
+        while (node.children) {
+          let i = 0;
+          while (i < node.keys.length && key >= node.keys[i]) i++;
+          node = node.children[i];
+        }
+        return node;
+      }
+
+      function range(lo, hi) {
+        const out = [];
+        for (let n = findLeaf(root, lo); n; n = n.next) {
+          for (const k of n.keys) {
+            if (k > hi) return out.join(" ");
+            if (k >= lo) out.push(k);
+          }
+        }
+        return out.join(" ");
+      }
+
+      console.log(findLeaf(root, 14).keys.join(" "));
+      console.log(range(7, 20));
+tryit:
+  title: "Follow the Fenwick jumps"
+  intro: "It shows which positions a prefix sum visits."
+  code: |
+    function path(i) {
+      const out = [];
+      for (; i > 0; i -= i & -i) out.push(i);
+      return out.join(" -> ");
+    }
+    console.log("sum(7): " + path(7));
+    console.log("sum(8): " + path(8));
+  next:
+    - do: "Change `path(7)` to `path(13)`. It visits 13, 12 and 8."
+      replace: [["path(7)", "path(13)"]]
+      expect: "13 -> 12 -> 8"
+    - do: "Change `path(8)` to `path(1)`. One step is enough."
+      replace: [["path(8)", "path(1)"]]
+      expect: "sum(8): 1"
+    - do: "Change `path(7)` to `path(15)`. It takes four jumps."
+      replace: [["path(7)", "path(15)"]]
+      expect: "15 -> 14 -> 12 -> 8"
+practice:
+  - title: "Running counts"
+    task: |
+      Add 1 at positions 3, 5 and 3 of a Fenwick tree of size 8, then print how many are at positions up to 3 and up to 8.
+    hint: "Use add and sum."
+    solution: |
+      const t = new Array(9).fill(0);
+      const add = i => { for (; i < 9; i += i & -i) t[i]++; };
+      const sum = i => { let s = 0; for (; i > 0; i -= i & -i) s += t[i]; return s; };
+      add(3); add(5); add(3);
+      console.log(sum(3), sum(8));
+    why: "Position 3 holds two entries, and there are three in total."
+  - title: "Block sums"
+    task: |
+      Using blocks of 3 on `[1,2,3,4,5,6,7,8,9]`, total positions 1 to 7.
+    hint: "Add whole block totals where a block is fully inside, and single items elsewhere."
+    solution: |
+      const a = [1, 2, 3, 4, 5, 6, 7, 8, 9], size = 3;
+      const block = [0, 0, 0];
+      a.forEach((v, i) => { block[Math.floor(i / size)] += v; });
+      let total = 0;
+      for (let i = 1; i <= 7;) {
+        if (i % size === 0 && i + size - 1 <= 7) { total += block[i / size]; i += size; }
+        else total += a[i++];
+      }
+      console.log(total);
+    why: "Positions 3 to 5 are taken from one block total, and the rest one by one."
+  - title: "Sparse maximum"
+    task: |
+      Change the sparse table to answer maximums.
+    hint: "Replace both calls of Math.min."
+assignments:
+  - {tier: 1, title: "Draw ranges", task: "For positions 1 to 8, write which range each Fenwick slot covers."}
+  - {tier: 2, title: "Split a node", task: "On paper, insert 1 to 10 into a B+ tree that holds at most 3 keys per node."}
+quiz:
+  - q: "What does i & -i give?"
+    options: ["i squared", "The lowest set bit of i", "The highest bit", "Zero"]
+    answer: 1
+    explain: "It is the block size at position i."
+  - q: "Cost of a Fenwick prefix sum?"
+    options: ["O(1)", "O(log n)", "O(√n)", "O(n)"]
+    answer: 1
+    explain: "One bit is removed per step."
+  - q: "When is a sparse table suitable?"
+    options: ["When data changes often", "When data does not change", "For sums with overlap", "Only for strings"]
+    answer: 1
+    explain: "Updating it would be costly."
+  - q: "Where are records stored in a B+ tree?"
+    options: ["In every node", "In the leaves", "Only in the root", "Outside the tree always"]
+    answer: 1
+    explain: "Internal nodes guide the search."
+  - q: "Why are B-trees shallow?"
+    options: ["Each node has many children", "They skip keys", "They use hashing", "They are binary"]
+    answer: 0
+    explain: "A large branching factor reduces height."
+  - q: "What is a cost of adding a database index?"
+    options: ["Slower reads", "Slower writes and more space", "Lost rows", "No cost"]
+    answer: 1
+    explain: "The index must be kept up to date."
+  - q: "Revision, Day 44: segment tree query cost?"
+    options: ["O(log n)", "O(1)", "O(n)", "O(n log n)"]
+    answer: 0
+    explain: "Few nodes per level."
+  - q: "Revision, Day 41: top of a min heap is?"
+    options: ["The smallest item", "The largest item", "A random item", "The newest item"]
+    answer: 0
+    explain: "Parents are no larger than children."
+interview:
+  - {level: Intermediate, q: "Fenwick tree or segment tree?", a: "Fenwick is shorter and lighter for prefix sums. A segment tree handles more kinds of query, such as range minimum with updates."}
+  - {level: Intermediate, q: "Why do databases use B+ trees?", a: "Wide nodes match disk pages, giving few reads, and linked leaves make range scans efficient."}
+  - {level: Basic, q: "Does an index always help?", a: "No. It speeds some reads but costs space and slows writes, so it should match real queries."}
+mistakes:
+  - ["Starting a Fenwick tree at 0", "0 & -0 is 0 and the loop never moves."]
+  - ["Sparse table for sums", "Overlapping blocks count items twice."]
+  - ["Forgetting ranks", "Large values need compressing before counting."]
+  - ["Indexing every column", "Writes become slow."]
+summary:
+  - "Fenwick: prefix sums with updates in O(log n)."
+  - "Sparse table: O(1) minimum on fixed data."
+  - "Sqrt blocks are a simple middle ground."
+  - "B+ trees are wide, balanced and linked at the leaves."
+cheatsheet:
+  - ["Add", "`i += i & -i`", "Fenwick update"]
+  - ["Sum", "`i -= i & -i`", "Fenwick query"]
+  - ["RMQ", "Two power blocks", "`O(1)`"]
+  - ["Blocks", "Size about √n", "`O(√n)`"]
+  - ["B+ leaf", "Linked list", "Range scan"]
+  - ["Index", "Tree on a column", "Faster search"]
+flashcards:
+  - ["Fenwick indexing starts at?", "1."]
+  - ["Memory of a Fenwick tree?", "O(n)."]
+  - ["Sparse table build cost?", "O(n log n)."]
+  - ["Can sparse blocks overlap for min?", "Yes."]
+  - ["B-tree leaves are at?", "The same depth."]
+  - ["What happens to a full node?", "It splits and passes the middle key up."]
+  - ["What is a range scan?", "Reading consecutive keys."]
+  - ["Interval trees find?", "Overlapping intervals."]

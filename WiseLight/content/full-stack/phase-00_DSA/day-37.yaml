@@ -1,0 +1,325 @@
+day: 37
+title: Binary Tree Problems II
+subtitle: Find common ancestors and best paths, rebuild trees from traversals, and save a tree as text.
+module: "Module 0.6 — Trees, BSTs, Heaps and Tries"
+hook: "Two files sit deep in different folders. The closest folder containing both is what a tree program calls their lowest common ancestor."
+bigidea: "A node can decide a great deal from just what its left and right subtrees report."
+recap: "Yesterday: you let each subtree report heights, matches and path totals."
+before:
+  - text: "You can return answers from subtrees (Day 36)"
+    href: "day-36.html"
+  - text: "You know pre, in, post and level order (Day 34)"
+    href: "day-34.html"
+objectives:
+  - {icon: "👪", title: "Find the lowest common ancestor", why: "It is one of the most asked tree questions."}
+  - {icon: "⛰️", title: "Compute the maximum path sum", why: "It separates what you return from what you record."}
+  - {icon: "🏗️", title: "Rebuild a tree from two traversals", why: "It tests your understanding of the orders."}
+  - {icon: "💾", title: "Serialize, flatten and connect trees", why: "Trees must be stored and reshaped."}
+sections:
+  - heading: "👪 Lowest common ancestor"
+    body: |
+      Two cousins trace their family upwards. The first person they share is the answer.
+
+      The **lowest common ancestor** (LCA) of two nodes is the deepest node that has both below it. A node counts as its own ancestor.
+
+      Ask each node:
+
+      1. If it is empty, or is one of the two targets, return it.
+      2. Search both sides.
+      3. If both sides return something, this node is the LCA.
+      4. Otherwise pass up whichever side returned something.
+
+      This is `O(n)`. It assumes both values are present and unique.
+
+      TIP: The family picture explains shared ancestors. Where it stops working: relatives remember their parents, while these nodes only know their children.
+  - heading: "⛰️ Maximum path sum"
+    body: |
+      A hiker may climb one side of a hill and descend the other, but a guide reporting to base can only hand over one route upward.
+
+      A **path** joins any two nodes without repeating one. At each node:
+
+      - **Record:** value + best left + best right, where a path turns here.
+      - **Return:** value + the larger side only, because a parent cannot use both.
+
+      Treat a negative side as 0, meaning "do not take it". Start the best at `-Infinity` so that all negative trees work.
+  - heading: "🏗️ Building from traversals"
+    body: |
+      If you know who was introduced first, and who stands left of whom, you can redraw the family tree.
+
+      **Pre order + in order:** the first pre order value is the root. Find it in the in order list. Everything to its left is the left subtree, and the rest is the right. Repeat.
+
+      **In order + post order:** the same, with the root taken from the **end** of post order and the right subtree built first.
+
+      Keep a Map from value to in order position, giving `O(n)`. Values must be unique. Pre order with post order alone does not determine a unique tree.
+  - heading: "💾 Saving and reshaping"
+    body: |
+      To post a model, you describe each piece and also mark the gaps, so it can be rebuilt exactly.
+
+      | Task | Method |
+      | Serialize | Pre order, writing `#` for each empty child |
+      | Deserialize | Read the values back in the same order |
+      | Flatten to a list | Arrange nodes in pre order using only right links |
+      | Next pointers | Level order, linking neighbours on a level |
+      | Nodes at distance K | Record parents, then BFS from the target |
+
+      **Distance K** works because a tree with parent links is a network you can walk in three directions.
+    deeper:
+      label: "Go deeper: next pointers in constant space (optional)"
+      body: |
+        In a perfect tree, use the links already made on one level to walk it and connect the level below. No queue is needed.
+terms:
+  - [Ancestor, "A node on the path from the root to another node."]
+  - [LCA, "The deepest node above both targets."]
+  - [Serialize, "Turn a structure into text."]
+  - [Deserialize, "Rebuild it from the text."]
+  - [Flatten, "Turn a tree into a chain."]
+  - [Marker, "A symbol that records an empty child."]
+  - [Parent map, "A Map from each node to its parent."]
+diagram:
+  title: "Deciding the ancestor"
+  desc: "Each node looks at what its two sides found."
+  caption: "A node with a find on both sides is the answer."
+  nodes:
+    - {label: "Node", sub: "is it a target?", kind: src}
+    - {label: "Left", sub: "found?", kind: proc}
+    - {label: "Right", sub: "found?", kind: proc}
+    - {label: "Both", sub: "this is the LCA", kind: out}
+check:
+  q: "In the maximum path sum, why does a node return only one side to its parent?"
+  a: "A path cannot branch. If it went down both sides and also up to the parent, it would use the node three ways."
+examples:
+  - title: "LCA and maximum path sum"
+    why: "Both combine two answers."
+    steps:
+      - "`lca` returns a node when it finds a target."
+      - "`gain` returns one side and records both."
+    code: |
+      const node = (value, left = null, right = null) => ({ value, left, right });
+      const root = node(3, node(5, node(6), node(2, node(7), node(4))), node(1, node(0), node(8)));
+
+      function lca(t, a, b) {
+        if (!t || t.value === a || t.value === b) return t;
+        const l = lca(t.left, a, b), r = lca(t.right, a, b);
+        return l && r ? t : l || r;
+      }
+
+      function maxPath(t) {
+        let best = -Infinity;
+        (function gain(n) {
+          if (!n) return 0;
+          const l = Math.max(0, gain(n.left)), r = Math.max(0, gain(n.right));
+          best = Math.max(best, n.value + l + r);
+          return n.value + Math.max(l, r);
+        })(t);
+        return best;
+      }
+
+      console.log(lca(root, 5, 1).value, lca(root, 6, 4).value, lca(root, 5, 4).value);
+      console.log(maxPath(node(-10, node(9), node(20, node(15), node(7)))));
+  - title: "Build, serialize and rebuild"
+    why: "Text in, tree out, and back again."
+    steps:
+      - "`next` walks through the pre order list."
+      - "`#` stands for an empty child."
+    code: |
+      function build(pre, inorder) {
+        const at = new Map(inorder.map((v, i) => [v, i]));
+        let next = 0;
+        const make = (lo, hi) => {
+          if (lo > hi) return null;
+          const value = pre[next++], mid = at.get(value);
+          const left = make(lo, mid - 1);
+          return { value, left, right: make(mid + 1, hi) };
+        };
+        return make(0, inorder.length - 1);
+      }
+
+      const serialize = t => t ? t.value + " " + serialize(t.left) + " " + serialize(t.right) : "#";
+
+      function deserialize(text) {
+        const parts = text.split(" ");
+        let i = 0;
+        const make = () => {
+          const p = parts[i++];
+          if (p === "#") return null;
+          const left = make();
+          return { value: Number(p), left, right: make() };
+        };
+        return make();
+      }
+
+      const tree = build([3, 9, 20, 15, 7], [9, 3, 15, 20, 7]);
+      const text = serialize(tree);
+      console.log(text);
+      console.log(serialize(deserialize(text)) === text);
+  - title: "Flatten and nodes at distance K"
+    why: "One reshapes, one searches outwards."
+    steps:
+      - "Flatten visits right, left, then node."
+      - "A parent map lets the search go up."
+    code: |
+      const node = (value, left = null, right = null) => ({ value, left, right });
+
+      function flatten(t) {
+        let prev = null;
+        (function walk(n) {
+          if (!n) return;
+          walk(n.right);
+          walk(n.left);
+          n.right = prev;
+          n.left = null;
+          prev = n;
+        })(t);
+        return t;
+      }
+
+      const out = [];
+      for (let n = flatten(node(1, node(2, node(3), node(4)), node(5, null, node(6)))); n; n = n.right) out.push(n.value);
+      console.log(out.join(" "));
+
+      function atDistance(root, target, k) {
+        const parent = new Map();
+        let start = null;
+        (function walk(n, p) {
+          if (!n) return;
+          parent.set(n, p);
+          if (n.value === target) start = n;
+          walk(n.left, n);
+          walk(n.right, n);
+        })(root, null);
+        let ring = [start];
+        const seen = new Set(ring);
+        for (let d = 0; d < k; d++) {
+          ring = ring.flatMap(n => [n.left, n.right, parent.get(n)]).filter(n => n && !seen.has(n));
+          ring.forEach(n => seen.add(n));
+        }
+        return ring.map(n => n.value).join(" ");
+      }
+
+      console.log(atDistance(node(3, node(5, node(6), node(2)), node(1, node(0), node(8))), 5, 2));
+tryit:
+  title: "Watch the ancestor search"
+  intro: "It prints what each node sends upward."
+  code: |
+    const node = (value, left = null, right = null) => ({ value, left, right });
+    const root = node("A", node("B", node("D"), node("E")), node("C"));
+
+    function lca(t, a, b) {
+      if (!t) return null;
+      let result;
+      if (t.value === a || t.value === b) result = t;
+      else {
+        const l = lca(t.left, a, b), r = lca(t.right, a, b);
+        result = l && r ? t : l || r;
+      }
+      console.log(t.value + " sends " + (result ? result.value : "nothing"));
+      return result;
+    }
+    console.log("answer: " + lca(root, "D", "E").value);
+  next:
+    - do: "Search for `D` and `C`. The answer is A."
+      replace: [["lca(root, \"D\", \"E\")", "lca(root, \"D\", \"C\")"]]
+      expect: "answer: A"
+    - do: "Search for `B` and `E`. B is its own ancestor, so the answer is B."
+      replace: [["lca(root, \"D\", \"E\")", "lca(root, \"B\", \"E\")"]]
+      expect: "answer: B"
+    - do: "Search for `C` and `C`. The answer is C."
+      replace: [["lca(root, \"D\", \"E\")", "lca(root, \"C\", \"C\")"]]
+      expect: "answer: C"
+practice:
+  - title: "Path to a node"
+    task: |
+      Print the path from the root to 4 in the tree 1, with 2 and 3, and 4 under 2.
+    hint: "Push going down and pop when the branch fails."
+    solution: |
+      const node = (value, left = null, right = null) => ({ value, left, right });
+      function find(t, x, path) {
+        if (!t) return false;
+        path.push(t.value);
+        if (t.value === x || find(t.left, x, path) || find(t.right, x, path)) return true;
+        path.pop();
+        return false;
+      }
+      const path = [];
+      find(node(1, node(2, node(4)), node(3)), 4, path);
+      console.log(path.join(" "));
+    why: "Failed branches are removed, so only the successful route remains."
+  - title: "Link each level"
+    task: |
+      Give every node a `next` pointer to its right neighbour, for the tree 1 with 2 and 3, and print the second level by following `next`.
+    hint: "Process one level as an array and join neighbours."
+    solution: |
+      const node = (value, left = null, right = null) => ({ value, left, right, next: null });
+      const root = node(1, node(2), node(3));
+      let level = [root];
+      while (level.length) {
+        for (let i = 0; i + 1 < level.length; i++) level[i].next = level[i + 1];
+        level = level.flatMap(n => [n.left, n.right]).filter(Boolean);
+      }
+      const out = [];
+      for (let n = root.left; n; n = n.next) out.push(n.value);
+      console.log(out.join(" "));
+    why: "Level order lists neighbours side by side, ready to be linked."
+  - title: "In order and post order"
+    task: |
+      Build the tree from in order `[9,3,15,20,7]` and post order `[9,15,7,20,3]`, and print its pre order.
+    hint: "Take roots from the end of post order and build the right side first."
+assignments:
+  - {tier: 1, title: "LCA with parents", task: "Solve LCA by recording parents and collecting one node's ancestors in a Set."}
+  - {tier: 2, title: "Level order format", task: "Serialize a tree level by level and rebuild it."}
+quiz:
+  - q: "What is the LCA of a node and its own child?"
+    options: ["The child", "The node itself", "The root always", "Nothing"]
+    answer: 1
+    explain: "A node counts as its own ancestor."
+  - q: "What does a node return in maximum path sum?"
+    options: ["Both sides added", "Its value plus the larger side", "Only its value", "The best so far"]
+    answer: 1
+    explain: "A path going up can use one side."
+  - q: "Where is the root in pre order?"
+    options: ["First", "Last", "Middle", "Anywhere"]
+    answer: 0
+    explain: "Pre order visits the node before its subtrees."
+  - q: "Why write markers when serializing?"
+    options: ["To compress", "To record where children are missing", "To sort", "To count nodes"]
+    answer: 1
+    explain: "Without them the shape is ambiguous."
+  - q: "Which pair cannot always rebuild a unique tree?"
+    options: ["Pre and in order", "Post and in order", "Pre and post order", "None"]
+    answer: 2
+    explain: "A single child could be on either side."
+  - q: "What extra information does distance K need?"
+    options: ["Parent links", "Heights", "Sorted values", "Leaf count"]
+    answer: 0
+    explain: "The search must also move upwards."
+interview:
+  - {level: Intermediate, q: "How do you find the LCA in a binary tree?", a: "Recurse on both sides. A node with targets found on both sides, or which is itself a target, is returned upward."}
+  - {level: Intermediate, q: "How do you rebuild a tree from pre and in order?", a: "Take the root from pre order, split in order around it, and recurse, using a Map for positions."}
+  - {level: Intermediate, q: "How would you serialize a binary tree?", a: "Write it in pre order with a marker for each empty child, and read it back in the same order."}
+mistakes:
+  - ["Returning both sides", "The path would branch."]
+  - ["Starting best at 0", "All negative trees give the wrong answer."]
+  - ["Searching in order each time", "It makes building O(n²)."]
+  - ["Revisiting in distance K", "Keep a Set of seen nodes."]
+summary:
+  - "Two finds below a node make it the LCA."
+  - "Record both sides, return one."
+  - "Two traversals, one of them in order, rebuild a tree."
+  - "Markers preserve shape."
+  - "Parent maps allow outward searches."
+cheatsheet:
+  - ["LCA", "`l && r ? t : l || r`", "Combine"]
+  - ["Path gain", "`max(0, side)`", "Drop negatives"]
+  - ["Root", "pre first, post last", "Building"]
+  - ["Serialize", "`#` for empty", "Pre order"]
+  - ["Flatten", "right, left, node", "Chain"]
+  - ["Distance", "Parents plus BFS", "Rings"]
+flashcards:
+  - ["What does LCA stand for?", "Lowest common ancestor."]
+  - ["Can a node be its own ancestor?", "Yes."]
+  - ["Path sum starting best?", "-Infinity."]
+  - ["Which traversal splits left from right?", "In order."]
+  - ["Values must be what to rebuild?", "Unique."]
+  - ["What is a marker?", "A symbol for an empty child."]
+  - ["Flattened list uses which link?", "right."]
+  - ["Time of LCA search?", "O(n)."]

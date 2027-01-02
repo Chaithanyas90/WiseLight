@@ -1,0 +1,300 @@
+day: 51
+title: Topological Sort and Strong Components
+subtitle: Order tasks so that every requirement comes first, and find groups that can all reach each other.
+module: "Module 0.8 — Graphs"
+hook: "You cannot put on shoes before socks. Given many such rules, a program can produce an order that respects them all, or prove there is none."
+bigidea: "In a graph without directed cycles, you can always take next a vertex that is waiting for nothing."
+recap: "Yesterday: you detected cycles and tested for two sides."
+before:
+  - text: "You can detect a directed cycle with three colours (Day 50)"
+    href: "day-50.html"
+  - text: "You know DFS finish order (Day 49)"
+    href: "day-49.html"
+objectives:
+  - {icon: "📋", title: "Sort with Kahn's algorithm", why: "It uses in degrees and a queue."}
+  - {icon: "🔚", title: "Sort with DFS finish order", why: "The other standard method."}
+  - {icon: "🔤", title: "Solve ordering puzzles", why: "Courses, alien words and longest chains."}
+  - {icon: "🔁", title: "Find strongly connected components", why: "They reveal mutual dependencies."}
+sections:
+  - heading: "📋 Kahn's algorithm"
+    body: |
+      In a kitchen, you first do every step that needs nothing done before it. Finishing those frees others.
+
+      A **topological order** lists the vertices of a directed acyclic graph so that every edge points forwards.
+
+      1. Count the **in degree** of every vertex.
+      2. Queue those with in degree 0.
+      3. Take one, output it and lower the in degree of its neighbours.
+      4. Queue any that reach 0.
+
+      If fewer than all vertices come out, the rest are on a **cycle**. The time is `O(V + E)`.
+
+      TIP: The kitchen shows steps becoming available. Where it stops working: a cook can do two ready steps at once, while the list names them one after another.
+  - heading: "🔚 The DFS method"
+    body: |
+      If you finish a job only after finishing everything that depends on it, reading your finishing log backwards gives a valid order.
+
+      Run DFS. When a vertex **finishes**, add it to a list. Reverse the list at the end. Use the three colours to detect a cycle.
+
+      | Method | Extra it gives |
+      | Kahn | Levels of tasks that can run together |
+      | DFS | Short recursive code |
+
+      A graph can have many valid orders.
+  - heading: "🔤 Using the order"
+    body: |
+      Reading a foreign dictionary, you can work out its alphabet from which word comes first.
+
+      - **Course schedule:** courses are vertices, prerequisites are edges.
+      - **Alien dictionary:** compare neighbouring words. The first differing letters give one edge. If a longer word comes before its own prefix, the input is invalid.
+      - **Longest path in a DAG:** process in topological order and update each neighbour with `length + 1`. This is impossible to do quickly on general graphs.
+  - heading: "🔁 Strongly connected components"
+    body: |
+      In a city of one way streets, a district is a set of places where you can get from any one to any other and back.
+
+      A **strongly connected component** (SCC) is such a maximal set.
+
+      **Kosaraju:**
+
+      1. DFS the graph and record finish order.
+      2. Reverse every edge.
+      3. DFS in reverse finish order. Each search finds one component.
+
+      **Tarjan** does it in a single search, tracking for each vertex the earliest vertex it can reach that is still on a stack. Both are `O(V + E)`.
+
+      Shrinking each component to one vertex always leaves a DAG.
+    deeper:
+      label: "Go deeper: the low link value (optional)"
+      body: |
+        In Tarjan's method, low of a vertex is the smallest discovery number reachable from its subtree using at most one edge back to a vertex still on the stack. A vertex whose low equals its own number heads a component.
+terms:
+  - [Topological order, "A listing where every edge points forward."]
+  - [In degree, "The number of edges arriving."]
+  - [Prerequisite, "Something that must come first."]
+  - [DAG, "A directed graph without cycles."]
+  - [SCC, "A maximal set of mutually reachable vertices."]
+  - [Transpose graph, "The graph with all edges reversed."]
+  - [Finish order, "The order in which DFS completes vertices."]
+diagram:
+  title: "Kahn's algorithm"
+  desc: "Ready vertices are removed and free others."
+  caption: "Anything never freed lies on or behind a cycle."
+  nodes:
+    - {label: "Count", sub: "in degrees", kind: src}
+    - {label: "Ready", sub: "degree 0", kind: proc}
+    - {label: "Output", sub: "remove it", kind: out}
+    - {label: "Update", sub: "neighbours", kind: proc}
+check:
+  q: "How does Kahn's algorithm reveal a cycle?"
+  a: "Vertices on a cycle each wait for another on it, so their in degree never reaches 0 and the output is shorter than the number of vertices."
+examples:
+  - title: "Both topological sorts"
+    why: "The same graph, two methods."
+    steps:
+      - "Kahn uses a queue of ready vertices."
+      - "DFS appends at finish time and reverses."
+    code: |
+      const n = 6;
+      const edges = [[5, 2], [5, 0], [4, 0], [4, 1], [2, 3], [3, 1]];
+      const g = Array.from({ length: n }, () => []);
+      for (const [a, b] of edges) g[a].push(b);
+
+      function kahn() {
+        const degree = new Array(n).fill(0);
+        for (const [, b] of edges) degree[b]++;
+        const queue = [];
+        degree.forEach((d, v) => { if (!d) queue.push(v); });
+        for (let h = 0; h < queue.length; h++) {
+          for (const w of g[queue[h]]) if (--degree[w] === 0) queue.push(w);
+        }
+        return queue.length === n ? queue.join(" ") : "cycle";
+      }
+
+      function byDFS() {
+        const seen = new Set(), out = [];
+        const visit = v => {
+          if (seen.has(v)) return;
+          seen.add(v);
+          g[v].forEach(visit);
+          out.push(v);
+        };
+        for (let v = 0; v < n; v++) visit(v);
+        return out.reverse().join(" ");
+      }
+
+      console.log(kahn());
+      console.log(byDFS());
+  - title: "Alien dictionary"
+    why: "Order clues become edges."
+    steps:
+      - "Only the first difference of two neighbours counts."
+      - "A topological sort gives the alphabet."
+    code: |
+      function alienOrder(words) {
+        const g = new Map();
+        for (const w of words) for (const c of w) if (!g.has(c)) g.set(c, new Set());
+        for (let i = 1; i < words.length; i++) {
+          const a = words[i - 1], b = words[i];
+          let j = 0;
+          while (j < a.length && a[j] === b[j]) j++;
+          if (j < a.length && j === b.length) return "invalid";
+          if (j < a.length) g.get(a[j]).add(b[j]);
+        }
+        const degree = new Map([...g.keys()].map(c => [c, 0]));
+        for (const next of g.values()) for (const c of next) degree.set(c, degree.get(c) + 1);
+        const queue = [...degree.keys()].filter(c => !degree.get(c));
+        for (let h = 0; h < queue.length; h++) {
+          for (const c of g.get(queue[h])) {
+            degree.set(c, degree.get(c) - 1);
+            if (!degree.get(c)) queue.push(c);
+          }
+        }
+        return queue.length === g.size ? queue.join("") : "invalid";
+      }
+
+      console.log(alienOrder(["wrt", "wrf", "er", "ett", "rftt"]));
+      console.log(alienOrder(["abc", "ab"]));
+  - title: "Kosaraju"
+    why: "Two searches give the components."
+    steps:
+      - "First record finishing order."
+      - "Then search the reversed graph."
+    code: |
+      function scc(n, edges) {
+        const g = Array.from({ length: n }, () => []), back = Array.from({ length: n }, () => []);
+        for (const [a, b] of edges) { g[a].push(b); back[b].push(a); }
+        const seen = new Set(), order = [];
+        const first = v => {
+          if (seen.has(v)) return;
+          seen.add(v);
+          g[v].forEach(first);
+          order.push(v);
+        };
+        for (let v = 0; v < n; v++) first(v);
+        seen.clear();
+        const groups = [];
+        const second = (v, group) => {
+          if (seen.has(v)) return;
+          seen.add(v);
+          group.push(v);
+          back[v].forEach(w => second(w, group));
+        };
+        for (const v of order.reverse()) {
+          if (seen.has(v)) continue;
+          const group = [];
+          second(v, group);
+          groups.push("{" + group.sort().join(",") + "}");
+        }
+        return groups.join(" ");
+      }
+
+      console.log(scc(5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]));
+tryit:
+  title: "Watch Kahn free the tasks"
+  intro: "It prints what becomes ready after each task."
+  code: |
+    const needs = { socks: [], shirt: [], shoes: ["socks"], tie: ["shirt"], coat: ["tie", "shoes"] };
+    const done = new Set();
+    let round = 1;
+    while (done.size < Object.keys(needs).length) {
+      const ready = Object.keys(needs).filter(t => !done.has(t) && needs[t].every(x => done.has(x)));
+      if (!ready.length) { console.log("cycle: nothing is ready"); break; }
+      console.log("round " + round++ + ": " + ready.join(", "));
+      ready.forEach(t => done.add(t));
+    }
+  next:
+    - do: "Make socks need shoes, `socks: [\"shoes\"]`. Shirt and tie go ahead, then nothing is ready."
+      replace: [["socks: []", "socks: [\"shoes\"]"]]
+      expect: "round 2: tie\ncycle: nothing is ready"
+    - do: "Make the tie need nothing. Tie joins the first round."
+      replace: [["tie: [\"shirt\"]", "tie: []"]]
+      expect: "round 1: socks, shirt, tie"
+    - do: "Make shoes also need the coat. Coat and shoes now wait for each other."
+      replace: [["shoes: [\"socks\"]", "shoes: [\"socks\", \"coat\"]"]]
+      expect: "cycle: nothing is ready"
+practice:
+  - title: "Course order"
+    task: |
+      There are 4 courses with pairs `[1,0]`, `[2,0]`, `[3,1]`, `[3,2]`, where `[a,b]` means take b before a. Print a valid order.
+    hint: "Edges go from b to a. Use Kahn."
+    solution: |
+      const g = [[], [], [], []], degree = [0, 0, 0, 0];
+      for (const [a, b] of [[1, 0], [2, 0], [3, 1], [3, 2]]) { g[b].push(a); degree[a]++; }
+      const queue = [0, 1, 2, 3].filter(v => !degree[v]);
+      for (let h = 0; h < queue.length; h++) {
+        for (const w of g[queue[h]]) if (!--degree[w]) queue.push(w);
+      }
+      console.log(queue.join(" "));
+    why: "Course 0 has no requirement, then 1 and 2 become ready, and 3 last."
+  - title: "Longest chain"
+    task: |
+      For edges 0→1, 1→2, 0→2, 2→3, find the number of edges on the longest path.
+    hint: "Process vertices in topological order and keep the best length into each."
+    solution: |
+      const g = [[1, 2], [2], [3], []];
+      const best = [0, 0, 0, 0];
+      for (let v = 0; v < 4; v++) for (const w of g[v]) best[w] = Math.max(best[w], best[v] + 1);
+      console.log(Math.max(...best));
+    why: "Here the vertex numbers are already a topological order. The path 0, 1, 2, 3 has three edges."
+  - title: "Parallel courses"
+    task: |
+      How many semesters are needed for the course order in Exercise 1 if you can take any number at once?
+    hint: "Count the rounds of Kahn's algorithm."
+assignments:
+  - {tier: 1, title: "All orders", task: "List every valid order of a small graph with backtracking."}
+  - {tier: 2, title: "Condense", task: "Build the DAG of components from your Kosaraju result."}
+quiz:
+  - q: "Which graphs have a topological order?"
+    options: ["All graphs", "Directed acyclic graphs", "Undirected graphs", "Only trees"]
+    answer: 1
+    explain: "A cycle makes the requirements impossible."
+  - q: "Where does Kahn's algorithm start?"
+    options: ["At vertices with out degree 0", "At vertices with in degree 0", "At vertex 0", "At the largest degree"]
+    answer: 1
+    explain: "They wait for nothing."
+  - q: "In the DFS method, the order is..."
+    options: ["Discovery order", "Finish order reversed", "Finish order as is", "Sorted numbers"]
+    answer: 1
+    explain: "A vertex finishes after all it points to."
+  - q: "In the alien dictionary, which letters give an edge?"
+    options: ["All letters", "The first pair that differs", "The last letters", "The longest run"]
+    answer: 1
+    explain: "Later letters say nothing about order."
+  - q: "What is a strongly connected component?"
+    options: ["A tree", "Vertices that can all reach one another", "A set with no edges", "A cycle only of length 3"]
+    answer: 1
+    explain: "Reachability works both ways."
+  - q: "Second step of Kosaraju?"
+    options: ["Sort edges", "Reverse all edges", "Delete sinks", "Run BFS"]
+    answer: 1
+    explain: "Then search in reverse finishing order."
+interview:
+  - {level: Intermediate, q: "How do you order tasks with dependencies?", a: "A topological sort, by Kahn's in degree method or reversed DFS finish order, reporting a cycle if one exists."}
+  - {level: Intermediate, q: "How do you find the longest path in a DAG?", a: "Process vertices in topological order and relax each outgoing edge to the maximum."}
+  - {level: Advanced, q: "What are strongly connected components used for?", a: "Finding mutually dependent groups, simplifying a graph to a DAG and solving 2-SAT."}
+mistakes:
+  - ["Edge direction reversed", "Decide clearly that an edge goes from before to after."]
+  - ["Not detecting cycles", "Compare the output length with V."]
+  - ["Missing isolated letters", "Add every letter as a vertex."]
+  - ["Using the original graph twice", "Kosaraju needs the reversed edges."]
+summary:
+  - "Topological order exists only without cycles."
+  - "Kahn removes vertices with in degree 0."
+  - "DFS uses reversed finish order."
+  - "SCCs are mutually reachable groups."
+cheatsheet:
+  - ["In degree", "`degree[b]++`", "Count"]
+  - ["Ready", "`--degree[w] === 0`", "Queue"]
+  - ["Cycle", "output < V", "Kahn"]
+  - ["DFS order", "push at finish, reverse", "Sort"]
+  - ["Kosaraju", "DFS, transpose, DFS", "SCC"]
+  - ["DAG longest", "Relax in order", "`O(V+E)`"]
+flashcards:
+  - ["Time of topological sort?", "O(V + E)."]
+  - ["Is the order unique?", "Not usually."]
+  - ["Alien input invalid when?", "A longer word precedes its prefix."]
+  - ["Condensed graph is always?", "A DAG."]
+  - ["Tarjan needs how many searches?", "One."]
+  - ["Kosaraju needs how many?", "Two."]
+  - ["Vertex ready when?", "Its in degree is 0."]
+  - ["Prerequisite cycle means?", "No valid schedule."]

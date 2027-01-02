@@ -229,3 +229,25 @@ Cloud Data Engineer now has 235 of 235 days authored across 28 phases. `curricul
 Lesson navigation also changed (v7). The tab order is now Learn → Practice → Quick revision → Test yourself (→ Resources on a phase's last day). Every tab ends with a "Next: <tab>" button. The next-day button and the Mark as complete row show only on the last tab.
 
 No backlog items remain for Cloud Data Engineer.
+
+## Update 2026-12-30: items D and E reopened; beginner load standard
+
+A file-by-file check on 2026-12-30 found that two items closed above are still open in `curricula/cloud-data-engineer/`:
+
+* **D. Stub lessons, `phase-24_Projects`.** The Mistakes section is placeholder text ("Common pitfall.", "Anti-pattern.", "Oversight.") on all 18 days. Practice ("Step-by-step guide.") and Summary ("Deliverable 1 …") are placeholders on Days 10–18. The first code example on Days 13–18 is a dummy `SELECT * FROM table LIMIT 10;`. Interview answers on Days 1–9 are one-line fillers, and the cheat sheet on Days 10–18 is the same generic table.
+* **E. Hints and solutions.** The track has 2 `class="hint"` blocks and 0 `class="solution"` blocks.
+
+New item:
+
+* **F. Beginner load standard** (`Course_Authoring_Skills.md` Section 11): two-hour day, "Before you start" box, recap line, repetition removed from theory, optional material collapsed as "Go deeper", no unexplained tools, hints and solutions, 5–8 quiz questions, phase reorder with a core path and electives.
+
+| Step | Scope | Status |
+| --- | --- | --- |
+| F1 | Standard written (Section 11) | done |
+| F2 | Pilot: Phase 1 Day 1, Phase 9 Day 6, Phase 18 Day 1 | done |
+| F3 | Reorder phases, core path and electives (Lakehouse moved after PySpark by owner decision, 30 Dec) | done |
+| F4 | Roll out Section 11 to all 235 lessons (item E: hints and solutions) | done, 235 of 235 pass the checker |
+| F5 | Item D: complete `phase-24_Projects` | done, no placeholder text left |
+| F6 | Phase overview pages | done |
+| F7 | Step-by-step visualizer (Python and SQL) | done, 373 recordings on 209 lessons |
+| F8 | Shared glossary page; visualizer for terminal sandboxes; run cloud and platform solutions on the real tools; expert verdicts on the 629-row fact-check sheet | open |
